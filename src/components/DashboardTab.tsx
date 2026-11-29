@@ -33,12 +33,20 @@ import { DateBar } from './DateBar';
 import { DayTransitionStage } from './DayTransitionStage';
 import { SacredMalaOrb, type TapCeremony } from './SacredMalaOrb';
 import type { DayDirection } from '../utils/dayTransition';
+import {
+  WELCOME_REVEAL_DELAYS,
+  getKpiRevealDelay,
+  getTileRevealMotion,
+} from '../utils/welcomeFlow';
 
 interface DashboardTabProps {
   selectedDate: string;
   dateDirection?: DayDirection;
   onChangeDate: (d: string) => void;
   onNavigate: (tab: TabId) => void;
+  welcomeRevealKey?: number;
+  welcomeRevealActive?: boolean;
+  lowGpuMotion?: boolean;
 }
 
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -54,6 +62,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   dateDirection = 0,
   onChangeDate,
   onNavigate,
+  welcomeRevealKey = 0,
+  welcomeRevealActive = false,
+  lowGpuMotion = false,
 }) => {
   const {
     user,
@@ -208,13 +219,26 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     .sort((a, b) => b.date.localeCompare(a.date));
   const lastNightSleep = sleepEntries[0] ?? null;
 
+  const tileWillChange = welcomeRevealActive
+    ? ({ willChange: 'transform, opacity' } as React.CSSProperties)
+    : undefined;
+
   return (
-    <div className="space-y-6">
-      <DateBar selectedDate={selectedDate} onChangeDate={onChangeDate} />
+    <div key={welcomeRevealKey} className="space-y-6">
+      <motion.div
+        {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.dateBar, lowGpuMotion)}
+        style={tileWillChange}
+      >
+        <DateBar selectedDate={selectedDate} onChangeDate={onChangeDate} />
+      </motion.div>
 
       <DayTransitionStage dateKey={selectedDate} direction={dateDirection} className="space-y-6">
         {/* Planned Session Header Card */}
-        <section className="surface-card border border-[var(--border)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <motion.section
+          {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.hero, lowGpuMotion)}
+          style={tileWillChange}
+          className="surface-card border border-[var(--border)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        >
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
               <span>{hasMultipleSessions ? `${dayTotalSessions} sessions` : 'Planned session'}</span>
@@ -261,12 +285,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             </span>
             <ArrowRight className="w-4 h-4" strokeWidth={1.6} />
           </button>
-        </section>
+        </motion.section>
 
         {/* Four Compact Cards: Calories, Protein, Water, Sleep */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Calories */}
-          <button
+          <motion.button
+            {...getTileRevealMotion(welcomeRevealActive, getKpiRevealDelay(0), lowGpuMotion)}
+            style={tileWillChange}
             type="button"
             onClick={() => onNavigate('food')}
             className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
@@ -298,10 +324,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 style={{ transform: `scaleX(${calPct / 100})` }}
               />
             </div>
-          </button>
+          </motion.button>
 
           {/* Protein */}
-          <button
+          <motion.button
+            {...getTileRevealMotion(welcomeRevealActive, getKpiRevealDelay(1), lowGpuMotion)}
+            style={tileWillChange}
             type="button"
             onClick={() => onNavigate('food')}
             className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
@@ -333,10 +361,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 style={{ transform: `scaleX(${protPct / 100})` }}
               />
             </div>
-          </button>
+          </motion.button>
 
           {/* Water */}
-          <button
+          <motion.button
+            {...getTileRevealMotion(welcomeRevealActive, getKpiRevealDelay(2), lowGpuMotion)}
+            style={tileWillChange}
             type="button"
             onClick={() => onNavigate('water')}
             className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
@@ -369,10 +399,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 style={{ transform: `scaleX(${waterPct / 100})` }}
               />
             </div>
-          </button>
+          </motion.button>
 
           {/* Sleep */}
-          <button
+          <motion.button
+            {...getTileRevealMotion(welcomeRevealActive, getKpiRevealDelay(3), lowGpuMotion)}
+            style={tileWillChange}
             type="button"
             onClick={() => onNavigate('body')}
             className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
@@ -401,12 +433,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 style={{ transform: `scaleX(${sleepPct / 100})` }}
               />
             </div>
-          </button>
+          </motion.button>
         </section>
 
         {/* Week Strip + Conditional Naam Jap Mini-Sanctuary (only for opted-in users) */}
         <div className={naamJapEnabled ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch' : ''}>
-          <section
+          <motion.section
+            {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.weekStrip, lowGpuMotion)}
+            style={tileWillChange}
             className={`surface-card border border-[var(--border)] p-5 space-y-4 ${
               naamJapEnabled ? 'lg:col-span-7 flex flex-col justify-between' : ''
             }`}
@@ -474,10 +508,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 );
               })}
             </div>
-          </section>
+          </motion.section>
 
         {naamJapEnabled && (
-          <section
+          <motion.section
+            {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.naamJapCard, lowGpuMotion)}
+            style={tileWillChange}
             aria-label="Naam Jap quick sanctuary"
             className="nj-stage-contain lg:col-span-5 surface-card border border-[var(--border)] p-5 flex flex-col justify-between gap-3 relative overflow-hidden"
           >
@@ -571,7 +607,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 pulseCount={miniPulseCount}
                 ceremonies={miniBursts}
                 onTap={handleDashboardTapMala}
-                resetKey={selectedDate}
+                resetKey={`${selectedDate}-${welcomeRevealKey}`}
                 ariaLabel={`Log one mala from dashboard, currently ${naamJapProgress.completedMalas} of ${naamJapTarget}`}
               />
 
@@ -609,12 +645,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 </div>
               </div>
             </div>
-          </section>
+          </motion.section>
         )}
       </div>
 
       {/* Latest Body Weight and Last Night's Sleep */}
-      <section className="flex flex-wrap items-center gap-6 px-1 text-sm text-[var(--muted)] tabular-nums">
+      <motion.section
+        {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.footer, lowGpuMotion)}
+        style={tileWillChange}
+        className="flex flex-wrap items-center gap-6 px-1 text-sm text-[var(--muted)] tabular-nums"
+      >
         <div>
           Latest weight:{' '}
           <span className="font-medium text-[var(--text)]">
@@ -627,7 +667,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             {lastNightSleep ? `${lastNightSleep.hours} h (${lastNightSleep.date})` : '—'}
           </span>
         </div>
-      </section>
+      </motion.section>
       </DayTransitionStage>
     </div>
   );

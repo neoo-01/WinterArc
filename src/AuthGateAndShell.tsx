@@ -26,6 +26,8 @@ import { OnboardingScreen, SignInScreen } from './components/AuthAndOnboarding';
 import { DashboardTab } from './components/DashboardTab';
 import { NaamJapOptInModal } from './components/NaamJapOptInModal';
 import { ScrollNavButtons } from './components/ScrollNavButtons';
+import { ThemeOnboardingModal } from './components/ThemeOnboardingModal';
+import { WelcomeRevealPill } from './components/WelcomeRevealPill';
 import { WinterArcIntro } from './components/WinterArcIntro';
 import { applyThemeToDom, useGymData } from './context/GymDataContext';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -33,6 +35,14 @@ import type { TabId } from './types';
 import { toLocalDateKey } from './utils/calculations';
 import { compareDateDirection, type DayDirection } from './utils/dayTransition';
 import { hasRecentPwaUpdateHandoff } from './utils/pwaAutoUpdate';
+import {
+  getRevealDurationMs,
+  getShellChromeRevealMotion,
+  hasCompletedThemeOnboarding,
+  markThemeOnboardingDone,
+  resolveActiveOnboardingStep,
+  type WelcomeRevealPhase,
+} from './utils/welcomeFlow';
 
 type WorkoutTabModule = typeof import('./components/WorkoutTab');
 type FoodTabModule = typeof import('./components/FoodTab');
@@ -283,6 +293,56 @@ export const AuthGateAndShell: React.FC = () => {
   const [ambientMotionPrompted, setAmbientMotionPrompted] = useState<boolean>(() =>
     hasAmbientMotionChoice(user?.uid)
   );
+  const [themeOnboardingDone, setThemeOnboardingDone] = useState<boolean>(() =>
+    hasCompletedThemeOnboarding(user?.uid)
+  );
+  const [welcomeRevealKey, setWelcomeRevealKey] = useState<number>(0);
+  const [welcomeRevealPhase, setWelcomeRevealPhase] = useState<WelcomeRevealPhase>('idle');
+  const [welcomeRevealLowGpu, setWelcomeRevealLowGpu] = useState<boolean>(false);
+  const revealTimersRef = useRef<number[]>([]);
+
+  const clearRevealTimers = () => {
+    revealTimersRef.current.forEach((id) => window.clearTimeout(id));
+    revealTimersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      clearRevealTimers();
+    };
+  }, []);
+
+  const startWelcomeReveal = (overrideLowGpu?: boolean, handoffDelayMs = 0) => {
+    clearRevealTimers();
+    const run = () => {
+      setNavDirection(0);
+      setDateDirection(0);
+      setActiveTab('dashboard');
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
+      const useLowGpu = overrideLowGpu ?? !ambientMotionOn;
+      setWelcomeRevealLowGpu(useLowGpu);
+      setWelcomeRevealPhase('assembling');
+      setWelcomeRevealKey((k) => k + 1);
+
+      const { readyMorphMs, finishClearMs } = getRevealDurationMs(Boolean(settings?.naamJapEnabled));
+      const tReady = window.setTimeout(() => {
+        setWelcomeRevealPhase('ready');
+      }, readyMorphMs);
+      const tFinish = window.setTimeout(() => {
+        setWelcomeRevealPhase('idle');
+      }, finishClearMs);
+      revealTimersRef.current.push(tReady, tFinish);
+    };
+
+    if (handoffDelayMs > 0) {
+      const tHandoff = window.setTimeout(run, handoffDelayMs);
+      revealTimersRef.current.push(tHandoff);
+    } else {
+      run();
+    }
+  };
 
   useEffect(() => {
     const sync = () => {
@@ -294,12 +354,16 @@ export const AuthGateAndShell: React.FC = () => {
     return () => obs.disconnect();
   }, []);
 
-  // Re-evaluate per-account ambient motion choice whenever user signs in, switches account, or deletes account
+  // Re-evaluate per-account onboarding & ambient motion choices whenever user signs in, switches account, or deletes account
   useEffect(() => {
     const uid = user?.uid ?? null;
     if (!uid) {
       setSettingsOpen(false);
     }
+    clearRevealTimers();
+    setWelcomeRevealPhase('idle');
+    setThemeOnboardingDone(hasCompletedThemeOnboarding(uid));
+
     const chosen = hasAmbientMotionChoice(uid);
     const enabled = chosen ? getAmbientMotionEnabled(uid) : false;
     setAmbientMotionPrompted(chosen);
@@ -322,10 +386,17 @@ export const AuthGateAndShell: React.FC = () => {
     applyAmbientMotionToDom(next, true, user?.uid);
   };
 
+  const handleThemeOnboardingContinue = () => {
+    markThemeOnboardingDone(user?.uid);
+    setThemeOnboardingDone(true);
+  };
+
   const handleAmbientMotionPromptChoice = (enableFull: boolean) => {
     setAmbientMotionOn(enableFull);
     setAmbientMotionPrompted(true);
     applyAmbientMotionToDom(enableFull, true, user?.uid);
+    // Let the GPU prompt glide out smoothly, then kick off the live tile-by-tile reveal
+    startWelcomeReveal(!enableFull, 140);
   };
 
   // Pause decorative infinite CSS animations when the browser tab is hidden
@@ -377,22 +448,21 @@ export const AuthGateAndShell: React.FC = () => {
 
   const isAppReady = authReady && (!user || dataReady) && chunksReady;
 
-  const showNaamJapPrompt =
+  const isShellEligible =
     introPhase !== 'assemble' &&
     Boolean(user) &&
     dataReady &&
     Boolean(profile?.onboarded) &&
-    settings !== null &&
-    settings.naamJapPrompted !== true;
+    settings !== null;
 
-  const showAmbientMotionPrompt =
-    introPhase !== 'assemble' &&
-    Boolean(user) &&
-    dataReady &&
-    Boolean(profile?.onboarded) &&
-    settings !== null &&
-    !showNaamJapPrompt &&
-    !ambientMotionPrompted;
+  const activeOnboardingStep = resolveActiveOnboardingStep({
+    isShellEligible,
+    naamJapPrompted: settings?.naamJapPrompted === true,
+    themeOnboardingDone,
+    ambientMotionPrompted,
+  });
+
+  const welcomeRevealActive = welcomeRevealPhase !== 'idle';
 
   const renderContent = () => {
     if (!authReady) return null;
@@ -404,7 +474,11 @@ export const AuthGateAndShell: React.FC = () => {
       <>
         <div className="min-h-[100dvh] text-[var(--text)] flex flex-col md:flex-row">
         {/* Desktop Left Sidebar */}
-        <aside className="hidden md:flex md:w-60 md:shrink-0 md:flex-col md:border-r md:border-[var(--border)] md:bg-[var(--surface)] [background-image:var(--surface-gradient)] md:sticky md:top-0 md:h-screen">
+        <motion.aside
+          key={`aside-${welcomeRevealKey}`}
+          {...getShellChromeRevealMotion(welcomeRevealActive, 'x', -16, welcomeRevealLowGpu)}
+          className="hidden md:flex md:w-60 md:shrink-0 md:flex-col md:border-r md:border-[var(--border)] md:bg-[var(--surface)] [background-image:var(--surface-gradient)] md:sticky md:top-0 md:h-screen"
+        >
           <div className="h-16 px-5 flex items-center border-b border-[var(--border)]">
             <span className="text-base font-semibold tracking-tight whitespace-nowrap">WinterArc</span>
           </div>
@@ -447,12 +521,16 @@ export const AuthGateAndShell: React.FC = () => {
               {user.displayName || user.email || 'Account'}
             </div>
           </div>
-        </aside>
+        </motion.aside>
 
         {/* Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0">
           {/* Top Header */}
-          <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)]">
+          <motion.header
+            key={`header-${welcomeRevealKey}`}
+            {...getShellChromeRevealMotion(welcomeRevealActive, 'y', -12, welcomeRevealLowGpu)}
+            className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)]"
+          >
             <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="md:hidden text-base font-semibold tracking-tight whitespace-nowrap">
@@ -559,7 +637,7 @@ export const AuthGateAndShell: React.FC = () => {
                 </button>
               </div>
             </div>
-          </header>
+          </motion.header>
 
           {/* Active Tab Viewport with Instant, Zero-Deadlock Directional GPU Slide */}
           <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 overflow-x-clip">
@@ -579,6 +657,9 @@ export const AuthGateAndShell: React.FC = () => {
                   dateDirection={dateDirection}
                   onChangeDate={handleChangeDate}
                   onNavigate={selectTab}
+                  welcomeRevealKey={welcomeRevealKey}
+                  welcomeRevealActive={welcomeRevealActive}
+                  lowGpuMotion={welcomeRevealLowGpu}
                 />
               )}
               {activeTab === 'workout' && loadedChunks.WorkoutTab && (
@@ -658,7 +739,9 @@ export const AuthGateAndShell: React.FC = () => {
       </div>
 
       {/* Mobile Bottom Tab Bar — extends seamlessly behind system gesture navigation bar */}
-      <nav
+      <motion.nav
+        key={`mobile-nav-${welcomeRevealKey}`}
+        {...getShellChromeRevealMotion(welcomeRevealActive, 'y', 16, welcomeRevealLowGpu)}
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)] pb-[env(safe-area-inset-bottom)]"
       >
@@ -695,17 +778,29 @@ export const AuthGateAndShell: React.FC = () => {
             );
           })}
         </div>
-      </nav>
+      </motion.nav>
 
         <ScrollNavButtons activeTab={activeTab} />
         {settingsOpen && loadedChunks.SettingsModal && (
-          <loadedChunks.SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+          <loadedChunks.SettingsModal
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            onReplayWelcome={() => startWelcomeReveal(!ambientMotionOn, 140)}
+          />
         )}
-        <NaamJapOptInModal open={showNaamJapPrompt} onChoose={handleNaamJapOptInChoice} />
+        <NaamJapOptInModal
+          open={activeOnboardingStep === 'naam_jap'}
+          onChoose={handleNaamJapOptInChoice}
+        />
+        <ThemeOnboardingModal
+          open={activeOnboardingStep === 'theme'}
+          onContinue={handleThemeOnboardingContinue}
+        />
         <AmbientMotionOptInModal
-          open={showAmbientMotionPrompt}
+          open={activeOnboardingStep === 'ambient_motion'}
           onChoose={handleAmbientMotionPromptChoice}
         />
+        <WelcomeRevealPill phase={welcomeRevealPhase} />
       </>
     );
   };

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, Check, Download, LogOut, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, LogOut, Plus, RotateCcw, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ModalPortal } from './ModalPortal';
@@ -41,9 +41,10 @@ const DAY_ORDER: Array<{ id: DayKey; name: string }> = [
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
+  onReplayWelcome?: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onReplayWelcome }) => {
   const {
     user,
     profile,
@@ -504,6 +505,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
             })}
           </div>
         </section>
+
+        {/* Replay Welcome Reveal (pure visual transition — zero data/settings changes) */}
+        {onReplayWelcome && (
+          <section className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--border)]">
+            <div>
+              <div className="text-sm font-medium">Welcome animation</div>
+              <div className="text-xs text-[var(--muted)]">
+                Replay the dashboard reveal transition without changing any of your data
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onReplayWelcome();
+              }}
+              aria-label="Replay welcome animation"
+              className="glow-btn h-9 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-ink)]" strokeWidth={1.8} />
+              <span>Replay welcome</span>
+            </button>
+          </section>
+        )}
 
         {/* Optional Naam Jap Tab Toggle */}
         <section className="space-y-3 pt-2 border-t border-[var(--border)]">

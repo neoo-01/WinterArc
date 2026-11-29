@@ -73,6 +73,7 @@ import {
   THEME_PREF_STORAGE_KEY,
 } from '../utils/themeBootstrap';
 import { clearAmbientMotionPreference } from '../utils/ambientMotion';
+import { clearThemeOnboardingDone } from '../utils/welcomeFlow';
 
 interface GymDataContextValue {
   user: { uid: string; email: string | null; displayName: string | null } | null;
@@ -1314,6 +1315,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // ignore storage errors
       }
       clearAmbientMotionPreference(uid);
+      clearThemeOnboardingDone(uid);
       setProfile(null);
       setSettings(null);
       setExercises([]);
