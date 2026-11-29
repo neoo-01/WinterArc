@@ -1,0 +1,590 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg: #FAF8F5;
+    --surface: #FFFFFF;
+    --text: #1F1B16;
+    --muted: #7A7168;
+    --border: #E7E1D9;
+    --accent: #B8DCF5;
+    --accent-fg: #10263B;
+    --accent-ink: #255F90;
+    --ui-glow: #255F90;
+    --behind: #B5523B;
+    --ontrack: #6B7F4E;
+    --bg-gradient: none;
+    --surface-gradient: none;
+    --accent-gradient: none;
+    --card-radius: 12px;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --bg: #141210;
+    --surface: #1D1A17;
+    --text: #F2EEE8;
+    --muted: #9A9087;
+    --border: #2C2723;
+    --accent: #8CC0EA;
+    --accent-fg: #0D1824;
+    --accent-ink: #93C7F0;
+    --ui-glow: #93C7F0;
+    --behind: #B5523B;
+    --ontrack: #6B7F4E;
+    --bg-gradient: none;
+    --surface-gradient: none;
+    --accent-gradient: none;
+    --card-radius: 12px;
+  }
+
+  html, body {
+    min-height: 100dvh;
+    overscroll-behavior-y: none;
+    background-color: var(--bg);
+    background-image: var(--bg-gradient);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html, body, * {
+    border-color: var(--border);
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+.surface-card {
+  background-color: var(--surface);
+  background-image: var(--surface-gradient);
+  border-radius: var(--card-radius);
+  box-shadow: 0 1px 2px rgba(16, 24, 36, 0.03), 0 6px 20px -14px rgba(16, 24, 36, 0.08);
+  transition: border-color 180ms ease;
+}
+
+.dark .surface-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), 0 10px 24px -16px rgba(0, 0, 0, 0.45);
+}
+
+.accent-fill {
+  background-color: var(--accent);
+  background-image: var(--accent-gradient);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Smooth GPU-composited left-to-right progress bar for the 3-second startup intro */
+@keyframes winterarc-intro-bar-fill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.winterarc-intro-bar {
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
+  animation: winterarc-intro-bar-fill 2950ms cubic-bezier(0.37, 0, 0.63, 1) forwards;
+}
+
+/* Native GPU-composited 60-120fps animations for the Naam Jap luminous orb */
+@keyframes nj-levitate {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -9px, 0);
+  }
+}
+
+@keyframes nj-levitate-mini {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3.5px, 0);
+  }
+}
+
+@keyframes nj-shadow-breathe {
+  0%, 100% {
+    transform: scale3d(1, 1, 1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: scale3d(0.84, 0.88, 1);
+    opacity: 0.13;
+  }
+}
+
+@keyframes nj-aura-breathe {
+  0%, 100% {
+    transform: scale3d(0.95, 0.95, 1);
+    opacity: 0.68;
+  }
+  50% {
+    transform: scale3d(1.06, 1.06, 1);
+    opacity: 1;
+  }
+}
+
+@keyframes nj-orbit-cw {
+  from {
+    transform: rotate3d(0, 0, 1, 0deg);
+  }
+  to {
+    transform: rotate3d(0, 0, 1, 360deg);
+  }
+}
+
+@keyframes nj-orbit-ccw {
+  from {
+    transform: rotate3d(0, 0, 1, 0deg);
+  }
+  to {
+    transform: rotate3d(0, 0, 1, -360deg);
+  }
+}
+
+@keyframes nj-ember-rise {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(0.6, 0.6, 1);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.78;
+    transform: translate3d(calc(var(--ember-dx, 6px) * 0.5), calc(var(--ember-dy, -40px) * 0.35), 0) scale3d(1.15, 1.15, 1);
+  }
+  70% {
+    opacity: 0.4;
+  }
+  100% {
+    transform: translate3d(var(--ember-dx, 6px), var(--ember-dy, -40px), 0) scale3d(0.4, 0.4, 1);
+    opacity: 0;
+  }
+}
+
+.nj-levitate {
+  animation: nj-levitate 5.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.nj-levitate-mini {
+  animation: nj-levitate-mini 5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.nj-shadow-breathe {
+  animation: nj-shadow-breathe 5.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.nj-aura-breathe {
+  animation: nj-aura-breathe 6.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@keyframes nj-aura-soft {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.nj-aura-soft {
+  animation: nj-aura-soft 6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.nj-orbit-cw {
+  animation: nj-orbit-cw 76s linear infinite;
+}
+
+.nj-orbit-ccw {
+  animation: nj-orbit-ccw 96s linear infinite;
+}
+
+.nj-ember {
+  animation: nj-ember-rise var(--ember-dur, 5.8s) cubic-bezier(0.37, 0, 0.63, 1) var(--ember-delay, 0s) infinite;
+}
+
+.nj-stage-contain {
+  contain: layout style paint;
+}
+
+.nj-arc-smooth {
+  transition: stroke-dashoffset 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/*
+ * Tactile hover lift + customizable luminous glow using GPU-composited ::after opacity
+ * (zero per-frame box-shadow repaint -> locked 60-120fps hover responsiveness).
+ */
+.interactive-card,
+.nav-tab-btn,
+.glow-btn,
+.glow-btn-primary,
+.glow-tile,
+.glow-btn-subtle {
+  position: relative;
+}
+
+.interactive-card::after,
+.nav-tab-btn::after,
+.glow-btn::after,
+.glow-btn-primary::after,
+.glow-tile::after,
+.glow-btn-subtle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.interactive-card {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+}
+
+.interactive-card::after {
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--ui-glow) 44%, transparent);
+}
+
+.interactive-card:hover {
+  transform: translate3d(0, -4px, 0);
+  border-color: var(--ui-glow);
+}
+
+.interactive-card:hover::after {
+  opacity: 1;
+}
+
+.interactive-card:active {
+  transform: translate3d(0, -1px, 0) scale(0.988);
+}
+
+.nav-tab-btn {
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 180ms ease;
+}
+
+.nav-tab-btn::after {
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--ui-glow) 44%, transparent);
+}
+
+.nav-tab-btn:hover {
+  transform: translate3d(0, -2.5px, 0);
+}
+
+.nav-tab-btn:not(.accent-fill):hover {
+  background-color: color-mix(in srgb, var(--ui-glow) 11%, var(--bg));
+}
+
+.nav-tab-btn:hover::after {
+  opacity: 1;
+}
+
+.nav-tab-btn:active {
+  transform: translate3d(0, 0, 0) scale(0.985);
+}
+
+.nav-tab-active-pill {
+  border-color: color-mix(in srgb, var(--ui-glow) 50%, transparent);
+  box-shadow: 0 4px 14px -6px color-mix(in srgb, var(--ui-glow) 42%, transparent);
+}
+
+.nav-mobile-active-bar {
+  background-color: var(--ui-glow);
+  box-shadow: 0 2px 10px 0 color-mix(in srgb, var(--ui-glow) 65%, transparent);
+}
+
+/* Clickable secondary/utility buttons (DateBar, header icon buttons, settings controls) */
+.glow-btn {
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    color 160ms ease,
+    background-color 160ms ease;
+}
+
+.glow-btn::after {
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--ui-glow) 42%, transparent);
+}
+
+.glow-btn:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: color-mix(in srgb, var(--ui-glow) 75%, var(--border));
+}
+
+.glow-btn:hover::after {
+  opacity: 1;
+}
+
+.glow-btn:active {
+  transform: translate3d(0, 0, 0) scale(0.965);
+}
+
+/* Primary filled action buttons (e.g. Open workout) */
+.glow-btn-primary {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms ease;
+}
+
+.glow-btn-primary::after {
+  box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--ui-glow) 52%, transparent);
+}
+
+.glow-btn-primary:hover {
+  transform: translate3d(0, -2.5px, 0);
+  filter: brightness(1.04);
+}
+
+.glow-btn-primary:hover::after {
+  opacity: 1;
+}
+
+.glow-btn-primary:active {
+  transform: translate3d(0, 0, 0) scale(0.975);
+}
+
+/* Interactive day tiles in Dashboard's This week strip */
+.glow-tile {
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    background-color 160ms ease;
+}
+
+.glow-tile::after {
+  box-shadow: 0 8px 16px -8px color-mix(in srgb, var(--ui-glow) 44%, transparent);
+}
+
+.glow-tile:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: var(--ui-glow);
+}
+
+.glow-tile:hover::after {
+  opacity: 1;
+}
+
+.glow-tile:active {
+  transform: translate3d(0, -1px, 0) scale(0.96);
+}
+
+/* Subtle inline action links/buttons (e.g. Naam Jap Open ->) */
+.glow-btn-subtle {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 180ms ease;
+}
+
+.glow-btn-subtle::after {
+  box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--ui-glow) 40%, transparent);
+}
+
+.glow-btn-subtle:hover {
+  transform: translate3d(0, -1.5px, 0);
+  background-color: color-mix(in srgb, var(--ui-glow) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ui-glow) 45%, transparent);
+}
+
+.glow-btn-subtle:hover::after {
+  opacity: 1;
+}
+
+.glow-btn-subtle:active {
+  transform: translate3d(0, 0, 0) scale(0.97);
+}
+
+/* When user switches Glow Effect to "Off" in Settings: preserve crisp lift & border, remove outer aura */
+html[data-ui-glow="off"] .interactive-card::after,
+html[data-ui-glow="off"] .nav-tab-btn::after,
+html[data-ui-glow="off"] .glow-btn::after,
+html[data-ui-glow="off"] .glow-btn-primary::after,
+html[data-ui-glow="off"] .glow-tile::after,
+html[data-ui-glow="off"] .glow-btn-subtle::after {
+  display: none;
+}
+
+html[data-ui-glow="off"] .nav-tab-active-pill,
+html[data-ui-glow="off"] .nav-mobile-active-bar {
+  box-shadow: none;
+}
+
+/* Native GPU-composited ambient aura for the sculpted Water glass bottle */
+@keyframes water-aura-breathe {
+  0%, 100% {
+    opacity: 0.56;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+.water-aura-breathe {
+  animation: water-aura-breathe 5.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+/* Radiant animated sun for Brahma Muhurat badges */
+@keyframes bm-sun-spin {
+  from {
+    transform: rotate3d(0, 0, 1, 0deg);
+  }
+  to {
+    transform: rotate3d(0, 0, 1, 360deg);
+  }
+}
+
+@keyframes bm-sun-pulse {
+  0%, 100% {
+    transform: scale3d(0.94, 0.94, 1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale3d(1.12, 1.12, 1);
+    opacity: 1;
+  }
+}
+
+@keyframes bm-sun-core-glow {
+  0%, 100% {
+    transform: scale3d(0.97, 0.97, 1);
+  }
+  50% {
+    transform: scale3d(1.04, 1.04, 1);
+  }
+}
+
+.bm-sun-rays {
+  transform-box: view-box;
+  transform-origin: 14px 14px;
+  animation: bm-sun-spin 16s linear infinite;
+}
+
+.bm-sun-halo {
+  transform-box: view-box;
+  transform-origin: 14px 14px;
+  animation: bm-sun-pulse 3.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.bm-sun-core {
+  transform-box: view-box;
+  transform-origin: 14px 14px;
+  animation: bm-sun-core-glow 3.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+/* Pause decorative ambient animations automatically when the browser tab is hidden */
+html.page-hidden .nj-levitate,
+html.page-hidden .nj-levitate-mini,
+html.page-hidden .nj-shadow-breathe,
+html.page-hidden .nj-aura-breathe,
+html.page-hidden .nj-aura-soft,
+html.page-hidden .nj-orbit-cw,
+html.page-hidden .nj-orbit-ccw,
+html.page-hidden .nj-ember,
+html.page-hidden .water-aura-breathe,
+html.page-hidden .bm-sun-rays,
+html.page-hidden .bm-sun-halo,
+html.page-hidden .bm-sun-core {
+  animation-play-state: paused !important;
+}
+
+/* Low-GPU / 0%-idle mode: stop all infinite ambient animations, free permanent will-change GPU layers, and strip idle multi-shadow glow pseudo-elements */
+html[data-ambient-motion="off"] .nj-levitate,
+html[data-ambient-motion="off"] .nj-levitate-mini,
+html[data-ambient-motion="off"] .nj-shadow-breathe,
+html[data-ambient-motion="off"] .nj-aura-breathe,
+html[data-ambient-motion="off"] .nj-aura-soft,
+html[data-ambient-motion="off"] .nj-orbit-cw,
+html[data-ambient-motion="off"] .nj-orbit-ccw,
+html[data-ambient-motion="off"] .water-aura-breathe,
+html[data-ambient-motion="off"] .bm-sun-rays,
+html[data-ambient-motion="off"] .bm-sun-halo,
+html[data-ambient-motion="off"] .bm-sun-core {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+html[data-ambient-motion="off"] .nj-ember {
+  animation: none !important;
+  display: none !important;
+}
+
+html[data-ambient-motion="off"] .interactive-card::after,
+html[data-ambient-motion="off"] .nav-tab-btn::after,
+html[data-ambient-motion="off"] .glow-btn::after,
+html[data-ambient-motion="off"] .glow-btn-primary::after,
+html[data-ambient-motion="off"] .glow-tile::after,
+html[data-ambient-motion="off"] .glow-btn-subtle::after {
+  display: none;
+}
+
+html[data-ambient-motion="off"] .nav-tab-active-pill,
+html[data-ambient-motion="off"] .nav-mobile-active-bar {
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nj-levitate,
+  .nj-levitate-mini,
+  .nj-shadow-breathe,
+  .nj-aura-breathe,
+  .nj-aura-soft,
+  .nj-orbit-cw,
+  .nj-orbit-ccw,
+  .nj-ember,
+  .water-aura-breathe,
+  .bm-sun-rays,
+  .bm-sun-halo,
+  .bm-sun-core {
+    animation: none !important;
+  }
+
+  .interactive-card:hover,
+  .interactive-card:active,
+  .nav-tab-btn:hover,
+  .nav-tab-btn:active,
+  .glow-btn:hover,
+  .glow-btn:active,
+  .glow-btn-primary:hover,
+  .glow-btn-primary:active,
+  .glow-tile:hover,
+  .glow-tile:active,
+  .glow-btn-subtle:hover,
+  .glow-btn-subtle:active {
+    transform: none;
+  }
+}

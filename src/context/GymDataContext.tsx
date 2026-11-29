@@ -1,0 +1,2272 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  setDoc,
+  where,
+  writeBatch,
+  type DocumentReference,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  deleteCurrentFirebaseUser,
+  handleFirestoreError,
+  isPermissionError,
+  OperationType,
+  signInWithGoogle,
+  signOutFirebase,
+} from '../firebase';
+import { DEFAULT_BOTTLES, DEFAULT_EXERCISES, DEFAULT_TEMPLATES } from '../data/defaultExercises';
+import { DEFAULT_FOODS } from '../data/defaultFoods';
+import { normalizeDefaultGrams } from '../utils/foodDefaults';
+import {
+  normalizeBrahmaMuhuratMinutes,
+  normalizeBrahmaMuhuratStatus,
+} from '../utils/brahmaMuhurat';
+import type {
+  BottlePreset,
+  DayKey,
+  DayTemplate,
+  ExerciseItem,
+  FoodDayLog,
+  FoodItem,
+  GradientPreset,
+  GymLogBackup,
+  NaamJapDayLog,
+  NaamJapGlowPreset,
+  SleepLog,
+  ThemePreference,
+  UiGlowPreset,
+  UserProfile,
+  UserSettings,
+  WaterDayLog,
+  WeightLog,
+  WorkoutLog,
+} from '../types';
+import {
+  addDaysToKey,
+  calculateSuggestedTargets,
+  cascadeBottleRename,
+  cascadeExerciseRename,
+  cascadeFoodRename,
+  ftInToCm,
+  toLocalDateKey,
+} from '../utils/calculations';
+import {
+  resolveAccentPair,
+  resolveGradientPreset,
+  resolveNaamJapGlow,
+  resolveUiGlow,
+} from '../utils/themePalette';
+import {
+  buildThemeCssSnapshot,
+  resolveEffectiveThemePreference,
+  resolveSystemBarChrome,
+  THEME_CACHE_STORAGE_KEY,
+  THEME_PREF_STORAGE_KEY,
+} from '../utils/themeBootstrap';
+import { clearAmbientMotionPreference } from '../utils/ambientMotion';
+
+interface GymDataContextValue {
+  user: { uid: string; email: string | null; displayName: string | null } | null;
+  authReady: boolean;
+  dataReady: boolean;
+  syncNote: string | null;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
+  authError: string | null;
+
+  profile: UserProfile | null;
+  settings: UserSettings | null;
+  exercises: ExerciseItem[];
+  templates: Record<DayKey, DayTemplate>;
+  workouts: Record<string, WorkoutLog>;
+  foods: FoodItem[];
+  foodLogs: Record<string, FoodDayLog>;
+  bottles: BottlePreset[];
+  waterLogs: Record<string, WaterDayLog>;
+  sleepLogs: Record<string, SleepLog>;
+  weightLogs: Record<string, WeightLog>;
+  naamJapLogs: Record<string, NaamJapDayLog>;
+
+  saveProfile: (next: Omit<UserProfile, 'uid' | 'updatedAt'>) => Promise<void>;
+  saveSettings: (next: Partial<Omit<UserSettings, 'uid' | 'updatedAt'>>) => Promise<void>;
+  saveExercise: (item: Omit<ExerciseItem, 'uid'>) => Promise<void>;
+  saveTemplate: (tpl: Omit<DayTemplate, 'uid'>) => Promise<void>;
+  saveWorkout: (workout: Omit<WorkoutLog, 'uid' | 'updatedAt'>) => Promise<void>;
+  deleteWorkout: (dateKey: string) => Promise<void>;
+  saveFoodItem: (food: Omit<FoodItem, 'uid'>) => Promise<void>;
+  deleteFoodItem: (foodId: string) => Promise<void>;
+  saveFoodDayLog: (log: Omit<FoodDayLog, 'uid' | 'updatedAt'>) => Promise<void>;
+  saveBottle: (bottle: Omit<BottlePreset, 'uid'>) => Promise<void>;
+  deleteBottle: (bottleId: string) => Promise<void>;
+  saveWaterDayLog: (log: Omit<WaterDayLog, 'uid' | 'updatedAt'>) => Promise<void>;
+  saveSleepLog: (dateKey: string, hours: number) => Promise<void>;
+  deleteSleepLog: (dateKey: string) => Promise<void>;
+  saveWeightLog: (dateKey: string, weightKg: number) => Promise<void>;
+  deleteWeightLog: (dateKey: string) => Promise<void>;
+  saveNaamJapDayLog: (log: Omit<NaamJapDayLog, 'uid' | 'updatedAt'>) => Promise<void>;
+  exportBackupJson: () => GymLogBackup;
+  importBackupJson: (raw: unknown) => Promise<void>;
+}
+
+const GymDataContext = createContext<GymDataContextValue | null>(null);
+
+const LOCAL_PREVIEW_STORAGE_KEY = 'gymlog_local_preview_v1';
+
+function buildDefaultTemplatesMap(uid: string): Record<DayKey, DayTemplate> {
+  const map = {} as Record<DayKey, DayTemplate>;
+  for (const t of DEFAULT_TEMPLATES) {
+    map[t.id] = { ...t, uid };
+  }
+  return map;
+}
+
+function getDevicePrefersDark(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+export function applyThemeToDom(
+  theme: ThemePreference,
+  customization?: {
+    accentHex?: string;
+    gradientPreset?: GradientPreset;
+    gradientStrength?: number;
+    cardRadius?: number;
+    naamJapGlow?: NaamJapGlowPreset;
+    uiGlow?: UiGlowPreset;
+  },
+  persist = true
+) {
+  if (typeof document === 'undefined') return;
+  const snap = buildThemeCssSnapshot(theme, getDevicePrefersDark(), customization);
+  const chrome = resolveSystemBarChrome(snap);
+  const root = document.documentElement;
+  root.classList.toggle('dark', snap.isDark);
+  root.style.colorScheme = chrome.colorScheme;
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', chrome.themeColor);
+  }
+  const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+  if (schemeMeta) {
+    schemeMeta.setAttribute('content', chrome.colorScheme);
+  }
+  const appleBarMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (appleBarMeta) {
+    appleBarMeta.setAttribute('content', chrome.appleStatusBarStyle);
+  }
+
+  root.style.setProperty('--bg', snap.bg);
+  root.style.setProperty('--surface', snap.surface);
+  root.style.setProperty('--border', snap.border);
+  root.style.setProperty('--muted', snap.muted);
+  root.style.setProperty('--accent', snap.accent);
+  root.style.setProperty('--accent-fg', snap.accentFg);
+  root.style.setProperty('--accent-ink', snap.accentInk);
+  root.style.setProperty('--ui-glow', snap.uiGlow);
+  root.dataset.uiGlow = snap.uiGlowEnabled ? 'on' : 'off';
+  root.style.setProperty('--bg-gradient', snap.bgGradient);
+  root.style.setProperty('--surface-gradient', snap.surfaceGradient);
+  root.style.setProperty('--accent-gradient', snap.accentGradient);
+  root.style.setProperty('--card-radius', snap.cardRadius);
+
+  const glowPreset = resolveNaamJapGlow(customization?.naamJapGlow);
+  const g = snap.isDark ? glowPreset.dark : glowPreset.light;
+  root.style.setProperty('--nj-arc-start', g.arcStart);
+  root.style.setProperty('--nj-arc-mid', g.arcMid);
+  root.style.setProperty('--nj-arc-end', g.arcEnd);
+  root.style.setProperty('--nj-ink', g.ink);
+  root.style.setProperty('--nj-halo-stroke', g.haloStroke);
+  root.style.setProperty('--nj-track-stroke', g.trackStroke);
+  root.style.setProperty('--nj-pearl-lit', g.pearlLit);
+  root.style.setProperty('--nj-pearl-idle', g.pearlIdle);
+  root.style.setProperty('--nj-aura-bg', g.auraBg);
+  root.style.setProperty('--nj-aura-goal-bg', g.auraGoalBg);
+  root.style.setProperty('--nj-flare-bg', g.flareBg);
+  root.style.setProperty('--nj-orb-bg', g.orbBg);
+  root.style.setProperty('--nj-orb-border', g.orbBorder);
+  root.style.setProperty('--nj-orb-hover-border', g.orbHoverBorder);
+  root.style.setProperty('--nj-orb-shadow', g.orbShadow);
+  root.style.setProperty('--nj-mini-orb-bg', g.miniOrbBg);
+  root.style.setProperty('--nj-mini-aura-bg', g.miniAuraBg);
+  root.style.setProperty('--nj-core-flash-bg', g.coreFlashBg);
+  root.style.setProperty('--nj-ripple-border', g.rippleBorder);
+  root.style.setProperty('--nj-spark-bg', g.sparkBg);
+  root.style.setProperty('--nj-ember-bg', g.emberBg);
+  root.style.setProperty('--nj-ground-shadow-bg', g.groundShadowBg);
+  root.style.setProperty('--nj-bar-fill', g.barFill);
+  root.style.setProperty('--nj-bar-soft', g.barSoft);
+  root.style.setProperty('--nj-selected-border', g.selectedBorder);
+  root.style.setProperty('--nj-selected-bg', g.selectedBg);
+  root.style.setProperty('--nj-mantra-text', g.mantraText);
+  root.style.setProperty('--nj-mantra-glow', g.mantraGlow);
+  root.style.setProperty('--nj-count-text', g.countText);
+  root.style.setProperty('--nj-sub-text', g.subText);
+
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_PREF_STORAGE_KEY, theme);
+      localStorage.setItem(THEME_CACHE_STORAGE_KEY, JSON.stringify(snap));
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+function createInitialSeedBundle(uid: string) {
+  const nowIso = new Date().toISOString();
+
+  const savedTheme = (() => {
+    try {
+      const t = localStorage.getItem('gymlog_theme');
+      if (t === 'light' || t === 'dark' || t === 'system') return t;
+    } catch {
+      // ignore
+    }
+    return 'system' as ThemePreference;
+  })();
+
+  const settings: UserSettings = {
+    uid,
+    unit: 'kg',
+    theme: savedTheme,
+    calorieTarget: 2000,
+    proteinTarget: 100,
+    waterTargetMl: 2500,
+    updatedAt: nowIso,
+  };
+
+  const exercises: ExerciseItem[] = DEFAULT_EXERCISES.map((e) => ({ ...e, uid }));
+  const templates = buildDefaultTemplatesMap(uid);
+  const bottles: BottlePreset[] = DEFAULT_BOTTLES.map((b) => ({ ...b, uid }));
+  const foods: FoodItem[] = DEFAULT_FOODS.map((f) => ({ ...f, uid }));
+
+  return { settings, exercises, templates, bottles, foods };
+}
+
+function createDemoPreviewState(showOnboarding: boolean) {
+  const uid = 'preview-user';
+  const base = createInitialSeedBundle(uid);
+  const today = toLocalDateKey();
+  const yest = addDaysToKey(today, -1);
+  const twoDaysAgo = addDaysToKey(today, -2);
+  const threeDaysAgo = addDaysToKey(today, -3);
+  const fourDaysAgo = addDaysToKey(today, -4);
+  const sevenDaysAgo = addDaysToKey(today, -7);
+  const tenDaysAgo = addDaysToKey(today, -10);
+  const nowIso = new Date().toISOString();
+
+  const demoProfile: UserProfile | null = showOnboarding
+    ? null
+    : {
+        uid,
+        heightCm: ftInToCm(5, 9),
+        weightKg: 70,
+        age: 24,
+        sex: 'male',
+        activityDays: 5,
+        goal: 'muscle_gain',
+        onboarded: true,
+        seeded: true,
+        updatedAt: nowIso,
+      };
+
+  const demoSuggested = demoProfile
+    ? calculateSuggestedTargets({
+        heightCm: demoProfile.heightCm,
+        weightKg: demoProfile.weightKg,
+        age: demoProfile.age,
+        sex: demoProfile.sex,
+        activityDays: demoProfile.activityDays,
+        goal: demoProfile.goal,
+      })
+    : null;
+
+  const demoSettings: UserSettings = {
+    ...base.settings,
+    ...(demoSuggested
+      ? {
+          calorieTarget: demoSuggested.calories,
+          proteinTarget: demoSuggested.protein,
+          waterTargetMl: demoSuggested.waterMl,
+        }
+      : {}),
+    naamJapEnabled: !showOnboarding,
+    naamJapPrompted: !showOnboarding,
+    naamJapTargetMalas: 16,
+  };
+
+  const workouts: Record<string, WorkoutLog> = {
+    [tenDaysAgo]: {
+      date: tenDaysAgo,
+      uid,
+      status: 'done',
+      templateLabel: 'Chest, Biceps, Triceps, Forearms',
+      totalSets: 7,
+      totalVolumeKg: 1480,
+      updatedAt: nowIso,
+      exercises: [
+        {
+          exerciseId: 'flat_db_press',
+          name: 'Flat Dumbbell Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [
+            { id: 't1', weightType: 'weight', weightKg: 12.5, reps: 10 },
+            { id: 't2', weightType: 'weight', weightKg: 15, reps: 10 },
+          ],
+        },
+        {
+          exerciseId: 'lat_pulldown',
+          name: 'Lat Pulldown',
+          category: 'Back',
+          type: 'Cable',
+          sets: [
+            { id: 't3', weightType: 'weight', weightKg: 30, reps: 12 },
+            { id: 't4', weightType: 'weight', weightKg: 32.5, reps: 10 },
+          ],
+        },
+        {
+          exerciseId: 'pushups',
+          name: 'Pushups',
+          category: 'Chest',
+          type: 'Bodyweight',
+          sets: [
+            { id: 't5', weightType: 'bodyweight', weightKg: 0, reps: 12 },
+            { id: 't6', weightType: 'bodyweight', weightKg: 0, reps: 10 },
+          ],
+        },
+      ],
+    },
+    [sevenDaysAgo]: {
+      date: sevenDaysAgo,
+      uid,
+      status: 'done',
+      templateLabel: 'Legs, Core',
+      totalSets: 6,
+      totalVolumeKg: 2040,
+      updatedAt: nowIso,
+      exercises: [
+        {
+          exerciseId: 'flat_db_press',
+          name: 'Flat Dumbbell Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [
+            { id: 's7_1', weightType: 'weight', weightKg: 17.5, reps: 10 },
+          ],
+        },
+        {
+          exerciseId: 'squats',
+          name: 'Squats',
+          category: 'Legs',
+          type: 'Free weight',
+          sets: [
+            { id: 's7_2', weightType: 'weight', weightKg: 35, reps: 10 },
+            { id: 's7_3', weightType: 'weight', weightKg: 42.5, reps: 8 },
+          ],
+        },
+        {
+          exerciseId: 'plank',
+          name: 'Plank',
+          category: 'Core',
+          type: 'Bodyweight',
+          sets: [
+            { id: 's7_4', weightType: 'bodyweight', weightKg: 0, reps: 50 },
+          ],
+        },
+      ],
+    },
+    [fourDaysAgo]: {
+      date: fourDaysAgo,
+      uid,
+      status: 'done',
+      templateLabel: 'Chest, Biceps, Triceps, Forearms',
+      totalSets: 9,
+      totalVolumeKg: 2150,
+      updatedAt: nowIso,
+      exercises: [
+        {
+          exerciseId: 'flat_db_press',
+          name: 'Flat Dumbbell Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [
+            { id: 'd1', weightType: 'weight', weightKg: 15, reps: 10 },
+            { id: 'd2', weightType: 'weight', weightKg: 17.5, reps: 10 },
+            { id: 'd3', weightType: 'weight', weightKg: 20, reps: 8 },
+          ],
+        },
+        {
+          exerciseId: 'dumbbell_curl',
+          name: 'Dumbbell Curl',
+          category: 'Biceps',
+          type: 'Free weight',
+          sets: [
+            { id: 'd4', weightType: 'weight', weightKg: 7.5, reps: 12 },
+            { id: 'd5', weightType: 'weight', weightKg: 10, reps: 10 },
+          ],
+        },
+        {
+          exerciseId: 'tricep_pushdown',
+          name: 'Tricep Pushdown',
+          category: 'Triceps',
+          type: 'Cable',
+          sets: [
+            { id: 'd6', weightType: 'weight', weightKg: 20, reps: 12 },
+            { id: 'd7', weightType: 'weight', weightKg: 22.5, reps: 10 },
+          ],
+        },
+      ],
+    },
+    [threeDaysAgo]: {
+      date: threeDaysAgo,
+      uid,
+      status: 'done',
+      templateLabel: 'Shoulders, Back',
+      totalSets: 6,
+      totalVolumeKg: 1980,
+      updatedAt: nowIso,
+      exercises: [
+        {
+          exerciseId: 'lat_pulldown',
+          name: 'Lat Pulldown',
+          category: 'Back',
+          type: 'Cable',
+          sets: [
+            { id: 'b1', weightType: 'weight', weightKg: 35, reps: 12 },
+            { id: 'b2', weightType: 'weight', weightKg: 40, reps: 10 },
+            { id: 'b3', weightType: 'weight', weightKg: 40, reps: 10 },
+          ],
+        },
+        {
+          exerciseId: 'db_shoulder_press',
+          name: 'Dumbbell Shoulder Press',
+          category: 'Shoulders',
+          type: 'Free weight',
+          sets: [
+            { id: 's1', weightType: 'weight', weightKg: 12.5, reps: 10 },
+            { id: 's2', weightType: 'weight', weightKg: 12.5, reps: 10 },
+            { id: 's3', weightType: 'weight', weightKg: 15, reps: 8 },
+          ],
+        },
+      ],
+    },
+    [twoDaysAgo]: {
+      date: twoDaysAgo,
+      uid,
+      status: 'done',
+      templateLabel: 'Legs, Core',
+      totalSets: 6,
+      totalVolumeKg: 2880,
+      updatedAt: nowIso,
+      exercises: [
+        {
+          exerciseId: 'squats',
+          name: 'Squats',
+          category: 'Legs',
+          type: 'Free weight',
+          sets: [
+            { id: 'l1', weightType: 'weight', weightKg: 40, reps: 10 },
+            { id: 'l2', weightType: 'weight', weightKg: 50, reps: 8 },
+            { id: 'l3', weightType: 'weight', weightKg: 50, reps: 8 },
+          ],
+        },
+        {
+          exerciseId: 'leg_press',
+          name: 'Leg Press',
+          category: 'Legs',
+          type: 'Machine',
+          sets: [
+            { id: 'l4', weightType: 'weight', weightKg: 80, reps: 12 },
+            { id: 'l5', weightType: 'weight', weightKg: 90, reps: 10 },
+          ],
+        },
+      ],
+    },
+    [yest]: {
+      date: yest,
+      uid,
+      status: 'done',
+      templateLabel: 'Chest, Biceps, Triceps, Forearms',
+      totalSets: 4,
+      totalVolumeKg: 840,
+      updatedAt: nowIso,
+      exercises: [
+        {
+          exerciseId: 'incline_db_press',
+          name: 'Incline Dumbbell Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [
+            { id: 'y1', weightType: 'weight', weightKg: 15, reps: 10 },
+            { id: 'y2', weightType: 'weight', weightKg: 17.5, reps: 10 },
+          ],
+        },
+        {
+          exerciseId: 'pushups',
+          name: 'Pushups',
+          category: 'Chest',
+          type: 'Bodyweight',
+          sets: [
+            { id: 'y3', weightType: 'bodyweight', weightKg: 0, reps: 18 },
+            { id: 'y4', weightType: 'bodyweight', weightKg: 0, reps: 15 },
+          ],
+        },
+      ],
+    },
+  };
+
+  const foodLogs: Record<string, FoodDayLog> = {
+    [threeDaysAgo]: {
+      date: threeDaysAgo,
+      uid,
+      updatedAt: nowIso,
+      entries: [
+        {
+          id: 'df1',
+          foodId: 'demo_oats',
+          name: 'Oats & Whey Bowl',
+          servingSize: '1g',
+          quantity: 450,
+          caloriesPerServing: 2.2,
+          proteinPerServing: 0.11,
+          meal: 'Breakfast',
+          loggedAt: nowIso,
+        },
+        {
+          id: 'df2',
+          foodId: 'demo_chicken_rice',
+          name: 'Chicken & Rice',
+          servingSize: '1g',
+          quantity: 700,
+          caloriesPerServing: 2.35,
+          proteinPerServing: 0.085,
+          meal: 'Dinner',
+          loggedAt: nowIso,
+        },
+      ],
+    },
+    [twoDaysAgo]: {
+      date: twoDaysAgo,
+      uid,
+      updatedAt: nowIso,
+      entries: [
+        {
+          id: 'df3',
+          foodId: 'demo_paneer',
+          name: 'Paneer Bhurji & Roti',
+          servingSize: '1g',
+          quantity: 600,
+          caloriesPerServing: 2.8,
+          proteinPerServing: 0.1,
+          meal: 'Lunch',
+          loggedAt: nowIso,
+        },
+      ],
+    },
+    [yest]: {
+      date: yest,
+      uid,
+      updatedAt: nowIso,
+      entries: [
+        {
+          id: 'df4',
+          foodId: 'demo_oats',
+          name: 'Oats & Whey Bowl',
+          servingSize: '1g',
+          quantity: 500,
+          caloriesPerServing: 2.2,
+          proteinPerServing: 0.11,
+          meal: 'Breakfast',
+          loggedAt: nowIso,
+        },
+        {
+          id: 'df5',
+          foodId: 'demo_chicken_rice',
+          name: 'Chicken & Rice',
+          servingSize: '1g',
+          quantity: 700,
+          caloriesPerServing: 2.35,
+          proteinPerServing: 0.085,
+          meal: 'Dinner',
+          loggedAt: nowIso,
+        },
+      ],
+    },
+  };
+
+  const waterLogs: Record<string, WaterDayLog> = {
+    [yest]: {
+      date: yest,
+      uid,
+      updatedAt: nowIso,
+      entries: [
+        { id: 'w1', bottleName: 'Big bottle', ml: 1000, loggedAt: nowIso },
+        { id: 'w2', bottleName: 'Big bottle', ml: 1000, loggedAt: nowIso },
+        { id: 'w3', bottleName: 'Bottle', ml: 500, loggedAt: nowIso },
+      ],
+    },
+    [today]: {
+      date: today,
+      uid,
+      updatedAt: nowIso,
+      entries: [
+        { id: 'tw1', bottleName: 'Bottle', ml: 500, loggedAt: nowIso },
+        { id: 'tw2', bottleName: 'Glass', ml: 250, loggedAt: nowIso },
+      ],
+    },
+  };
+
+  const sleepLogs: Record<string, SleepLog> = {
+    [threeDaysAgo]: { date: threeDaysAgo, uid, hours: 6.5, updatedAt: nowIso },
+    [twoDaysAgo]: { date: twoDaysAgo, uid, hours: 7.0, updatedAt: nowIso },
+    [yest]: { date: yest, uid, hours: 6.5, updatedAt: nowIso },
+  };
+
+  const weightLogs: Record<string, WeightLog> = showOnboarding
+    ? {}
+    : {
+        [fourDaysAgo]: { date: fourDaysAgo, uid, weightKg: 69.5, updatedAt: nowIso },
+        [twoDaysAgo]: { date: twoDaysAgo, uid, weightKg: 69.8, updatedAt: nowIso },
+        [yest]: { date: yest, uid, weightKg: 70.0, updatedAt: nowIso },
+      };
+
+  const naamJapLogs: Record<string, NaamJapDayLog> = showOnboarding
+    ? {}
+    : {
+        [fourDaysAgo]: {
+          date: fourDaysAgo,
+          uid,
+          completedMalas: 12,
+          currentBeads: 0,
+          totalBeads: 12 * 108,
+          entries: [
+            { id: 'nj_4a', malas: 8, beads: 8 * 108, source: 'quick', mantra: 'Radha Naam', loggedAt: nowIso },
+            { id: 'nj_4b', malas: 4, beads: 4 * 108, source: 'quick', mantra: 'Radha Naam', loggedAt: nowIso },
+          ],
+          updatedAt: nowIso,
+        },
+        [threeDaysAgo]: {
+          date: threeDaysAgo,
+          uid,
+          completedMalas: 16,
+          currentBeads: 0,
+          totalBeads: 16 * 108,
+          entries: [
+            { id: 'nj_3a', malas: 16, beads: 16 * 108, source: 'quick', mantra: 'Radha Naam', loggedAt: nowIso },
+          ],
+          updatedAt: nowIso,
+        },
+        [twoDaysAgo]: {
+          date: twoDaysAgo,
+          uid,
+          completedMalas: 16,
+          currentBeads: 0,
+          totalBeads: 16 * 108,
+          entries: [
+            { id: 'nj_2a', malas: 10, beads: 10 * 108, source: 'quick', mantra: 'Radha Naam', loggedAt: nowIso },
+            { id: 'nj_2b', malas: 6, beads: 6 * 108, source: 'quick', mantra: 'Radha Naam', loggedAt: nowIso },
+          ],
+          updatedAt: nowIso,
+        },
+        [yest]: {
+          date: yest,
+          uid,
+          completedMalas: 16,
+          currentBeads: 0,
+          totalBeads: 16 * 108,
+          entries: [
+            { id: 'nj_1a', malas: 8, beads: 8 * 108, source: 'quick', mantra: 'Radha Naam', loggedAt: nowIso },
+            { id: 'nj_1b', malas: 8, beads: 8 * 108, source: 'quick', mantra: 'Radha Naam', loggedAt: nowIso },
+          ],
+          updatedAt: nowIso,
+        },
+        [today]: {
+          date: today,
+          uid,
+          completedMalas: 6,
+          currentBeads: 0,
+          totalBeads: 6 * 108,
+          entries: [
+            { id: 'nj_t1', malas: 4, beads: 4 * 108, source: 'quick', mantra: 'Radha Naam', loggedAt: nowIso },
+            { id: 'nj_t2', malas: 2, beads: 2 * 108, source: 'tap', mantra: 'Radha Naam', loggedAt: nowIso },
+          ],
+          updatedAt: nowIso,
+        },
+      };
+
+  const demoFoods: FoodItem[] = [
+    {
+      id: 'demo_oats',
+      uid,
+      name: 'Oats & Whey Bowl',
+      servingSize: '1g',
+      calories: 2.2,
+      protein: 0.11,
+      category: 'Custom',
+      isCustom: true,
+    },
+    {
+      id: 'demo_chicken_rice',
+      uid,
+      name: 'Chicken & Rice',
+      servingSize: '1g',
+      calories: 2.35,
+      protein: 0.085,
+      category: 'Custom',
+      isCustom: true,
+    },
+    {
+      id: 'demo_paneer',
+      uid,
+      name: 'Paneer Bhurji & Roti',
+      servingSize: '1g',
+      calories: 2.8,
+      protein: 0.1,
+      category: 'Custom',
+      isCustom: true,
+    },
+  ];
+
+  return {
+    ...base,
+    profile: demoProfile,
+    settings: demoSettings,
+    foods: demoFoods,
+    workouts: showOnboarding ? {} : workouts,
+    foodLogs: showOnboarding ? {} : foodLogs,
+    waterLogs: showOnboarding ? {} : waterLogs,
+    sleepLogs: showOnboarding ? {} : sleepLogs,
+    weightLogs,
+    naamJapLogs,
+  };
+}
+
+function sanitizeExercise(item: ExerciseItem): ExerciseItem {
+  const clean: ExerciseItem = {
+    id: item.id.slice(0, 128),
+    uid: item.uid,
+    name: item.name.trim().slice(0, 120),
+    category: item.category,
+    type: item.type,
+    isCustom: Boolean(item.isCustom),
+    hidden: Boolean(item.hidden),
+  };
+  if (item.machineName !== undefined) clean.machineName = item.machineName.slice(0, 120);
+  if (item.imageUrl !== undefined) clean.imageUrl = item.imageUrl.slice(0, 1024);
+  if (item.notes !== undefined) clean.notes = item.notes.slice(0, 500);
+  return clean;
+}
+
+function sanitizeFood(item: FoodItem): FoodItem {
+  const clean: FoodItem = {
+    id: item.id.slice(0, 128),
+    uid: item.uid,
+    name: item.name.trim().slice(0, 140),
+    servingSize: item.servingSize.trim().slice(0, 80),
+    calories: Math.min(5000, Math.max(0, Number(item.calories) || 0)),
+    protein: Math.min(500, Math.max(0, Number(item.protein) || 0)),
+    isCustom: Boolean(item.isCustom),
+  };
+  if (item.category !== undefined) clean.category = item.category.slice(0, 60);
+  const normalizedDefault = normalizeDefaultGrams(item.defaultGrams);
+  if (normalizedDefault !== undefined) clean.defaultGrams = normalizedDefault;
+  return clean;
+}
+
+export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const autostartParam = urlParams?.get('autostart');
+  const isDemoMode = autostartParam === '1' || autostartParam === 'onboarding';
+
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [demoSignedOut, setDemoSignedOut] = useState<boolean>(false);
+  const [authReady, setAuthReady] = useState<boolean>(isDemoMode);
+  const [dataReady, setDataReady] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [syncNote, setSyncNote] = useState<string | null>(null);
+
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [exercises, setExercises] = useState<ExerciseItem[]>([]);
+  const [templates, setTemplates] = useState<Record<DayKey, DayTemplate>>(() =>
+    buildDefaultTemplatesMap('guest')
+  );
+  const [workouts, setWorkouts] = useState<Record<string, WorkoutLog>>({});
+  const [foods, setFoods] = useState<FoodItem[]>([]);
+  const [foodLogs, setFoodLogs] = useState<Record<string, FoodDayLog>>({});
+  const [bottles, setBottles] = useState<BottlePreset[]>([]);
+  const [waterLogs, setWaterLogs] = useState<Record<string, WaterDayLog>>({});
+  const [sleepLogs, setSleepLogs] = useState<Record<string, SleepLog>>({});
+  const [weightLogs, setWeightLogs] = useState<Record<string, WeightLog>>({});
+  const [naamJapLogs, setNaamJapLogs] = useState<Record<string, NaamJapDayLog>>({});
+
+  const seedingRef = useRef<string | null>(null);
+  const syncedDefaultExercisesUidRef = useRef<string | null>(null);
+  const deletingAccountRef = useRef<boolean>(false);
+
+  const workoutsRef = useRef(workouts);
+  workoutsRef.current = workouts;
+  const foodLogsRef = useRef(foodLogs);
+  foodLogsRef.current = foodLogs;
+  const waterLogsRef = useRef(waterLogs);
+  waterLogsRef.current = waterLogs;
+  const bottlesRef = useRef(bottles);
+  bottlesRef.current = bottles;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  // Sync theme and palette gradient customization to DOM without clobbering saved theme while loading
+  useEffect(() => {
+    let storedTheme: string | null = null;
+    try {
+      storedTheme = localStorage.getItem(THEME_PREF_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+
+    const themePref = resolveEffectiveThemePreference(settings?.theme, storedTheme);
+    const hasLoadedSettings = settings !== null;
+    const custom = {
+      accentHex: settings?.accentHex,
+      gradientPreset: settings?.gradientPreset,
+      gradientStrength: settings?.gradientStrength,
+      cardRadius: settings?.cardRadius,
+      naamJapGlow: settings?.naamJapGlow,
+      uiGlow: settings?.uiGlow,
+    };
+
+    // Only apply & persist once settings are loaded (before that, index.html already applied the cached theme)
+    if (hasLoadedSettings) {
+      applyThemeToDom(themePref, custom, true);
+    }
+
+    if (themePref === 'system' && window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = () => applyThemeToDom('system', custom, hasLoadedSettings);
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+  }, [
+    settings,
+    settings?.theme,
+    settings?.accentHex,
+    settings?.gradientPreset,
+    settings?.gradientStrength,
+    settings?.cardRadius,
+    settings?.naamJapGlow,
+    settings?.uiGlow,
+  ]);
+
+  // Demo mode initialization (?autostart=1 or ?autostart=onboarding) for headless verification
+  useEffect(() => {
+    if (!isDemoMode) return;
+    if (autostartParam !== 'onboarding') {
+      try {
+        const saved = localStorage.getItem(LOCAL_PREVIEW_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setProfile(parsed.profile ?? null);
+          setSettings(parsed.settings ?? null);
+          const savedExercises: ExerciseItem[] = Array.isArray(parsed.exercises) ? parsed.exercises : [];
+          const savedExIds = new Set(savedExercises.map((e) => e.id));
+          const missingDefaults: ExerciseItem[] = DEFAULT_EXERCISES.filter((e) => !savedExIds.has(e.id)).map(
+            (e) => ({ ...e, uid: 'preview-user' })
+          );
+          const mergedExercises =
+            missingDefaults.length > 0 ? [...savedExercises, ...missingDefaults] : savedExercises;
+          setExercises(mergedExercises);
+          setTemplates(parsed.templates || buildDefaultTemplatesMap('preview-user'));
+          setWorkouts(parsed.workouts || {});
+          setFoods(parsed.foods || []);
+          setFoodLogs(parsed.foodLogs || {});
+          setBottles(parsed.bottles || []);
+          setWaterLogs(parsed.waterLogs || {});
+          setSleepLogs(parsed.sleepLogs || {});
+          setWeightLogs(parsed.weightLogs || {});
+          setNaamJapLogs(parsed.naamJapLogs || {});
+          if (missingDefaults.length > 0) {
+            try {
+              localStorage.setItem(
+                LOCAL_PREVIEW_STORAGE_KEY,
+                JSON.stringify({ ...parsed, exercises: mergedExercises })
+              );
+            } catch {
+              // ignore storage errors
+            }
+          }
+          setDataReady(true);
+          return;
+        }
+      } catch {
+        // fall through to fresh demo seed
+      }
+    }
+    const demo = createDemoPreviewState(autostartParam === 'onboarding');
+    setProfile(demo.profile);
+    setSettings(demo.settings);
+    setExercises(demo.exercises);
+    setTemplates(demo.templates);
+    setWorkouts(demo.workouts);
+    setFoods(demo.foods);
+    setFoodLogs(demo.foodLogs);
+    setBottles(demo.bottles);
+    setWaterLogs(demo.waterLogs);
+    setSleepLogs(demo.sleepLogs);
+    setWeightLogs(demo.weightLogs);
+    setNaamJapLogs(demo.naamJapLogs);
+    try {
+      localStorage.setItem(LOCAL_PREVIEW_STORAGE_KEY, JSON.stringify(demo));
+    } catch {
+      // ignore
+    }
+    setDataReady(true);
+  }, [isDemoMode, autostartParam]);
+
+  // Persist demo state changes
+  const persistDemoState = useCallback(
+    (patch: Partial<ReturnType<typeof createDemoPreviewState>>) => {
+      if (!isDemoMode) return;
+      try {
+        const curRaw = localStorage.getItem(LOCAL_PREVIEW_STORAGE_KEY);
+        const cur = curRaw ? JSON.parse(curRaw) : {};
+        localStorage.setItem(LOCAL_PREVIEW_STORAGE_KEY, JSON.stringify({ ...cur, ...patch }));
+      } catch {
+        // ignore
+      }
+    },
+    [isDemoMode]
+  );
+
+  // Real Firebase Auth listener
+  useEffect(() => {
+    if (isDemoMode) return;
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setFbUser(u);
+      setAuthReady(true);
+      if (!u) {
+        deletingAccountRef.current = false;
+        setProfile(null);
+        setSettings(null);
+        setExercises([]);
+        setWorkouts({});
+        setFoods([]);
+        setFoodLogs({});
+        setBottles([]);
+        setWaterLogs({});
+        setSleepLogs({});
+        setWeightLogs({});
+        setNaamJapLogs({});
+        setDataReady(false);
+        seedingRef.current = null;
+        syncedDefaultExercisesUidRef.current = null;
+      }
+    });
+    return () => unsub();
+  }, [isDemoMode]);
+
+  // Seed user's initial library & neutral settings in Firestore on first login (never pre-filling personal body stats)
+  const ensureSeeded = useCallback(async (uid: string) => {
+    if (seedingRef.current === uid) return { profile: undefined as UserProfile | null | undefined, settings: undefined as UserSettings | null | undefined };
+    seedingRef.current = uid;
+    const settingsRef = doc(db, 'users', uid, 'settings', 'main');
+    const profileRef = doc(db, 'users', uid, 'profile', 'main');
+    try {
+      const [settingsSnap, profileSnap] = await Promise.all([
+        getDoc(settingsRef),
+        getDoc(profileRef),
+      ]);
+      const fetchedProfile = profileSnap.exists() ? (profileSnap.data() as UserProfile) : null;
+      const fetchedSettings = settingsSnap.exists() ? (settingsSnap.data() as UserSettings) : null;
+      if (settingsSnap.exists() || (profileSnap.exists() && profileSnap.data()?.seeded === true)) {
+        return { profile: fetchedProfile, settings: fetchedSettings };
+      }
+    } catch (err) {
+      if (isPermissionError(err)) {
+        handleFirestoreError(err, OperationType.GET, `users/${uid}/settings/main`);
+      }
+    }
+
+    const seed = createInitialSeedBundle(uid);
+    const ops: Array<{ ref: ReturnType<typeof doc>; data: unknown }> = [];
+    ops.push({ ref: doc(db, 'users', uid, 'settings', 'main'), data: seed.settings });
+    for (const ex of seed.exercises) {
+      ops.push({ ref: doc(db, 'users', uid, 'exercises', ex.id), data: sanitizeExercise(ex) });
+    }
+    for (const t of Object.values(seed.templates)) {
+      ops.push({ ref: doc(db, 'users', uid, 'templates', t.id), data: t });
+    }
+    for (const b of seed.bottles) {
+      ops.push({ ref: doc(db, 'users', uid, 'bottles', b.id), data: b });
+    }
+
+    try {
+      for (let i = 0; i < ops.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const item of ops.slice(i, i + 400)) {
+          batch.set(item.ref, item.data as Record<string, unknown>);
+        }
+        await batch.commit();
+      }
+    } catch (err) {
+      if (isPermissionError(err)) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}/seed`);
+      }
+      setSyncNote('Will retry when online');
+    }
+    return { profile: null, settings: seed.settings };
+  }, []);
+
+  // Attach Firestore onSnapshot listeners once authenticated
+  useEffect(() => {
+    if (isDemoMode || !authReady || !fbUser) return;
+    const uid = fbUser.uid;
+    let mounted = true;
+
+    let profileSettled = false;
+    let settingsSettled = false;
+    const markReadyIfSettled = () => {
+      if (mounted && profileSettled && settingsSettled) {
+        setDataReady(true);
+      }
+    };
+
+    ensureSeeded(uid)
+      .then((initial) => {
+        if (!mounted) return;
+        if (initial.profile !== undefined && !profileSettled) {
+          setProfile(initial.profile);
+          profileSettled = true;
+        }
+        if (initial.settings !== undefined && !settingsSettled) {
+          if (initial.settings) setSettings(initial.settings);
+          settingsSettled = true;
+        }
+        markReadyIfSettled();
+      })
+      .catch(() => {
+        // onSnapshot listeners below will settle profile & settings
+      });
+
+    const unsubs: Array<() => void> = [];
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'users', uid, 'profile', 'main'),
+        (snap) => {
+          setProfile(snap.exists() ? (snap.data() as UserProfile) : null);
+          profileSettled = true;
+          markReadyIfSettled();
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}/profile/main`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'users', uid, 'settings', 'main'),
+        (snap) => {
+          if (snap.exists()) setSettings(snap.data() as UserSettings);
+          settingsSettled = true;
+          markReadyIfSettled();
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}/settings/main`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'exercises'), where('uid', '==', uid)),
+        (snap) => {
+          const list = snap.docs.map((d) => d.data() as ExerciseItem);
+          setExercises(list);
+
+          // Backfill newly added default exercises once per session for already-seeded users
+          if (!deletingAccountRef.current && list.length > 0 && syncedDefaultExercisesUidRef.current !== uid) {
+            syncedDefaultExercisesUidRef.current = uid;
+            const existingIds = new Set(list.map((e) => e.id));
+            const missing = DEFAULT_EXERCISES.filter((e) => !existingIds.has(e.id));
+            if (missing.length > 0) {
+              for (let i = 0; i < missing.length; i += 400) {
+                const batch = writeBatch(db);
+                for (const ex of missing.slice(i, i + 400)) {
+                  batch.set(
+                    doc(db, 'users', uid, 'exercises', ex.id),
+                    sanitizeExercise({ ...ex, uid })
+                  );
+                }
+                batch.commit().catch(() => {
+                  // Retry next session if offline
+                  syncedDefaultExercisesUidRef.current = null;
+                });
+              }
+            }
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/exercises`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'templates'), where('uid', '==', uid)),
+        (snap) => {
+          const map = buildDefaultTemplatesMap(uid);
+          for (const d of snap.docs) {
+            const tpl = d.data() as DayTemplate;
+            map[tpl.id] = tpl;
+          }
+          setTemplates(map);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/templates`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'workouts'), where('uid', '==', uid)),
+        (snap) => {
+          const map: Record<string, WorkoutLog> = {};
+          for (const d of snap.docs) map[d.id] = d.data() as WorkoutLog;
+          setWorkouts(map);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/workouts`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'customFoods'), where('uid', '==', uid)),
+        (snap) => {
+          const all = snap.docs.map((d) => d.data() as FoodItem);
+          const customOnly = all.filter((f) => f.isCustom === true);
+          setFoods(customOnly);
+
+          // Remove any legacy pre-seeded (isCustom: false) dishes once
+          const staleSeeded = snap.docs.filter((d) => (d.data() as FoodItem).isCustom === false);
+          if (staleSeeded.length > 0) {
+            for (let i = 0; i < staleSeeded.length; i += 400) {
+              const batch = writeBatch(db);
+              for (const staleDoc of staleSeeded.slice(i, i + 400)) {
+                batch.delete(staleDoc.ref);
+              }
+              batch.commit().catch(() => {
+                // ignore offline batch delete failures; UI already filters them out
+              });
+            }
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/customFoods`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'foodLogs'), where('uid', '==', uid)),
+        (snap) => {
+          const map: Record<string, FoodDayLog> = {};
+          for (const d of snap.docs) map[d.id] = d.data() as FoodDayLog;
+          setFoodLogs(map);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/foodLogs`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'bottles'), where('uid', '==', uid)),
+        (snap) => {
+          const list = snap.docs.map((d) => d.data() as BottlePreset);
+          setBottles(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/bottles`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'waterLogs'), where('uid', '==', uid)),
+        (snap) => {
+          const map: Record<string, WaterDayLog> = {};
+          for (const d of snap.docs) map[d.id] = d.data() as WaterDayLog;
+          setWaterLogs(map);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/waterLogs`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'sleep'), where('uid', '==', uid)),
+        (snap) => {
+          const map: Record<string, SleepLog> = {};
+          for (const d of snap.docs) map[d.id] = d.data() as SleepLog;
+          setSleepLogs(map);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/sleep`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'weights'), where('uid', '==', uid)),
+        (snap) => {
+          const map: Record<string, WeightLog> = {};
+          for (const d of snap.docs) map[d.id] = d.data() as WeightLog;
+          setWeightLogs(map);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/weights`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'naamJapLogs'), where('uid', '==', uid)),
+        (snap) => {
+          const map: Record<string, NaamJapDayLog> = {};
+          for (const d of snap.docs) map[d.id] = d.data() as NaamJapDayLog;
+          setNaamJapLogs(map);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/naamJapLogs`)
+      )
+    );
+
+    return () => {
+      mounted = false;
+      for (const u of unsubs) u();
+    };
+  }, [isDemoMode, authReady, fbUser, ensureSeeded]);
+
+  const user = useMemo(() => {
+    if (isDemoMode) {
+      if (demoSignedOut) return null;
+      return { uid: 'preview-user', email: 'athlete@gymlog.local', displayName: 'Athlete' };
+    }
+    if (!fbUser) return null;
+    return { uid: fbUser.uid, email: fbUser.email, displayName: fbUser.displayName };
+  }, [isDemoMode, demoSignedOut, fbUser]);
+
+  const signIn = useCallback(async () => {
+    setAuthError(null);
+    if (isDemoMode) {
+      const freshDemo = createDemoPreviewState(true);
+      setProfile(freshDemo.profile);
+      setSettings(freshDemo.settings);
+      setExercises(freshDemo.exercises);
+      setTemplates(freshDemo.templates);
+      setWorkouts(freshDemo.workouts);
+      setFoods(freshDemo.foods);
+      setFoodLogs(freshDemo.foodLogs);
+      setBottles(freshDemo.bottles);
+      setWaterLogs(freshDemo.waterLogs);
+      setSleepLogs(freshDemo.sleepLogs);
+      setWeightLogs(freshDemo.weightLogs);
+      setNaamJapLogs(freshDemo.naamJapLogs);
+      try {
+        localStorage.setItem(LOCAL_PREVIEW_STORAGE_KEY, JSON.stringify(freshDemo));
+      } catch {
+        // ignore storage errors
+      }
+      setDataReady(true);
+      setDemoSignedOut(false);
+      return;
+    }
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sign-in could not be completed.';
+      setAuthError(msg);
+    }
+  }, [isDemoMode]);
+
+  const signOut = useCallback(async () => {
+    if (isDemoMode) {
+      localStorage.removeItem(LOCAL_PREVIEW_STORAGE_KEY);
+      window.location.href = '/';
+      return;
+    }
+    await signOutFirebase();
+  }, [isDemoMode]);
+
+  const deleteAccount = useCallback(async () => {
+    if (!user) return;
+    const uid = user.uid;
+    deletingAccountRef.current = true;
+
+    const clearLocalAccountState = () => {
+      try {
+        localStorage.removeItem(LOCAL_PREVIEW_STORAGE_KEY);
+        localStorage.removeItem(THEME_PREF_STORAGE_KEY);
+        localStorage.removeItem(THEME_CACHE_STORAGE_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      clearAmbientMotionPreference(uid);
+      setProfile(null);
+      setSettings(null);
+      setExercises([]);
+      setTemplates(buildDefaultTemplatesMap('guest'));
+      setWorkouts({});
+      setFoods([]);
+      setFoodLogs({});
+      setBottles([]);
+      setWaterLogs({});
+      setSleepLogs({});
+      setWeightLogs({});
+      setNaamJapLogs({});
+      setSyncNote(null);
+      seedingRef.current = null;
+      syncedDefaultExercisesUidRef.current = null;
+    };
+
+    if (isDemoMode) {
+      clearLocalAccountState();
+      setDataReady(false);
+      setDemoSignedOut(true);
+      deletingAccountRef.current = false;
+      return;
+    }
+
+    try {
+      const subcollections = [
+        'exercises',
+        'templates',
+        'workouts',
+        'customFoods',
+        'foodLogs',
+        'bottles',
+        'waterLogs',
+        'sleep',
+        'weights',
+        'naamJapLogs',
+      ] as const;
+
+      const snaps = await Promise.all(
+        subcollections.map((sub) =>
+          getDocs(query(collection(db, 'users', uid, sub), where('uid', '==', uid)))
+        )
+      );
+
+      const refsToDelete: DocumentReference[] = [
+        doc(db, 'users', uid, 'profile', 'main'),
+        doc(db, 'users', uid, 'settings', 'main'),
+      ];
+      for (const snap of snaps) {
+        for (const d of snap.docs) {
+          refsToDelete.push(d.ref);
+        }
+      }
+
+      for (let i = 0; i < refsToDelete.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const ref of refsToDelete.slice(i, i + 400)) {
+          batch.delete(ref);
+        }
+        await batch.commit();
+      }
+
+      clearLocalAccountState();
+      setDataReady(false);
+
+      // Remove Firebase Auth user if session is recent; otherwise sign out cleanly
+      // (Firestore data is already completely erased so signing in again starts brand new)
+      try {
+        await deleteCurrentFirebaseUser();
+      } catch {
+        await signOutFirebase();
+      }
+    } catch (err) {
+      deletingAccountRef.current = false;
+      if (isPermissionError(err)) {
+        handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
+      }
+      throw err;
+    }
+  }, [user, isDemoMode]);
+
+  const writeDocSafe = useCallback(
+    async (pathParts: [string, ...string[]], data: unknown) => {
+      try {
+        const ref = doc(db, ...pathParts);
+        await setDoc(ref, data as Record<string, unknown>);
+        setSyncNote(null);
+      } catch (err) {
+        if (isPermissionError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, pathParts.join('/'));
+        }
+        setSyncNote('Will retry when online');
+      }
+    },
+    []
+  );
+
+  const deleteDocSafe = useCallback(async (pathParts: [string, ...string[]]) => {
+    try {
+      const ref = doc(db, ...pathParts);
+      await deleteDoc(ref);
+      setSyncNote(null);
+    } catch (err) {
+      if (isPermissionError(err)) {
+        handleFirestoreError(err, OperationType.DELETE, pathParts.join('/'));
+      }
+      setSyncNote('Will retry when online');
+    }
+  }, []);
+
+  const saveProfile = useCallback(
+    async (next: Omit<UserProfile, 'uid' | 'updatedAt'>) => {
+      if (!user) return;
+      const docData: UserProfile = {
+        ...next,
+        uid: user.uid,
+        heightCm: Math.min(260, Math.max(80, Number(next.heightCm) || 170)),
+        weightKg: Math.min(400, Math.max(20, Number(next.weightKg) || 60)),
+        age: Math.min(120, Math.max(10, Math.round(Number(next.age) || 18))),
+        activityDays: Math.min(7, Math.max(0, Math.round(Number(next.activityDays) || 0))),
+        updatedAt: new Date().toISOString(),
+      };
+      setProfile(docData);
+      if (isDemoMode) {
+        persistDemoState({ profile: docData });
+        return;
+      }
+      await writeDocSafe(['users', user.uid, 'profile', 'main'], docData);
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const saveSettings = useCallback(
+    async (patch: Partial<Omit<UserSettings, 'uid' | 'updatedAt'>>) => {
+      if (!user) return;
+      const cur: UserSettings = settingsRef.current ?? {
+        uid: user.uid,
+        unit: 'kg',
+        theme: 'system',
+        calorieTarget: 2500,
+        proteinTarget: 100,
+        waterTargetMl: 3000,
+        updatedAt: new Date().toISOString(),
+      };
+      const docData: UserSettings = {
+        ...cur,
+        ...patch,
+        uid: user.uid,
+        calorieTarget: Math.min(10000, Math.max(500, Math.round(Number(patch.calorieTarget ?? cur.calorieTarget)))),
+        proteinTarget: Math.min(600, Math.max(20, Math.round(Number(patch.proteinTarget ?? cur.proteinTarget)))),
+        waterTargetMl: Math.min(12000, Math.max(500, Math.round(Number(patch.waterTargetMl ?? cur.waterTargetMl)))),
+        updatedAt: new Date().toISOString(),
+      };
+      if (docData.gradientPreset !== undefined) {
+        docData.gradientPreset = resolveGradientPreset(docData.gradientPreset).id;
+      }
+      if (docData.accentHex !== undefined) {
+        docData.accentHex = resolveAccentPair(docData.accentHex).lightHex;
+      }
+      if (docData.cardRadius !== undefined) {
+        docData.cardRadius = Math.min(24, Math.max(6, Math.round(docData.cardRadius)));
+      }
+      if (docData.gradientStrength !== undefined) {
+        docData.gradientStrength = Math.min(100, Math.max(0, Math.round(docData.gradientStrength)));
+      }
+      if (docData.naamJapEnabled !== undefined) {
+        docData.naamJapEnabled = Boolean(docData.naamJapEnabled);
+      }
+      if (docData.naamJapPrompted !== undefined) {
+        docData.naamJapPrompted = Boolean(docData.naamJapPrompted);
+      }
+      if (docData.naamJapTargetMalas !== undefined) {
+        docData.naamJapTargetMalas = Math.min(108, Math.max(1, Math.round(Number(docData.naamJapTargetMalas) || 16)));
+      }
+      if (docData.naamJapMantra !== undefined) {
+        docData.naamJapMantra = String(docData.naamJapMantra).trim().slice(0, 60);
+      }
+      if (docData.naamJapGlow !== undefined) {
+        docData.naamJapGlow = resolveNaamJapGlow(docData.naamJapGlow).id;
+      }
+      if (docData.brahmaMuhuratEnabled !== undefined) {
+        docData.brahmaMuhuratEnabled = Boolean(docData.brahmaMuhuratEnabled);
+      }
+      if (docData.brahmaMuhuratMinutes !== undefined) {
+        docData.brahmaMuhuratMinutes = normalizeBrahmaMuhuratMinutes(docData.brahmaMuhuratMinutes);
+      }
+      if (docData.uiGlow !== undefined) {
+        docData.uiGlow = resolveUiGlow(docData.uiGlow).id;
+      }
+      settingsRef.current = docData;
+      setSettings(docData);
+      if (isDemoMode) {
+        persistDemoState({ settings: docData });
+        return;
+      }
+      await writeDocSafe(['users', user.uid, 'settings', 'main'], docData);
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const saveExercise = useCallback(
+    async (item: Omit<ExerciseItem, 'uid'>) => {
+      if (!user) return;
+      const docData = sanitizeExercise({ ...item, uid: user.uid });
+      setExercises((prev) => {
+        const idx = prev.findIndex((e) => e.id === docData.id);
+        const next = idx >= 0 ? prev.map((e, i) => (i === idx ? docData : e)) : [...prev, docData];
+        if (isDemoMode) persistDemoState({ exercises: next });
+        return next;
+      });
+
+      const { nextWorkouts, changedDates } = cascadeExerciseRename(
+        workoutsRef.current,
+        docData.id,
+        { name: docData.name, category: docData.category, type: docData.type }
+      );
+      if (changedDates.length > 0) {
+        workoutsRef.current = nextWorkouts;
+        setWorkouts(nextWorkouts);
+        if (isDemoMode) persistDemoState({ workouts: nextWorkouts });
+      }
+
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'exercises', docData.id], docData);
+        if (changedDates.length > 0) {
+          try {
+            for (let i = 0; i < changedDates.length; i += 400) {
+              const batch = writeBatch(db);
+              for (const dateKey of changedDates.slice(i, i + 400)) {
+                const updated = nextWorkouts[dateKey];
+                if (updated) {
+                  batch.set(
+                    doc(db, 'users', user.uid, 'workouts', dateKey),
+                    updated as unknown as Record<string, unknown>
+                  );
+                }
+              }
+              await batch.commit();
+            }
+          } catch (err) {
+            if (isPermissionError(err)) {
+              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/workouts`);
+            }
+            setSyncNote('Will retry when online');
+          }
+        }
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const saveTemplate = useCallback(
+    async (tpl: Omit<DayTemplate, 'uid'>) => {
+      if (!user) return;
+      const docData: DayTemplate = {
+        ...tpl,
+        uid: user.uid,
+        label: tpl.label.trim().slice(0, 120) || (tpl.isRest ? 'Rest' : 'Workout'),
+        exerciseIds: tpl.exerciseIds.slice(0, 40),
+      };
+      setTemplates((prev) => {
+        const next = { ...prev, [docData.id]: docData };
+        if (isDemoMode) persistDemoState({ templates: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'templates', docData.id], docData);
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const saveWorkout = useCallback(
+    async (workout: Omit<WorkoutLog, 'uid' | 'updatedAt'>) => {
+      if (!user) return;
+      const cleanSessions =
+        Array.isArray(workout.sessions) && workout.sessions.length > 0
+          ? workout.sessions.slice(0, 4).map((sess, idx) => ({
+              id: (sess.id || `session_${idx + 1}`).slice(0, 64),
+              label: (sess.label || `Session ${idx + 1}`).slice(0, 120),
+              status: sess.status === 'done' ? ('done' as const) : ('in_progress' as const),
+              exercises: (sess.exercises || []).slice(0, 50),
+              totalSets: Math.min(1000, Math.max(0, Number(sess.totalSets) || 0)),
+              totalVolumeKg: Math.min(500000, Math.max(0, Number(sess.totalVolumeKg) || 0)),
+              updatedAt: sess.updatedAt || new Date().toISOString(),
+            }))
+          : undefined;
+
+      const docData: WorkoutLog = {
+        date: workout.date,
+        uid: user.uid,
+        status: workout.status,
+        templateLabel: (workout.templateLabel || '').slice(0, 120),
+        exercises: workout.exercises.slice(0, 50),
+        totalSets: Math.min(1000, Math.max(0, Number(workout.totalSets) || 0)),
+        totalVolumeKg: Math.min(500000, Math.max(0, Number(workout.totalVolumeKg) || 0)),
+        ...(cleanSessions ? { sessions: cleanSessions } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      setWorkouts((prev) => {
+        const next = { ...prev, [docData.date]: docData };
+        if (isDemoMode) persistDemoState({ workouts: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'workouts', docData.date], docData);
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const deleteWorkout = useCallback(
+    async (dateKey: string) => {
+      if (!user) return;
+      setWorkouts((prev) => {
+        const next = { ...prev };
+        delete next[dateKey];
+        if (isDemoMode) persistDemoState({ workouts: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await deleteDocSafe(['users', user.uid, 'workouts', dateKey]);
+      }
+    },
+    [user, isDemoMode, persistDemoState, deleteDocSafe]
+  );
+
+  const saveFoodItem = useCallback(
+    async (food: Omit<FoodItem, 'uid'>) => {
+      if (!user) return;
+      const docData = sanitizeFood({ ...food, isCustom: true, uid: user.uid });
+      setFoods((prev) => {
+        const idx = prev.findIndex((f) => f.id === docData.id);
+        const next = idx >= 0 ? prev.map((f, i) => (i === idx ? docData : f)) : [docData, ...prev];
+        if (isDemoMode) persistDemoState({ foods: next });
+        return next;
+      });
+
+      const { nextFoodLogs, changedDates } = cascadeFoodRename(
+        foodLogsRef.current,
+        docData.id,
+        docData.name
+      );
+      if (changedDates.length > 0) {
+        foodLogsRef.current = nextFoodLogs;
+        setFoodLogs(nextFoodLogs);
+        if (isDemoMode) persistDemoState({ foodLogs: nextFoodLogs });
+      }
+
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'customFoods', docData.id], docData);
+        if (changedDates.length > 0) {
+          try {
+            for (let i = 0; i < changedDates.length; i += 400) {
+              const batch = writeBatch(db);
+              for (const dateKey of changedDates.slice(i, i + 400)) {
+                const updated = nextFoodLogs[dateKey];
+                if (updated) {
+                  batch.set(
+                    doc(db, 'users', user.uid, 'foodLogs', dateKey),
+                    updated as unknown as Record<string, unknown>
+                  );
+                }
+              }
+              await batch.commit();
+            }
+          } catch (err) {
+            if (isPermissionError(err)) {
+              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/foodLogs`);
+            }
+            setSyncNote('Will retry when online');
+          }
+        }
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const deleteFoodItem = useCallback(
+    async (foodId: string) => {
+      if (!user) return;
+      setFoods((prev) => {
+        const next = prev.filter((f) => f.id !== foodId);
+        if (isDemoMode) persistDemoState({ foods: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await deleteDocSafe(['users', user.uid, 'customFoods', foodId]);
+      }
+    },
+    [user, isDemoMode, persistDemoState, deleteDocSafe]
+  );
+
+  const saveFoodDayLog = useCallback(
+    async (log: Omit<FoodDayLog, 'uid' | 'updatedAt'>) => {
+      if (!user) return;
+      const docData: FoodDayLog = {
+        ...log,
+        uid: user.uid,
+        entries: log.entries.slice(0, 100),
+        updatedAt: new Date().toISOString(),
+      };
+      setFoodLogs((prev) => {
+        const next = { ...prev, [docData.date]: docData };
+        if (isDemoMode) persistDemoState({ foodLogs: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'foodLogs', docData.date], docData);
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const saveBottle = useCallback(
+    async (bottle: Omit<BottlePreset, 'uid'>) => {
+      if (!user) return;
+      const existingBottle = bottlesRef.current.find((b) => b.id === bottle.id);
+      const docData: BottlePreset = {
+        id: bottle.id.slice(0, 128),
+        uid: user.uid,
+        name: bottle.name.trim().slice(0, 60) || 'Bottle',
+        ml: Math.min(10000, Math.max(10, Math.round(Number(bottle.ml) || 250))),
+      };
+      setBottles((prev) => {
+        const idx = prev.findIndex((b) => b.id === docData.id);
+        const next = idx >= 0 ? prev.map((b, i) => (i === idx ? docData : b)) : [...prev, docData];
+        bottlesRef.current = next;
+        if (isDemoMode) persistDemoState({ bottles: next });
+        return next;
+      });
+
+      const oldName = existingBottle?.name ?? '';
+      const { nextWaterLogs, changedDates } = oldName
+        ? cascadeBottleRename(waterLogsRef.current, oldName, docData.name)
+        : { nextWaterLogs: waterLogsRef.current, changedDates: [] };
+
+      if (changedDates.length > 0) {
+        waterLogsRef.current = nextWaterLogs;
+        setWaterLogs(nextWaterLogs);
+        if (isDemoMode) persistDemoState({ waterLogs: nextWaterLogs });
+      }
+
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'bottles', docData.id], docData);
+        if (changedDates.length > 0) {
+          try {
+            for (let i = 0; i < changedDates.length; i += 400) {
+              const batch = writeBatch(db);
+              for (const dateKey of changedDates.slice(i, i + 400)) {
+                const updated = nextWaterLogs[dateKey];
+                if (updated) {
+                  batch.set(
+                    doc(db, 'users', user.uid, 'waterLogs', dateKey),
+                    updated as unknown as Record<string, unknown>
+                  );
+                }
+              }
+              await batch.commit();
+            }
+          } catch (err) {
+            if (isPermissionError(err)) {
+              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/waterLogs`);
+            }
+            setSyncNote('Will retry when online');
+          }
+        }
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const deleteBottle = useCallback(
+    async (bottleId: string) => {
+      if (!user) return;
+      setBottles((prev) => {
+        const next = prev.filter((b) => b.id !== bottleId);
+        if (isDemoMode) persistDemoState({ bottles: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await deleteDocSafe(['users', user.uid, 'bottles', bottleId]);
+      }
+    },
+    [user, isDemoMode, persistDemoState, deleteDocSafe]
+  );
+
+  const saveWaterDayLog = useCallback(
+    async (log: Omit<WaterDayLog, 'uid' | 'updatedAt'>) => {
+      if (!user) return;
+      const docData: WaterDayLog = {
+        ...log,
+        uid: user.uid,
+        entries: log.entries.slice(0, 100),
+        updatedAt: new Date().toISOString(),
+      };
+      setWaterLogs((prev) => {
+        const next = { ...prev, [docData.date]: docData };
+        if (isDemoMode) persistDemoState({ waterLogs: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'waterLogs', docData.date], docData);
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const saveSleepLog = useCallback(
+    async (dateKey: string, hours: number) => {
+      if (!user) return;
+      const clamped = Math.min(14, Math.max(0, Math.round(hours * 2) / 2));
+      const docData: SleepLog = {
+        date: dateKey,
+        uid: user.uid,
+        hours: clamped,
+        updatedAt: new Date().toISOString(),
+      };
+      setSleepLogs((prev) => {
+        const next = { ...prev, [dateKey]: docData };
+        if (isDemoMode) persistDemoState({ sleepLogs: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'sleep', dateKey], docData);
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const deleteSleepLog = useCallback(
+    async (dateKey: string) => {
+      if (!user) return;
+      setSleepLogs((prev) => {
+        const next = { ...prev };
+        delete next[dateKey];
+        if (isDemoMode) persistDemoState({ sleepLogs: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await deleteDocSafe(['users', user.uid, 'sleep', dateKey]);
+      }
+    },
+    [user, isDemoMode, persistDemoState, deleteDocSafe]
+  );
+
+  const saveWeightLog = useCallback(
+    async (dateKey: string, weightKg: number) => {
+      if (!user) return;
+      const clamped = Math.min(400, Math.max(20, Math.round(weightKg * 100) / 100));
+      const docData: WeightLog = {
+        date: dateKey,
+        uid: user.uid,
+        weightKg: clamped,
+        updatedAt: new Date().toISOString(),
+      };
+      setWeightLogs((prev) => {
+        const next = { ...prev, [dateKey]: docData };
+        if (isDemoMode) persistDemoState({ weightLogs: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'weights', dateKey], docData);
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const deleteWeightLog = useCallback(
+    async (dateKey: string) => {
+      if (!user) return;
+      setWeightLogs((prev) => {
+        const next = { ...prev };
+        delete next[dateKey];
+        if (isDemoMode) persistDemoState({ weightLogs: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await deleteDocSafe(['users', user.uid, 'weights', dateKey]);
+      }
+    },
+    [user, isDemoMode, persistDemoState, deleteDocSafe]
+  );
+
+  const saveNaamJapDayLog = useCallback(
+    async (log: Omit<NaamJapDayLog, 'uid' | 'updatedAt'>) => {
+      if (!user) return;
+      const completedMalas = Math.min(500, Math.max(0, Math.floor(Number(log.completedMalas) || 0)));
+      const currentBeads = Math.min(107, Math.max(0, Math.floor(Number(log.currentBeads) || 0)));
+      const brahmaMuhurat = normalizeBrahmaMuhuratStatus(log.brahmaMuhurat);
+      const docData: NaamJapDayLog = {
+        date: log.date,
+        uid: user.uid,
+        completedMalas,
+        currentBeads,
+        totalBeads: completedMalas * 108 + currentBeads,
+        entries: log.entries.slice(0, 200),
+        ...(brahmaMuhurat ? { brahmaMuhurat } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      setNaamJapLogs((prev) => {
+        const next = { ...prev, [docData.date]: docData };
+        if (isDemoMode) persistDemoState({ naamJapLogs: next });
+        return next;
+      });
+      if (!isDemoMode) {
+        await writeDocSafe(['users', user.uid, 'naamJapLogs', docData.date], docData);
+      }
+    },
+    [user, isDemoMode, persistDemoState, writeDocSafe]
+  );
+
+  const exportBackupJson = useCallback((): GymLogBackup => {
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      profile,
+      settings,
+      exercises,
+      templates: Object.values(templates),
+      workouts: Object.values(workouts),
+      customFoods: foods,
+      foodLogs: Object.values(foodLogs),
+      bottles,
+      waterLogs: Object.values(waterLogs),
+      sleep: Object.values(sleepLogs),
+      weights: Object.values(weightLogs),
+      naamJapLogs: Object.values(naamJapLogs),
+    };
+  }, [profile, settings, exercises, templates, workouts, foods, foodLogs, bottles, waterLogs, sleepLogs, weightLogs, naamJapLogs]);
+
+  const importBackupJson = useCallback(
+    async (raw: unknown) => {
+      if (!user || !raw || typeof raw !== 'object') {
+        throw new Error('Invalid backup file format.');
+      }
+      const data = raw as Partial<GymLogBackup>;
+      const uid = user.uid;
+      const nowIso = new Date().toISOString();
+
+      const nextProfile: UserProfile | null = data.profile
+        ? { ...data.profile, uid, updatedAt: nowIso }
+        : profile;
+      const nextSettings: UserSettings | null = data.settings
+        ? {
+            ...data.settings,
+            uid,
+            calorieTarget: Math.min(10000, Math.max(500, Math.round(Number(data.settings.calorieTarget) || 2500))),
+            proteinTarget: Math.min(600, Math.max(20, Math.round(Number(data.settings.proteinTarget) || 100))),
+            waterTargetMl: Math.min(12000, Math.max(500, Math.round(Number(data.settings.waterTargetMl) || 3000))),
+            ...(data.settings.gradientPreset !== undefined
+              ? { gradientPreset: resolveGradientPreset(data.settings.gradientPreset).id }
+              : {}),
+            ...(data.settings.accentHex !== undefined
+              ? { accentHex: resolveAccentPair(data.settings.accentHex).lightHex }
+              : {}),
+            ...(data.settings.naamJapGlow !== undefined
+              ? { naamJapGlow: resolveNaamJapGlow(data.settings.naamJapGlow).id }
+              : {}),
+            ...(data.settings.uiGlow !== undefined
+              ? { uiGlow: resolveUiGlow(data.settings.uiGlow).id }
+              : {}),
+            ...(data.settings.cardRadius !== undefined
+              ? {
+                  cardRadius: Math.min(
+                    24,
+                    Math.max(6, Math.round(Number(data.settings.cardRadius) || 12))
+                  ),
+                }
+              : {}),
+            ...(data.settings.gradientStrength !== undefined
+              ? {
+                  gradientStrength: Math.min(
+                    100,
+                    Math.max(0, Math.round(Number(data.settings.gradientStrength) || 0))
+                  ),
+                }
+              : {}),
+            ...(data.settings.naamJapTargetMalas !== undefined
+              ? {
+                  naamJapTargetMalas: Math.min(
+                    108,
+                    Math.max(1, Math.round(Number(data.settings.naamJapTargetMalas) || 16))
+                  ),
+                }
+              : {}),
+            ...(data.settings.brahmaMuhuratEnabled !== undefined
+              ? { brahmaMuhuratEnabled: Boolean(data.settings.brahmaMuhuratEnabled) }
+              : {}),
+            ...(data.settings.brahmaMuhuratMinutes !== undefined
+              ? { brahmaMuhuratMinutes: normalizeBrahmaMuhuratMinutes(data.settings.brahmaMuhuratMinutes) }
+              : {}),
+            updatedAt: nowIso,
+          }
+        : settings;
+
+      const nextExercises = Array.isArray(data.exercises)
+        ? data.exercises.map((e) => sanitizeExercise({ ...e, uid }))
+        : exercises;
+      const nextTemplatesMap = { ...templates };
+      if (Array.isArray(data.templates)) {
+        for (const t of data.templates) {
+          if (t?.id) nextTemplatesMap[t.id] = { ...t, uid };
+        }
+      }
+      const nextWorkoutsMap = { ...workouts };
+      if (Array.isArray(data.workouts)) {
+        for (const w of data.workouts) {
+          if (w?.date && /^\d{4}-\d{2}-\d{2}$/.test(w.date)) {
+            nextWorkoutsMap[w.date] = { ...w, uid, updatedAt: nowIso };
+          }
+        }
+      }
+      const nextFoods = Array.isArray(data.customFoods)
+        ? data.customFoods
+            .filter((f) => f && f.isCustom !== false)
+            .map((f) => sanitizeFood({ ...f, isCustom: true, uid }))
+        : foods;
+      const nextFoodLogsMap = { ...foodLogs };
+      if (Array.isArray(data.foodLogs)) {
+        for (const fl of data.foodLogs) {
+          if (fl?.date) nextFoodLogsMap[fl.date] = { ...fl, uid, updatedAt: nowIso };
+        }
+      }
+      const nextBottles = Array.isArray(data.bottles)
+        ? data.bottles.map((b) => ({ ...b, uid }))
+        : bottles;
+      const nextWaterLogsMap = { ...waterLogs };
+      if (Array.isArray(data.waterLogs)) {
+        for (const wl of data.waterLogs) {
+          if (wl?.date) nextWaterLogsMap[wl.date] = { ...wl, uid, updatedAt: nowIso };
+        }
+      }
+      const nextSleepMap = { ...sleepLogs };
+      if (Array.isArray(data.sleep)) {
+        for (const s of data.sleep) {
+          if (s?.date) nextSleepMap[s.date] = { ...s, uid, updatedAt: nowIso };
+        }
+      }
+      const nextWeightsMap = { ...weightLogs };
+      if (Array.isArray(data.weights)) {
+        for (const wt of data.weights) {
+          if (wt?.date) nextWeightsMap[wt.date] = { ...wt, uid, updatedAt: nowIso };
+        }
+      }
+      const nextNaamJapMap = { ...naamJapLogs };
+      if (Array.isArray(data.naamJapLogs)) {
+        for (const nj of data.naamJapLogs) {
+          if (nj?.date && /^\d{4}-\d{2}-\d{2}$/.test(nj.date)) {
+            const cm = Math.min(500, Math.max(0, Math.floor(Number(nj.completedMalas) || 0)));
+            const cb = Math.min(107, Math.max(0, Math.floor(Number(nj.currentBeads) || 0)));
+            const bm = normalizeBrahmaMuhuratStatus(nj.brahmaMuhurat);
+            nextNaamJapMap[nj.date] = {
+              date: nj.date,
+              uid,
+              completedMalas: cm,
+              currentBeads: cb,
+              totalBeads: cm * 108 + cb,
+              entries: Array.isArray(nj.entries) ? nj.entries.slice(0, 200) : [],
+              ...(bm ? { brahmaMuhurat: bm } : {}),
+              updatedAt: nowIso,
+            };
+          }
+        }
+      }
+
+      setProfile(nextProfile);
+      setSettings(nextSettings);
+      setExercises(nextExercises);
+      setTemplates(nextTemplatesMap);
+      setWorkouts(nextWorkoutsMap);
+      setFoods(nextFoods);
+      setFoodLogs(nextFoodLogsMap);
+      setBottles(nextBottles);
+      setWaterLogs(nextWaterLogsMap);
+      setSleepLogs(nextSleepMap);
+      setWeightLogs(nextWeightsMap);
+      setNaamJapLogs(nextNaamJapMap);
+
+      if (isDemoMode) {
+        persistDemoState({
+          profile: nextProfile ?? undefined,
+          settings: nextSettings ?? undefined,
+          exercises: nextExercises,
+          templates: nextTemplatesMap,
+          workouts: nextWorkoutsMap,
+          foods: nextFoods,
+          foodLogs: nextFoodLogsMap,
+          bottles: nextBottles,
+          waterLogs: nextWaterLogsMap,
+          sleepLogs: nextSleepMap,
+          weightLogs: nextWeightsMap,
+          naamJapLogs: nextNaamJapMap,
+        });
+        return;
+      }
+
+      const ops: Array<{ ref: ReturnType<typeof doc>; data: unknown }> = [];
+      if (nextProfile) ops.push({ ref: doc(db, 'users', uid, 'profile', 'main'), data: nextProfile });
+      if (nextSettings) ops.push({ ref: doc(db, 'users', uid, 'settings', 'main'), data: nextSettings });
+      for (const e of nextExercises) ops.push({ ref: doc(db, 'users', uid, 'exercises', e.id), data: e });
+      for (const t of Object.values(nextTemplatesMap)) ops.push({ ref: doc(db, 'users', uid, 'templates', t.id), data: t });
+      for (const w of Object.values(nextWorkoutsMap)) ops.push({ ref: doc(db, 'users', uid, 'workouts', w.date), data: w });
+      for (const f of nextFoods) ops.push({ ref: doc(db, 'users', uid, 'customFoods', f.id), data: f });
+      for (const fl of Object.values(nextFoodLogsMap)) ops.push({ ref: doc(db, 'users', uid, 'foodLogs', fl.date), data: fl });
+      for (const b of nextBottles) ops.push({ ref: doc(db, 'users', uid, 'bottles', b.id), data: b });
+      for (const wl of Object.values(nextWaterLogsMap)) ops.push({ ref: doc(db, 'users', uid, 'waterLogs', wl.date), data: wl });
+      for (const s of Object.values(nextSleepMap)) ops.push({ ref: doc(db, 'users', uid, 'sleep', s.date), data: s });
+      for (const wt of Object.values(nextWeightsMap)) ops.push({ ref: doc(db, 'users', uid, 'weights', wt.date), data: wt });
+      for (const nj of Object.values(nextNaamJapMap)) ops.push({ ref: doc(db, 'users', uid, 'naamJapLogs', nj.date), data: nj });
+
+      try {
+        for (let i = 0; i < ops.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const item of ops.slice(i, i + 400)) {
+            batch.set(item.ref, item.data as Record<string, unknown>);
+          }
+          await batch.commit();
+        }
+        setSyncNote(null);
+      } catch (err) {
+        if (isPermissionError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, `users/${uid}/import`);
+        }
+        setSyncNote('Will retry when online');
+      }
+    },
+    [
+      user,
+      profile,
+      settings,
+      exercises,
+      templates,
+      workouts,
+      foods,
+      foodLogs,
+      bottles,
+      waterLogs,
+      sleepLogs,
+      weightLogs,
+      naamJapLogs,
+      isDemoMode,
+      persistDemoState,
+    ]
+  );
+
+  // Ensure fallback default lists if Firestore seeding is still settling offline
+  const resolvedExercises = useMemo(
+    () =>
+      exercises.length > 0
+        ? exercises
+        : DEFAULT_EXERCISES.map((e) => ({ ...e, uid: user?.uid || 'guest' })),
+    [exercises, user?.uid]
+  );
+  const resolvedBottles = useMemo(
+    () =>
+      bottles.length > 0
+        ? bottles
+        : DEFAULT_BOTTLES.map((b) => ({ ...b, uid: user?.uid || 'guest' })),
+    [bottles, user?.uid]
+  );
+
+  const value = useMemo<GymDataContextValue>(
+    () => ({
+      user,
+      authReady,
+      dataReady,
+      syncNote,
+      signIn,
+      signOut,
+      deleteAccount,
+      authError,
+      profile,
+      settings,
+      exercises: resolvedExercises,
+      templates,
+      workouts,
+      foods,
+      foodLogs,
+      bottles: resolvedBottles,
+      waterLogs,
+      sleepLogs,
+      weightLogs,
+      naamJapLogs,
+      saveProfile,
+      saveSettings,
+      saveExercise,
+      saveTemplate,
+      saveWorkout,
+      deleteWorkout,
+      saveFoodItem,
+      deleteFoodItem,
+      saveFoodDayLog,
+      saveBottle,
+      deleteBottle,
+      saveWaterDayLog,
+      saveSleepLog,
+      deleteSleepLog,
+      saveWeightLog,
+      deleteWeightLog,
+      saveNaamJapDayLog,
+      exportBackupJson,
+      importBackupJson,
+    }),
+    [
+      user,
+      authReady,
+      dataReady,
+      syncNote,
+      signIn,
+      signOut,
+      deleteAccount,
+      authError,
+      profile,
+      settings,
+      resolvedExercises,
+      templates,
+      workouts,
+      foods,
+      foodLogs,
+      resolvedBottles,
+      waterLogs,
+      sleepLogs,
+      weightLogs,
+      naamJapLogs,
+      saveProfile,
+      saveSettings,
+      saveExercise,
+      saveTemplate,
+      saveWorkout,
+      deleteWorkout,
+      saveFoodItem,
+      deleteFoodItem,
+      saveFoodDayLog,
+      saveBottle,
+      deleteBottle,
+      saveWaterDayLog,
+      saveSleepLog,
+      deleteSleepLog,
+      saveWeightLog,
+      deleteWeightLog,
+      saveNaamJapDayLog,
+      exportBackupJson,
+      importBackupJson,
+    ]
+  );
+
+  return <GymDataContext.Provider value={value}>{children}</GymDataContext.Provider>;
+};
+
+export function useGymData() {
+  const ctx = useContext(GymDataContext);
+  if (!ctx) throw new Error('useGymData must be used inside GymDataProvider');
+  return ctx;
+}

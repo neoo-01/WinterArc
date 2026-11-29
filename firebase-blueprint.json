@@ -1,0 +1,240 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User biometric profile and fitness goal.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "heightCm": { "type": "number" },
+        "weightKg": { "type": "number" },
+        "age": { "type": "number" },
+        "sex": { "type": "string", "enum": ["male", "female"] },
+        "activityDays": { "type": "number" },
+        "goal": { "type": "string", "enum": ["muscle_gain", "maintain", "fat_loss"] },
+        "onboarded": { "type": "boolean" },
+        "seeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "heightCm", "weightKg", "age", "sex", "activityDays", "goal", "onboarded", "seeded", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User preferences, palette customization, and daily nutritional/hydration targets.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "unit": { "type": "string", "enum": ["kg", "lbs"] },
+        "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+        "calorieTarget": { "type": "number" },
+        "proteinTarget": { "type": "number" },
+        "waterTargetMl": { "type": "number" },
+        "accentHex": { "type": "string", "maxLength": 16 },
+        "gradientPreset": { "type": "string", "enum": ["flat", "sky_white", "morning_mist", "cloud_linen", "mint_breeze", "warm_sand"] },
+        "gradientStrength": { "type": "number" },
+        "cardRadius": { "type": "number" },
+        "naamJapEnabled": { "type": "boolean" },
+        "naamJapPrompted": { "type": "boolean" },
+        "naamJapTargetMalas": { "type": "number" },
+        "naamJapMantra": { "type": "string", "maxLength": 60 },
+        "naamJapGlow": { "type": "string", "enum": ["diya_gold", "lotus_rose", "celestial_blue", "amethyst_aura", "emerald_prana", "moonlight_pearl"] },
+        "brahmaMuhuratEnabled": { "type": "boolean" },
+        "brahmaMuhuratMinutes": { "type": "number" },
+        "uiGlow": { "type": "string", "enum": ["theme", "sky", "gold", "emerald", "rose", "violet", "pearl", "off"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "unit", "theme", "calorieTarget", "proteinTarget", "waterTargetMl", "updatedAt"]
+    },
+    "ExerciseItem": {
+      "title": "ExerciseItem",
+      "description": "Preloaded or custom exercise in the user's library.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Forearms", "Legs", "Core", "Cardio"] },
+        "type": { "type": "string", "enum": ["Bodyweight", "Machine", "Free weight", "Cable"] },
+        "machineName": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 1024 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "isCustom": { "type": "boolean" },
+        "hidden": { "type": "boolean" }
+      },
+      "required": ["id", "uid", "name", "category", "type", "isCustom", "hidden"]
+    },
+    "DayTemplate": {
+      "title": "DayTemplate",
+      "description": "Editable weekly workout template for a weekday.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isRest": { "type": "boolean" },
+        "exerciseIds": { "type": "array" }
+      },
+      "required": ["id", "uid", "label", "isRest", "exerciseIds"]
+    },
+    "WorkoutLog": {
+      "title": "WorkoutLog",
+      "description": "Logged workout session(s) for a specific local YYYY-MM-DD date.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["not_started", "in_progress", "done", "rest", "skipped"] },
+        "templateLabel": { "type": "string", "maxLength": 120 },
+        "exercises": { "type": "array" },
+        "totalSets": { "type": "number" },
+        "totalVolumeKg": { "type": "number" },
+        "sessions": { "type": "array", "description": "Optional list of multiple workout sessions logged on the same day (max 4)." },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["date", "uid", "status", "templateLabel", "exercises", "totalSets", "totalVolumeKg", "updatedAt"]
+    },
+    "FoodItem": {
+      "title": "FoodItem",
+      "description": "Vegetarian Indian food item (seeded or custom) with calories and protein per serving.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "servingSize": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "calories": { "type": "number" },
+        "protein": { "type": "number" },
+        "category": { "type": "string", "maxLength": 60 },
+        "defaultGrams": { "type": "number", "description": "Optional usual serving weight in grams (0.5 to 10000) pre-filled when logging this food." },
+        "isCustom": { "type": "boolean" }
+      },
+      "required": ["id", "uid", "name", "servingSize", "calories", "protein", "isCustom"]
+    },
+    "FoodDayLog": {
+      "title": "FoodDayLog",
+      "description": "Daily food log entries grouped by meal for a local YYYY-MM-DD date.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entries": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["date", "uid", "entries", "updatedAt"]
+    },
+    "BottlePreset": {
+      "title": "BottlePreset",
+      "description": "Water bottle preset size in ml.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ml": { "type": "number" }
+      },
+      "required": ["id", "uid", "name", "ml"]
+    },
+    "WaterDayLog": {
+      "title": "WaterDayLog",
+      "description": "Daily water intake entries for a local YYYY-MM-DD date.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entries": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["date", "uid", "entries", "updatedAt"]
+    },
+    "SleepLog": {
+      "title": "SleepLog",
+      "description": "Daily sleep hours logged for a local YYYY-MM-DD date.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hours": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["date", "uid", "hours", "updatedAt"]
+    },
+    "WeightLog": {
+      "title": "WeightLog",
+      "description": "Daily body weight in kg for a local YYYY-MM-DD date.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "weightKg": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["date", "uid", "weightKg", "updatedAt"]
+    },
+    "NaamJapDayLog": {
+      "title": "NaamJapDayLog",
+      "description": "Daily Naam Jap mala and bead count log for a local YYYY-MM-DD date.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "completedMalas": { "type": "number" },
+        "currentBeads": { "type": "number" },
+        "totalBeads": { "type": "number" },
+        "entries": { "type": "array" },
+        "brahmaMuhurat": { "type": "string", "enum": ["yes", "no"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["date", "uid", "completedMalas", "currentBeads", "totalBeads", "entries", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User biometric profile and onboarding status."
+    },
+    "/users/{uid}/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User units, theme, and daily macro/water targets."
+    },
+    "/users/{uid}/exercises/{exerciseId}": {
+      "schema": { "$ref": "#/entities/ExerciseItem" },
+      "description": "User's exercise library including custom exercises and hidden flags."
+    },
+    "/users/{uid}/templates/{dayKey}": {
+      "schema": { "$ref": "#/entities/DayTemplate" },
+      "description": "User's Mon-Sun workout templates."
+    },
+    "/users/{uid}/workouts/{dateKey}": {
+      "schema": { "$ref": "#/entities/WorkoutLog" },
+      "description": "Logged workout sessions keyed by local YYYY-MM-DD date."
+    },
+    "/users/{uid}/customFoods/{foodId}": {
+      "schema": { "$ref": "#/entities/FoodItem" },
+      "description": "User's food catalog (seeded vegetarian Indian database plus edits and custom items)."
+    },
+    "/users/{uid}/foodLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/FoodDayLog" },
+      "description": "Daily food intake entries keyed by local YYYY-MM-DD date."
+    },
+    "/users/{uid}/bottles/{bottleId}": {
+      "schema": { "$ref": "#/entities/BottlePreset" },
+      "description": "User's water bottle presets."
+    },
+    "/users/{uid}/waterLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/WaterDayLog" },
+      "description": "Daily water intake entries keyed by local YYYY-MM-DD date."
+    },
+    "/users/{uid}/sleep/{dateKey}": {
+      "schema": { "$ref": "#/entities/SleepLog" },
+      "description": "Daily sleep hours keyed by local YYYY-MM-DD date."
+    },
+    "/users/{uid}/weights/{dateKey}": {
+      "schema": { "$ref": "#/entities/WeightLog" },
+      "description": "Daily body weight in kg keyed by local YYYY-MM-DD date."
+    },
+    "/users/{uid}/naamJapLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/NaamJapDayLog" },
+      "description": "Daily Naam Jap malas and beads keyed by local YYYY-MM-DD date."
+    }
+  }
+}

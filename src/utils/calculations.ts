@@ -1,0 +1,1508 @@
+import type {
+  DayKey,
+  FoodDayLog,
+  Goal,
+  Sex,
+  SleepLog,
+  Unit,
+  WaterDayLog,
+  WeightLog,
+  WeightType,
+  WorkoutExercise,
+  WorkoutLog,
+  WorkoutSet,
+} from '../types';
+
+export const KG_TO_LBS = 2.2046226218;
+
+export function toLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseLocalDateKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+}
+
+export function addDaysToKey(dateKey: string, delta: number): string {
+  const dt = parseLocalDateKey(dateKey);
+  dt.setDate(dt.getDate() + delta);
+  return toLocalDateKey(dt);
+}
+
+export function getWeekdayKey(dateKey: string): DayKey {
+  const day = parseLocalDateKey(dateKey).getDay(); // 0=Sun..6=Sat
+  const map: DayKey[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  return map[day];
+}
+
+export function getWeekDates(dateKey: string): string[] {
+  const dt = parseLocalDateKey(dateKey);
+  const day = dt.getDay(); // 0=Sun, 1=Mon..6=Sat
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const mon = new Date(dt);
+  mon.setDate(dt.getDate() + diffToMon);
+  const result: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const cur = new Date(mon);
+    cur.setDate(mon.getDate() + i);
+    result.push(toLocalDateKey(cur));
+  }
+  return result;
+}
+
+export function formatDisplayDate(dateKey: string, todayKey: string = toLocalDateKey()): string {
+  if (dateKey === todayKey) return 'Today';
+  if (dateKey === addDaysToKey(todayKey, -1)) return 'Yesterday';
+  if (dateKey === addDaysToKey(todayKey, 1)) return 'Tomorrow';
+  const dt = parseLocalDateKey(dateKey);
+  return dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+export function kgToLbs(kg: number): number {
+  return Math.round(kg * KG_TO_LBS * 10) / 10;
+}
+
+export function lbsToKg(lbs: number): number {
+  return Math.round((lbs / KG_TO_LBS) * 100) / 100;
+}
+
+export function displayWeightNumber(kg: number, unit: Unit): number {
+  if (unit === 'lbs') {
+    return Math.round(kg * KG_TO_LBS * 10) / 10;
+  }
+  return Math.round(kg * 10) / 10;
+}
+
+export function formatWeight(kg: number, unit: Unit): string {
+  return `${displayWeightNumber(kg, unit)} ${unit}`;
+}
+
+export type ExerciseLogMode = 'timed' | 'reps' | 'weighted';
+
+export function isTimedExercise(ex: {
+  id?: string;
+  exerciseId?: string;
+  name?: string;
+}): boolean {
+  const id = (ex.id || ex.exerciseId || '').toLowerCase();
+  if (id === 'plank' || id.includes('plank') || id.includes('wall_sit') || id.includes('dead_hang')) {
+    return true;
+  }
+  const name = ex.name || '';
+  return /\b(plank|wall sit|dead hang|hollow hold|l-sit|isometric hold)\b/i.test(name);
+}
+
+export function getExerciseLogMode(ex: {
+  id?: string;
+  exerciseId?: string;
+  name?: string;
+  category?: string;
+  type?: string;
+}): ExerciseLogMode {
+  if (isTimedExercise(ex)) return 'timed';
+  if (ex.type === 'Bodyweight') return 'reps';
+  if (ex.category === 'Core' && ex.type !== 'Cable' && ex.type !== 'Machine') return 'reps';
+  return 'weighted';
+}
+
+export function formatDurationSeconds(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (mins === 0) return `${secs}s`;
+  if (secs === 0) return `${mins}m`;
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
+export function formatSetWeight(
+  set: Pick<WorkoutSet, 'weightType' | 'weightKg'>,
+  unit: Unit
+): string {
+  if (set.weightType === 'bodyweight') {
+    return set.weightKg > 0 ? `BW + ${formatWeight(set.weightKg, unit)}` : 'Bodyweight';
+  }
+  if (set.weightType === 'machine_only') {
+    return set.weightKg > 0 ? formatWeight(set.weightKg, unit) : 'No plates';
+  }
+  return set.weightKg > 0 ? formatWeight(set.weightKg, unit) : 'No plates';
+}
+
+export function formatSetSummary(
+  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'>,
+  unit: Unit,
+  modeOrRepsOnly: ExerciseLogMode | boolean = false
+): string {
+  const mode: ExerciseLogMode =
+    typeof modeOrRepsOnly === 'boolean'
+      ? modeOrRepsOnly
+        ? 'reps'
+        : 'weighted'
+      : modeOrRepsOnly;
+
+  if (mode === 'timed') {
+    const dur = formatDurationSeconds(set.reps);
+    return set.weightKg > 0 ? `${dur} · +${formatWeight(set.weightKg, unit)}` : dur;
+  }
+  if (set.weightKg <= 0 && (mode === 'reps' || set.weightType === 'bodyweight')) {
+    return `${set.reps} ${set.reps === 1 ? 'rep' : 'reps'}`;
+  }
+  return `${formatSetWeight(set, unit)} × ${set.reps}`;
+}
+
+export function ftInToCm(ft: number, inches: number): number {
+  return Math.round(((ft * 12 + inches) * 2.54) * 10) / 10;
+}
+
+export function cmToFtIn(cm: number): { ft: number; inches: number } {
+  const totalInches = Math.round(cm / 2.54);
+  return {
+    ft: Math.floor(totalInches / 12),
+    inches: totalInches % 12,
+  };
+}
+
+export function getQuickWeightPresets(unit: Unit): number[] {
+  return unit === 'kg'
+    ? [0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120]
+    : [0, 10, 25, 35, 45, 65, 90, 115, 135, 180, 225, 275];
+}
+
+export function reorderArray<T>(list: T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= list.length ||
+    toIndex >= list.length
+  ) {
+    return list;
+  }
+  const next = [...list];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
+export function getActivityMultiplier(activityDays: number): number {
+  if (activityDays <= 0) return 1.2;
+  if (activityDays <= 2) return 1.35;
+  if (activityDays <= 4) return 1.45;
+  if (activityDays === 5) return 1.5;
+  if (activityDays === 6) return 1.55;
+  return 1.65;
+}
+
+export function calculateSuggestedTargets(params: {
+  heightCm: number;
+  weightKg: number;
+  age: number;
+  sex: Sex;
+  activityDays: number;
+  goal: Goal;
+}): { calories: number; protein: number; waterMl: number } {
+  const { heightCm, weightKg, age, sex, activityDays, goal } = params;
+  const s = sex === 'male' ? 5 : -161;
+  const bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + s;
+  const tdee = bmr * getActivityMultiplier(activityDays);
+  const goalDelta = goal === 'muscle_gain' ? 350 : goal === 'fat_loss' ? -400 : 0;
+  const calories = Math.max(1000, Math.round((tdee + goalDelta) / 10) * 10);
+  const proteinPerKg = goal === 'muscle_gain' ? 2.0 : 1.8;
+  const protein = Math.max(40, Math.round(weightKg * proteinPerKg));
+  return {
+    calories,
+    protein,
+    waterMl: 3000,
+  };
+}
+
+export interface PaceResult {
+  status: 'ahead' | 'behind' | 'neutral';
+  text: string;
+  diff: number;
+  expected: number;
+}
+
+export function calculateDayPace(params: {
+  actual: number;
+  target: number;
+  dateKey: string;
+  todayKey: string;
+  nowMinutesFromMidnight?: number;
+  unitLabel: string;
+}): PaceResult {
+  const { actual, target, dateKey, todayKey, unitLabel } = params;
+  if (dateKey > todayKey) {
+    return {
+      status: 'neutral',
+      text: `${Math.round(target)} ${unitLabel} target`,
+      diff: 0,
+      expected: target,
+    };
+  }
+  if (dateKey < todayKey) {
+    const diff = Math.round(actual - target);
+    if (diff >= 0) {
+      return {
+        status: 'ahead',
+        text: diff === 0 ? 'Target met' : `${diff} ${unitLabel} above target`,
+        diff,
+        expected: target,
+      };
+    }
+    return {
+      status: 'behind',
+      text: `${Math.abs(diff)} ${unitLabel} short`,
+      diff,
+      expected: target,
+    };
+  }
+
+  // Today: day runs 7:00 AM (420 min) to 11:00 PM (1380 min), span = 960 min
+  const now = new Date();
+  const mins = params.nowMinutesFromMidnight ?? now.getHours() * 60 + now.getMinutes();
+  const elapsed = Math.min(1, Math.max(0, (mins - 420) / 960));
+  const expected = Math.round(target * elapsed);
+  const diff = Math.round(actual - expected);
+
+  if (diff >= 0) {
+    return {
+      status: 'ahead',
+      text: diff === 0 ? 'On pace' : `${diff} ${unitLabel} ahead`,
+      diff,
+      expected,
+    };
+  }
+  return {
+    status: 'behind',
+    text: `${Math.abs(diff)} ${unitLabel} behind pace`,
+    diff,
+    expected,
+  };
+}
+
+export function calculateWorkoutSummary(exercises: WorkoutExercise[]): {
+  totalSets: number;
+  totalVolumeKg: number;
+} {
+  let totalSets = 0;
+  let totalVolumeKg = 0;
+  for (const ex of exercises) {
+    for (const s of ex.sets) {
+      if (s.reps > 0) {
+        totalSets += 1;
+        totalVolumeKg += (s.weightKg || 0) * s.reps;
+      }
+    }
+  }
+  return {
+    totalSets,
+    totalVolumeKg: Math.round(totalVolumeKg * 10) / 10,
+  };
+}
+
+export interface TopSetRecord {
+  date: string;
+  weightType: WeightType;
+  weightKg: number;
+  reps: number;
+}
+
+export function getTopSet(sets: WorkoutSet[]): Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'> | null {
+  const valid = sets.filter((s) => s.reps > 0);
+  if (valid.length === 0) return null;
+  return valid.reduce((best, cur) => {
+    if (cur.weightKg > best.weightKg) return cur;
+    if (cur.weightKg === best.weightKg && cur.reps > best.reps) return cur;
+    return best;
+  });
+}
+
+export function getLastTimeForExercise(
+  exerciseId: string,
+  currentDateKey: string,
+  workoutsByDate: Record<string, WorkoutLog>
+): TopSetRecord | null {
+  const dates = Object.keys(workoutsByDate)
+    .filter((d) => d < currentDateKey)
+    .sort((a, b) => (a > b ? -1 : 1));
+
+  for (const d of dates) {
+    const w = workoutsByDate[d];
+    if (!w || w.status !== 'done') continue;
+    const matchingSets = w.exercises
+      .filter((e) => e.exerciseId === exerciseId)
+      .flatMap((e) => e.sets);
+    if (matchingSets.length === 0) continue;
+    const top = getTopSet(matchingSets);
+    if (top) {
+      return {
+        date: d,
+        weightType: top.weightType,
+        weightKg: top.weightKg,
+        reps: top.reps,
+      };
+    }
+  }
+  return null;
+}
+
+export function isSetPR(
+  set: WorkoutSet,
+  exerciseId: string,
+  currentDateKey: string,
+  workoutsByDate: Record<string, WorkoutLog>
+): boolean {
+  if (set.reps <= 0) return false;
+  const currentWorkout = workoutsByDate[currentDateKey];
+  if (currentWorkout && (currentWorkout.status === 'rest' || currentWorkout.status === 'skipped')) {
+    return false;
+  }
+
+  const priorSets: WorkoutSet[] = [];
+  for (const d of Object.keys(workoutsByDate)) {
+    if (d >= currentDateKey) continue;
+    const w = workoutsByDate[d];
+    if (!w || w.status !== 'done') continue;
+    for (const found of w.exercises) {
+      if (found.exerciseId !== exerciseId) continue;
+      for (const s of found.sets) {
+        if (s.reps > 0 && s.weightType === set.weightType) {
+          priorSets.push(s);
+        }
+      }
+    }
+  }
+  if (priorSets.length === 0) return false;
+
+  const bestWeight = Math.max(...priorSets.map((s) => s.weightKg));
+  const bestRepsAtOrAboveWeight = priorSets
+    .filter((s) => s.weightKg >= set.weightKg)
+    .reduce((max, s) => Math.max(max, s.reps), 0);
+
+  if (set.weightKg > bestWeight) return true;
+  if (set.reps > bestRepsAtOrAboveWeight && set.weightKg >= 0) {
+    const anyAtWeight = priorSets.some((s) => s.weightKg === set.weightKg);
+    if (anyAtWeight || set.weightKg === bestWeight) return true;
+  }
+  return false;
+}
+
+export interface ExercisePRItem {
+  exerciseId: string;
+  name: string;
+  category: string;
+  weightKg: number;
+  weightType: WeightType;
+  reps: number;
+  date: string;
+}
+
+export function estimateOneRepMaxKg(weightKg: number, reps: number): number | null {
+  if (weightKg <= 0 || reps <= 0) return null;
+  if (reps === 1) return Math.round(weightKg * 10) / 10;
+  // Standard Epley formula, capped at 30 reps to avoid distortion on high-rep sets
+  const effectiveReps = Math.min(30, reps);
+  return Math.round(weightKg * (1 + effectiveReps / 30) * 10) / 10;
+}
+
+export interface PRSessionPoint {
+  date: string;
+  weightKg: number;
+  weightType: WeightType;
+  reps: number;
+  totalReps: number;
+  est1RmKg: number | null;
+  isPR: boolean;
+}
+
+export interface PRMilestone {
+  date: string;
+  weightKg: number;
+  weightType: WeightType;
+  reps: number;
+  est1RmKg: number | null;
+}
+
+export interface DetailedPRRecord extends ExercisePRItem {
+  type: WorkoutExercise['type'];
+  isTimed: boolean;
+  isRepsOnly: boolean;
+  est1RmKg: number | null;
+  prCount: number;
+  sessionsCount: number;
+  firstDate: string;
+  firstWeightKg: number;
+  firstReps: number;
+  weightGainKg: number;
+  repsGain: number;
+  bestSessionTotalReps: number;
+  bestSessionTotalRepsDate: string;
+  history: PRMilestone[];
+  sessionPoints: PRSessionPoint[];
+}
+
+export function getDetailedPRRecords(
+  workoutsByDate: Record<string, WorkoutLog>
+): DetailedPRRecord[] {
+  const sortedWorkouts = Object.values(workoutsByDate)
+    .filter((w) => w && w.status === 'done')
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const map = new Map<string, DetailedPRRecord>();
+
+  for (const w of sortedWorkouts) {
+    // Group same exercise within the same completed session so duplicate entries merge cleanly
+    const sessionBestByEx = new Map<
+      string,
+      {
+        ex: WorkoutExercise;
+        top: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'>;
+        totalReps: number;
+      }
+    >();
+
+    for (const ex of w.exercises) {
+      const validSets = ex.sets.filter((s) => s.reps > 0);
+      if (validSets.length === 0) continue;
+      const top = getTopSet(validSets);
+      if (!top) continue;
+      const exReps = validSets.reduce((sum, s) => sum + s.reps, 0);
+      const existingInSession = sessionBestByEx.get(ex.exerciseId);
+      if (!existingInSession) {
+        sessionBestByEx.set(ex.exerciseId, { ex, top, totalReps: exReps });
+      } else {
+        const betterTop =
+          top.weightKg > existingInSession.top.weightKg ||
+          (top.weightKg === existingInSession.top.weightKg &&
+            top.reps > existingInSession.top.reps)
+            ? top
+            : existingInSession.top;
+        sessionBestByEx.set(ex.exerciseId, {
+          ex,
+          top: betterTop,
+          totalReps: existingInSession.totalReps + exReps,
+        });
+      }
+    }
+
+    for (const [exerciseId, { ex, top, totalReps }] of sessionBestByEx.entries()) {
+      const timed = isTimedExercise({ exerciseId, name: ex.name });
+      const est1RmKg = timed ? null : estimateOneRepMaxKg(top.weightKg, top.reps);
+      const cur = map.get(exerciseId);
+
+      if (!cur) {
+        map.set(exerciseId, {
+          exerciseId,
+          name: ex.name,
+          category: ex.category,
+          type: ex.type,
+          isTimed: timed,
+          isRepsOnly: !timed && top.weightKg <= 0,
+          weightKg: top.weightKg,
+          weightType: top.weightType,
+          reps: top.reps,
+          date: w.date,
+          est1RmKg,
+          prCount: 1,
+          sessionsCount: 1,
+          firstDate: w.date,
+          firstWeightKg: top.weightKg,
+          firstReps: top.reps,
+          weightGainKg: 0,
+          repsGain: 0,
+          bestSessionTotalReps: totalReps,
+          bestSessionTotalRepsDate: w.date,
+          history: [
+            {
+              date: w.date,
+              weightKg: top.weightKg,
+              weightType: top.weightType,
+              reps: top.reps,
+              est1RmKg,
+            },
+          ],
+          sessionPoints: [
+            {
+              date: w.date,
+              weightKg: top.weightKg,
+              weightType: top.weightType,
+              reps: top.reps,
+              totalReps,
+              est1RmKg,
+              isPR: true,
+            },
+          ],
+        });
+      } else {
+        cur.sessionsCount += 1;
+        cur.name = ex.name;
+        cur.category = ex.category;
+        cur.type = ex.type;
+        cur.isTimed = timed;
+
+        if (totalReps > cur.bestSessionTotalReps) {
+          cur.bestSessionTotalReps = totalReps;
+          cur.bestSessionTotalRepsDate = w.date;
+        }
+
+        const isNewBest =
+          top.weightKg > cur.weightKg ||
+          (top.weightKg === cur.weightKg && top.reps > cur.reps);
+
+        cur.sessionPoints.push({
+          date: w.date,
+          weightKg: top.weightKg,
+          weightType: top.weightType,
+          reps: top.reps,
+          totalReps,
+          est1RmKg,
+          isPR: isNewBest,
+        });
+
+        if (isNewBest) {
+          cur.weightKg = top.weightKg;
+          cur.weightType = top.weightType;
+          cur.reps = top.reps;
+          cur.date = w.date;
+          cur.isRepsOnly = !timed && top.weightKg <= 0;
+          cur.est1RmKg = est1RmKg;
+          cur.prCount += 1;
+          cur.weightGainKg = Math.round((cur.weightKg - cur.firstWeightKg) * 10) / 10;
+          cur.repsGain = cur.reps - cur.firstReps;
+          cur.history.push({
+            date: w.date,
+            weightKg: top.weightKg,
+            weightType: top.weightType,
+            reps: top.reps,
+            est1RmKg,
+          });
+        }
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) => b.date.localeCompare(a.date) || b.prCount - a.prCount || a.name.localeCompare(b.name)
+  );
+}
+
+export function calculateSleepGuidance(
+  selectedDateKey: string,
+  sleepByDate: Record<string, SleepLog>,
+  workoutsByDate: Record<string, WorkoutLog>
+): { aimHours: number; debt7d: number; avg3Nights: number | null; didLegsToday: boolean } {
+  // Look at last 3 nights prior to selectedDateKey
+  const last3Values: number[] = [];
+  for (let i = 1; i <= 3; i++) {
+    const k = addDaysToKey(selectedDateKey, -i);
+    if (sleepByDate[k] && typeof sleepByDate[k].hours === 'number') {
+      last3Values.push(sleepByDate[k].hours);
+    }
+  }
+  const avg3Nights =
+    last3Values.length > 0
+      ? Math.round((last3Values.reduce((a, b) => a + b, 0) / last3Values.length) * 10) / 10
+      : null;
+
+  const todayWorkout = workoutsByDate[selectedDateKey];
+  const didLegsToday = Boolean(
+    todayWorkout &&
+      todayWorkout.status !== 'rest' &&
+      todayWorkout.status !== 'skipped' &&
+      (todayWorkout.exercises.some((e) => e.category === 'Legs' && e.sets.some((s) => s.reps > 0)) ||
+        (todayWorkout.status === 'done' && todayWorkout.templateLabel.toLowerCase().includes('legs')))
+  );
+
+  let aimHours = 8.0;
+  if (avg3Nights !== null && avg3Nights < 7) {
+    aimHours += 0.5;
+  }
+  if (didLegsToday) {
+    aimHours += 0.5;
+  }
+  aimHours = Math.min(9.5, aimHours);
+
+  // 7-day sleep debt vs 8h across logged nights in the 7-day window ending selectedDateKey
+  let debt7d = 0;
+  for (let i = 0; i < 7; i++) {
+    const k = addDaysToKey(selectedDateKey, -i);
+    if (sleepByDate[k] && typeof sleepByDate[k].hours === 'number') {
+      debt7d += 8 - sleepByDate[k].hours;
+    }
+  }
+  debt7d = Math.round(Math.max(0, debt7d) * 10) / 10;
+
+  return { aimHours, debt7d, avg3Nights, didLegsToday };
+}
+
+export function sumFoodTotals(log: FoodDayLog | undefined): { calories: number; protein: number } {
+  if (!log) return { calories: 0, protein: 0 };
+  let calories = 0;
+  let protein = 0;
+  for (const e of log.entries) {
+    calories += e.caloriesPerServing * e.quantity;
+    protein += e.proteinPerServing * e.quantity;
+  }
+  return {
+    calories: Math.round(calories),
+    protein: Math.round(protein * 10) / 10,
+  };
+}
+
+export function sumWaterMl(log: WaterDayLog | undefined): number {
+  if (!log) return 0;
+  return log.entries.reduce((sum, e) => sum + e.ml, 0);
+}
+
+export function getLatestWeight(
+  weightsByDate: Record<string, WeightLog>,
+  upToDateKey?: string
+): WeightLog | null {
+  const keys = Object.keys(weightsByDate)
+    .filter((k) => (!upToDateKey ? true : k <= upToDateKey))
+    .sort((a, b) => (a > b ? -1 : 1));
+  return keys.length > 0 ? weightsByDate[keys[0]] : null;
+}
+
+export function generateCsvExport(data: {
+  workouts: WorkoutLog[];
+  foodLogs: FoodDayLog[];
+  waterLogs: WaterDayLog[];
+  sleep: SleepLog[];
+  weights: WeightLog[];
+}): string {
+  const rows: string[] = [];
+  const esc = (v: unknown) => {
+    const s = String(v ?? '');
+    return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+
+  rows.push('type,date,detail_1,detail_2,detail_3,value_1,value_2');
+
+  for (const w of [...data.workouts].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (w.exercises.length === 0) {
+      rows.push(['workout', w.date, w.status, w.templateLabel, '', w.totalSets, w.totalVolumeKg].map(esc).join(','));
+    } else {
+      for (const ex of w.exercises) {
+        for (const s of ex.sets) {
+          rows.push(
+            ['workout_set', w.date, ex.name, ex.category, s.weightType, s.weightKg, s.reps].map(esc).join(',')
+          );
+        }
+      }
+    }
+  }
+
+  for (const f of [...data.foodLogs].sort((a, b) => a.date.localeCompare(b.date))) {
+    for (const e of f.entries) {
+      rows.push(
+        [
+          'food',
+          f.date,
+          e.meal,
+          e.name,
+          `${e.quantity} x ${e.servingSize}`,
+          Math.round(e.caloriesPerServing * e.quantity),
+          Math.round(e.proteinPerServing * e.quantity * 10) / 10,
+        ]
+          .map(esc)
+          .join(',')
+      );
+    }
+  }
+
+  for (const wl of [...data.waterLogs].sort((a, b) => a.date.localeCompare(b.date))) {
+    const total = sumWaterMl(wl);
+    rows.push(['water', wl.date, `${wl.entries.length} drinks`, '', '', total, 'ml'].map(esc).join(','));
+  }
+
+  for (const sl of [...data.sleep].sort((a, b) => a.date.localeCompare(b.date))) {
+    rows.push(['sleep', sl.date, 'hours', '', '', sl.hours, 'h'].map(esc).join(','));
+  }
+
+  for (const wt of [...data.weights].sort((a, b) => a.date.localeCompare(b.date))) {
+    rows.push(['weight', wt.date, 'kg', '', '', wt.weightKg, 'kg'].map(esc).join(','));
+  }
+
+  return rows.join('\n');
+}
+
+export interface ConsistencyCell {
+  date: string;
+  dayNum: number;
+  weekdayIdx: number; // 0=Mon .. 6=Sun
+  weekdayShort: string;
+  isToday: boolean;
+  isFuture: boolean;
+  status: 'done' | 'rest' | 'skipped' | 'none' | 'future';
+  label: string;
+}
+
+const CONSISTENCY_WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+export interface MonthConsistencyCalendar {
+  year: number;
+  monthIndex: number; // 0=Jan .. 11=Dec
+  monthLabel: string;
+  monthShortLabel: string;
+  leadingBlanks: number; // 0=Mon .. 6=Sun
+  daysInMonth: number;
+  doneCount: number;
+  cells: ConsistencyCell[];
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+/**
+ * Builds a true Mon–Sun calendar grid for any (year, monthIndex) pair (0=Jan..11=Dec).
+ * Every date sits under its exact real-world weekday column and lights up 'done' whenever
+ * a completed workout exists on that date.
+ */
+export function buildMonthConsistencyCalendar(
+  year: number,
+  monthIndex: number,
+  todayKey: string,
+  workoutsByDate: Record<string, WorkoutLog>
+): MonthConsistencyCalendar {
+  const safeMonth = ((monthIndex % 12) + 12) % 12;
+  const firstDay = new Date(year, safeMonth, 1, 12, 0, 0, 0);
+  const daysInMonth = new Date(year, safeMonth + 1, 0, 12, 0, 0, 0).getDate();
+  // Convert JS getDay() (0=Sun..6=Sat) to Mon-first column index (0=Mon..6=Sun)
+  const leadingBlanks = (firstDay.getDay() + 6) % 7;
+
+  const monthPadded = String(safeMonth + 1).padStart(2, '0');
+  const cells: ConsistencyCell[] = [];
+  let doneCount = 0;
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dayPadded = String(day).padStart(2, '0');
+    const date = `${year}-${monthPadded}-${dayPadded}`;
+    const weekdayIdx = (leadingBlanks + day - 1) % 7;
+    const weekdayShort = CONSISTENCY_WEEKDAYS[weekdayIdx];
+    const isToday = date === todayKey;
+    const isFuture = date > todayKey;
+    const w = workoutsByDate[date];
+
+    // If a workout is logged as done, always light it up green; otherwise mark future dates upcoming
+    const status: ConsistencyCell['status'] =
+      w?.status === 'done'
+        ? 'done'
+        : w?.status === 'rest'
+        ? 'rest'
+        : w?.status === 'skipped'
+        ? 'skipped'
+        : isFuture
+        ? 'future'
+        : 'none';
+
+    const completedCount =
+      w && Array.isArray(w.sessions) && w.sessions.length > 0
+        ? w.sessions.filter((s) => s.status === 'done').length
+        : w?.status === 'done'
+        ? 1
+        : 0;
+
+    if (status === 'done') doneCount += Math.max(1, completedCount);
+
+    const statusText =
+      status === 'done'
+        ? completedCount > 1
+          ? `${completedCount} sessions (${w?.templateLabel || 'Completed'})`
+          : w?.templateLabel || 'Completed'
+        : status === 'rest'
+        ? 'Rest'
+        : status === 'skipped'
+        ? 'Skipped'
+        : status === 'future'
+        ? 'Upcoming'
+        : 'No workout';
+
+    cells.push({
+      date,
+      dayNum: day,
+      weekdayIdx,
+      weekdayShort,
+      isToday,
+      isFuture,
+      status,
+      label: `${weekdayShort}, ${MONTH_SHORT_NAMES[safeMonth]} ${day}, ${year}${isToday ? ' (Today)' : ''}: ${statusText}`,
+    });
+  }
+
+  return {
+    year,
+    monthIndex: safeMonth,
+    monthLabel: `${MONTH_NAMES[safeMonth]} ${year}`,
+    monthShortLabel: `${MONTH_SHORT_NAMES[safeMonth]} ${year}`,
+    leadingBlanks,
+    daysInMonth,
+    doneCount,
+    cells,
+  };
+}
+
+export function getCopyablePastWorkouts(
+  workoutsByDate: Record<string, WorkoutLog>,
+  currentDateKey: string
+): WorkoutLog[] {
+  return Object.values(workoutsByDate)
+    .filter(
+      (w) =>
+        Boolean(w) &&
+        w.date < currentDateKey &&
+        w.status !== 'rest' &&
+        w.status !== 'skipped' &&
+        Array.isArray(w.exercises) &&
+        w.exercises.length > 0
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function cloneWorkoutExercisesForCopy(
+  sourceExercises: WorkoutExercise[]
+): WorkoutExercise[] {
+  const stamp = Date.now().toString(36);
+  return sourceExercises.map((ex, exIdx) => ({
+    exerciseId: ex.exerciseId,
+    name: ex.name,
+    category: ex.category,
+    type: ex.type,
+    imageUrl: ex.imageUrl || '',
+    sets: ex.sets.map((s, setIdx) => ({
+      id: `s_${stamp}_${exIdx}_${setIdx}_${Math.random().toString(36).slice(2, 6)}`,
+      weightType: s.weightType,
+      weightKg: s.weightKg,
+      reps: s.reps,
+    })),
+  }));
+}
+
+export function parseGramsFromServing(servingSize: string): number | null {
+  if (!servingSize) return null;
+  const match = servingSize.match(/(\d+(?:\.\d+)?)\s*(?:g|gm|gms|grams?)\b/i);
+  if (!match) return null;
+  const val = parseFloat(match[1]);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  return val;
+}
+
+function normalizeSearchToken(token: string): string {
+  const cleaned = token.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (cleaned.length > 3 && cleaned.endsWith('s')) {
+    return cleaned.slice(0, -1);
+  }
+  return cleaned;
+}
+
+export function matchesExerciseSearch(
+  ex: { name: string; category: string; type?: string; machineName?: string; notes?: string },
+  rawQuery: string
+): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const haystack = `${ex.name} ${ex.category} ${ex.type || ''} ${ex.machineName || ''} ${ex.notes || ''}`.toLowerCase();
+  if (haystack.includes(q)) return true;
+
+  const queryTokens = q
+    .split(/\s+/)
+    .map(normalizeSearchToken)
+    .filter(Boolean);
+  if (queryTokens.length === 0) return true;
+
+  const haystackWords = haystack
+    .split(/[^a-z0-9]+/)
+    .map(normalizeSearchToken)
+    .filter(Boolean);
+
+  return queryTokens.every((qt) =>
+    haystackWords.some((hw) => hw.includes(qt) || qt.includes(hw))
+  );
+}
+
+const GENERIC_WORKOUT_LABELS = new Set([
+  '',
+  'workout',
+  'custom workout',
+  'custom session',
+  'my workout',
+  'session',
+  'rest',
+  'skipped',
+]);
+
+export function isGenericWorkoutLabel(label?: string | null): boolean {
+  return GENERIC_WORKOUT_LABELS.has((label || '').trim().toLowerCase());
+}
+
+export function deriveMuscleGroupLabel(exercises: Array<{ category: string }>): string {
+  const muscles = Array.from(new Set(exercises.map((e) => e.category).filter(Boolean))).slice(0, 4);
+  if (muscles.length === 0) return 'Workout';
+  if (muscles.length === 1) return muscles[0];
+  if (muscles.length === 2) return `${muscles[0]} & ${muscles[1]}`;
+  return muscles.join(', ');
+}
+
+export function getWorkoutDisplayName(workout: {
+  templateLabel?: string;
+  exercises: Array<{ category: string }>;
+}): string {
+  const raw = (workout.templateLabel || '').trim();
+  if (raw && !isGenericWorkoutLabel(raw)) {
+    return raw;
+  }
+  return deriveMuscleGroupLabel(workout.exercises);
+}
+
+export function getFoodPerGramRates(food: {
+  servingSize: string;
+  calories: number;
+  protein: number;
+}): { caloriesPerGram: number; proteinPerGram: number } | null {
+  const baseGrams = parseGramsFromServing(food.servingSize);
+  if (baseGrams === null || baseGrams <= 0) return null;
+  const cal = Math.max(0, Number(food.calories) || 0);
+  const prot = Math.max(0, Number(food.protein) || 0);
+  return {
+    caloriesPerGram: Math.round((cal / baseGrams) * 10000) / 10000,
+    proteinPerGram: Math.round((prot / baseGrams) * 10000) / 10000,
+  };
+}
+
+export function calculateNutritionFromPerGram(params: {
+  caloriesPerGram: number;
+  proteinPerGram: number;
+  grams: number;
+}): { calories: number; protein: number } {
+  const { caloriesPerGram, proteinPerGram, grams } = params;
+  if (!Number.isFinite(grams) || grams <= 0) {
+    return { calories: 0, protein: 0 };
+  }
+  return {
+    calories: Math.round(Math.max(0, caloriesPerGram) * grams),
+    protein: Math.round(Math.max(0, proteinPerGram) * grams * 10) / 10,
+  };
+}
+
+export function formatPerGramValue(val: number): string {
+  if (!Number.isFinite(val)) return '0';
+  const rounded = Math.round(val * 10000) / 10000;
+  return String(rounded);
+}
+
+export interface ConsistencyStats {
+  currentStreak: number;
+  bestStreak: number;
+  totalCompleted: number;
+  thisWeekCompleted: number;
+}
+
+export function calculateConsistencyStats(
+  workoutsByDate: Record<string, WorkoutLog>,
+  todayKey: string = toLocalDateKey()
+): ConsistencyStats {
+  const allWorkouts = Object.values(workoutsByDate).filter(Boolean);
+  const doneDates = allWorkouts
+    .filter((w) => w.status === 'done')
+    .map((w) => w.date)
+    .sort();
+
+  const countDoneSessions = (w: WorkoutLog | undefined): number => {
+    if (!w || w.status === 'rest' || w.status === 'skipped') return 0;
+    if (Array.isArray(w.sessions) && w.sessions.length > 0) {
+      return w.sessions.filter((s) => s.status === 'done').length;
+    }
+    return w.status === 'done' ? 1 : 0;
+  };
+
+  const totalCompleted = allWorkouts.reduce((sum, w) => sum + countDoneSessions(w), 0);
+  const weekDates = getWeekDates(todayKey);
+  const thisWeekCompleted = weekDates.reduce(
+    (sum, d) => sum + countDoneSessions(workoutsByDate[d]),
+    0
+  );
+
+  // Current streak: count consecutive completed workout days going back from today (or yesterday if today not logged yet);
+  // logged rest days keep the streak alive without incrementing the workout count.
+  let currentStreak = 0;
+  let cursor = workoutsByDate[todayKey]?.status === 'done' ? todayKey : addDaysToKey(todayKey, -1);
+  for (let i = 0; i < 400; i++) {
+    const entry = workoutsByDate[cursor];
+    if (entry?.status === 'done') {
+      currentStreak += 1;
+      cursor = addDaysToKey(cursor, -1);
+    } else if (entry?.status === 'rest') {
+      cursor = addDaysToKey(cursor, -1);
+    } else {
+      break;
+    }
+  }
+
+  // Best streak across all logged dates
+  let bestStreak = currentStreak;
+  if (doneDates.length > 0) {
+    let run = 0;
+    let cur = doneDates[0];
+    const last = doneDates[doneDates.length - 1];
+    let guard = 0;
+    while (cur <= last && guard < 2000) {
+      const entry = workoutsByDate[cur];
+      if (entry?.status === 'done') {
+        run += 1;
+        if (run > bestStreak) bestStreak = run;
+      } else if (entry?.status !== 'rest') {
+        run = 0;
+      }
+      cur = addDaysToKey(cur, 1);
+      guard += 1;
+    }
+  }
+
+  return { currentStreak, bestStreak, totalCompleted, thisWeekCompleted };
+}
+
+export type DietDayStatus = 'hit' | 'partial' | 'none';
+
+export interface DietDaySummary {
+  calories: number;
+  protein: number;
+  entriesCount: number;
+  caloriePct: number;
+  proteinPct: number;
+  status: DietDayStatus;
+}
+
+export function getDietDaySummary(
+  log: { entries?: Array<{ quantity: number; caloriesPerServing: number; proteinPerServing: number }> } | undefined,
+  calorieTarget: number,
+  proteinTarget: number
+): DietDaySummary {
+  const entries = log?.entries ?? [];
+  if (entries.length === 0) {
+    return {
+      calories: 0,
+      protein: 0,
+      entriesCount: 0,
+      caloriePct: 0,
+      proteinPct: 0,
+      status: 'none',
+    };
+  }
+
+  let calories = 0;
+  let protein = 0;
+  for (const e of entries) {
+    calories += (Number(e.caloriesPerServing) || 0) * (Number(e.quantity) || 0);
+    protein += (Number(e.proteinPerServing) || 0) * (Number(e.quantity) || 0);
+  }
+  const roundedCal = Math.round(calories);
+  const roundedProt = Math.round(protein * 10) / 10;
+  const calPct = calorieTarget > 0 ? Math.round((roundedCal / calorieTarget) * 100) : 100;
+  const protPct = proteinTarget > 0 ? Math.round((roundedProt / proteinTarget) * 100) : 100;
+
+  const calOk = calorieTarget <= 0 || roundedCal >= calorieTarget * 0.85;
+  const protOk = proteinTarget <= 0 || roundedProt >= proteinTarget * 0.8;
+  const status: DietDayStatus = calOk && protOk ? 'hit' : 'partial';
+
+  return {
+    calories: roundedCal,
+    protein: roundedProt,
+    entriesCount: entries.length,
+    caloriePct: calPct,
+    proteinPct: protPct,
+    status,
+  };
+}
+
+export interface DietConsistencyStats {
+  currentHitStreak: number;
+  bestHitStreak: number;
+  currentLoggedStreak: number;
+  bestLoggedStreak: number;
+  totalHitDays: number;
+  totalLoggedDays: number;
+  thisWeekHit: number;
+  thisWeekLogged: number;
+}
+
+export function calculateDietConsistencyStats(
+  foodLogsByDate: Record<
+    string,
+    { date: string; entries?: Array<{ quantity: number; caloriesPerServing: number; proteinPerServing: number }> }
+  >,
+  calorieTarget: number,
+  proteinTarget: number,
+  todayKey: string = toLocalDateKey()
+): DietConsistencyStats {
+  const summaryByDate = new Map<string, DietDaySummary>();
+  const loggedDates: string[] = [];
+  const hitDates: string[] = [];
+
+  for (const [dateKey, log] of Object.entries(foodLogsByDate)) {
+    if (!log) continue;
+    const summary = getDietDaySummary(log, calorieTarget, proteinTarget);
+    if (summary.status !== 'none') {
+      summaryByDate.set(dateKey, summary);
+      loggedDates.push(dateKey);
+      if (summary.status === 'hit') {
+        hitDates.push(dateKey);
+      }
+    }
+  }
+  loggedDates.sort();
+  hitDates.sort();
+
+  const weekDates = getWeekDates(todayKey);
+  const thisWeekLogged = weekDates.filter((d) => summaryByDate.has(d)).length;
+  const thisWeekHit = weekDates.filter((d) => summaryByDate.get(d)?.status === 'hit').length;
+
+  const computeStreak = (isActiveDate: (d: string) => boolean, allSorted: string[]) => {
+    let current = 0;
+    let cursor = isActiveDate(todayKey) ? todayKey : addDaysToKey(todayKey, -1);
+    for (let i = 0; i < 400; i++) {
+      if (isActiveDate(cursor)) {
+        current += 1;
+        cursor = addDaysToKey(cursor, -1);
+      } else {
+        break;
+      }
+    }
+
+    let best = current;
+    if (allSorted.length > 0) {
+      let run = 0;
+      let prevDate: string | null = null;
+      for (const d of allSorted) {
+        if (prevDate && addDaysToKey(prevDate, 1) === d) {
+          run += 1;
+        } else {
+          run = 1;
+        }
+        if (run > best) best = run;
+        prevDate = d;
+      }
+    }
+    return { current, best };
+  };
+
+  const hitStreaks = computeStreak((d) => summaryByDate.get(d)?.status === 'hit', hitDates);
+  const loggedStreaks = computeStreak((d) => summaryByDate.has(d), loggedDates);
+
+  return {
+    currentHitStreak: hitStreaks.current,
+    bestHitStreak: hitStreaks.best,
+    currentLoggedStreak: loggedStreaks.current,
+    bestLoggedStreak: loggedStreaks.best,
+    totalHitDays: hitDates.length,
+    totalLoggedDays: loggedDates.length,
+    thisWeekHit,
+    thisWeekLogged,
+  };
+}
+
+export interface MonthDietSummary {
+  hitDays: number;
+  loggedDays: number;
+  avgCalories: number;
+  avgProtein: number;
+}
+
+export function getMonthDietSummary(
+  year: number,
+  monthIndex: number,
+  foodLogsByDate: Record<
+    string,
+    { date: string; entries?: Array<{ quantity: number; caloriesPerServing: number; proteinPerServing: number }> }
+  >,
+  calorieTarget: number,
+  proteinTarget: number
+): MonthDietSummary {
+  const safeMonth = ((monthIndex % 12) + 12) % 12;
+  const prefix = `${year}-${String(safeMonth + 1).padStart(2, '0')}-`;
+  let hitDays = 0;
+  let loggedDays = 0;
+  let totalCal = 0;
+  let totalProt = 0;
+
+  for (const [dateKey, log] of Object.entries(foodLogsByDate)) {
+    if (!dateKey.startsWith(prefix)) continue;
+    const s = getDietDaySummary(log, calorieTarget, proteinTarget);
+    if (s.status !== 'none') {
+      loggedDays += 1;
+      totalCal += s.calories;
+      totalProt += s.protein;
+      if (s.status === 'hit') hitDays += 1;
+    }
+  }
+
+  return {
+    hitDays,
+    loggedDays,
+    avgCalories: loggedDays > 0 ? Math.round(totalCal / loggedDays) : 0,
+    avgProtein: loggedDays > 0 ? Math.round((totalProt / loggedDays) * 10) / 10 : 0,
+  };
+}
+
+export interface YearMonthLineSummary {
+  monthIndex: number;
+  monthShort: string;
+  monthName: string;
+  daysInMonth: number;
+  workoutDoneCount: number;
+  workoutTargetCount: number;
+  dietHitCount: number;
+  dietLoggedCount: number;
+  isCurrentMonth: boolean;
+  isFutureMonth: boolean;
+}
+
+export function buildYearConsistencyLines(
+  year: number,
+  workoutsByDate: Record<string, WorkoutLog>,
+  foodLogsByDate: Record<
+    string,
+    { date: string; entries?: Array<{ quantity: number; caloriesPerServing: number; proteinPerServing: number }> }
+  >,
+  calorieTarget: number,
+  proteinTarget: number,
+  plannedPerWeek: number = 6,
+  todayKey: string = toLocalDateKey()
+): YearMonthLineSummary[] {
+  const [todayY, todayM] = todayKey.split('-').map(Number);
+  const currentMonthIdx = Math.max(0, Math.min(11, (todayM || 1) - 1));
+  const safePlanned = Math.max(1, Math.min(7, plannedPerWeek || 6));
+
+  return MONTH_NAMES.map((monthName, monthIndex) => {
+    const daysInMonth = new Date(year, monthIndex + 1, 0, 12, 0, 0, 0).getDate();
+    const prefix = `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
+
+    let workoutDoneCount = 0;
+    for (const [dateKey, w] of Object.entries(workoutsByDate)) {
+      if (!dateKey.startsWith(prefix) || !w || w.status === 'rest' || w.status === 'skipped') {
+        continue;
+      }
+      if (Array.isArray(w.sessions) && w.sessions.length > 0) {
+        workoutDoneCount += w.sessions.filter((s) => s.status === 'done').length;
+      } else if (w.status === 'done') {
+        workoutDoneCount += 1;
+      }
+    }
+
+    const diet = getMonthDietSummary(
+      year,
+      monthIndex,
+      foodLogsByDate,
+      calorieTarget,
+      proteinTarget
+    );
+
+    const workoutTargetCount = Math.max(1, Math.round((daysInMonth / 7) * safePlanned));
+    const isCurrentMonth = year === todayY && monthIndex === currentMonthIdx;
+    const isFutureMonth = year > todayY || (year === todayY && monthIndex > currentMonthIdx);
+
+    return {
+      monthIndex,
+      monthShort: MONTH_SHORT_NAMES[monthIndex],
+      monthName,
+      daysInMonth,
+      workoutDoneCount,
+      workoutTargetCount,
+      dietHitCount: diet.hitDays,
+      dietLoggedCount: diet.loggedDays,
+      isCurrentMonth,
+      isFutureMonth,
+    };
+  });
+}
+
+export function cascadeFoodRename(
+  foodLogs: Record<string, FoodDayLog>,
+  foodId: string,
+  nextName: string,
+  nowIso: string = new Date().toISOString()
+): { nextFoodLogs: Record<string, FoodDayLog>; changedDates: string[] } {
+  const cleanName = nextName.trim();
+  if (!foodId || !cleanName) {
+    return { nextFoodLogs: foodLogs, changedDates: [] };
+  }
+  let anyChanged = false;
+  const changedDates: string[] = [];
+  const nextFoodLogs: Record<string, FoodDayLog> = { ...foodLogs };
+
+  for (const [dateKey, dayLog] of Object.entries(foodLogs)) {
+    if (!dayLog?.entries?.length) continue;
+    let dayChanged = false;
+    const nextEntries = dayLog.entries.map((entry) => {
+      if (entry.foodId === foodId && entry.name !== cleanName) {
+        dayChanged = true;
+        return { ...entry, name: cleanName };
+      }
+      return entry;
+    });
+    if (dayChanged) {
+      anyChanged = true;
+      changedDates.push(dateKey);
+      nextFoodLogs[dateKey] = {
+        ...dayLog,
+        entries: nextEntries,
+        updatedAt: nowIso,
+      };
+    }
+  }
+
+  return {
+    nextFoodLogs: anyChanged ? nextFoodLogs : foodLogs,
+    changedDates,
+  };
+}
+
+export function cascadeBottleRename(
+  waterLogs: Record<string, WaterDayLog>,
+  oldName: string,
+  nextName: string,
+  nowIso: string = new Date().toISOString()
+): { nextWaterLogs: Record<string, WaterDayLog>; changedDates: string[] } {
+  const prevTrimmed = oldName.trim();
+  const nextTrimmed = nextName.trim();
+  if (!prevTrimmed || !nextTrimmed || prevTrimmed === nextTrimmed) {
+    return { nextWaterLogs: waterLogs, changedDates: [] };
+  }
+  let anyChanged = false;
+  const changedDates: string[] = [];
+  const nextWaterLogs: Record<string, WaterDayLog> = { ...waterLogs };
+
+  for (const [dateKey, dayLog] of Object.entries(waterLogs)) {
+    if (!dayLog?.entries?.length) continue;
+    let dayChanged = false;
+    const nextEntries = dayLog.entries.map((entry) => {
+      if (entry.bottleName === prevTrimmed) {
+        dayChanged = true;
+        return { ...entry, bottleName: nextTrimmed };
+      }
+      return entry;
+    });
+    if (dayChanged) {
+      anyChanged = true;
+      changedDates.push(dateKey);
+      nextWaterLogs[dateKey] = {
+        ...dayLog,
+        entries: nextEntries,
+        updatedAt: nowIso,
+      };
+    }
+  }
+
+  return {
+    nextWaterLogs: anyChanged ? nextWaterLogs : waterLogs,
+    changedDates,
+  };
+}
+
+export function cascadeExerciseRename(
+  workouts: Record<string, WorkoutLog>,
+  exerciseId: string,
+  nextMeta: { name: string; category?: WorkoutLog['exercises'][number]['category']; type?: WorkoutLog['exercises'][number]['type'] },
+  nowIso: string = new Date().toISOString()
+): { nextWorkouts: Record<string, WorkoutLog>; changedDates: string[] } {
+  const cleanName = nextMeta.name.trim();
+  if (!exerciseId || !cleanName) {
+    return { nextWorkouts: workouts, changedDates: [] };
+  }
+  let anyChanged = false;
+  const changedDates: string[] = [];
+  const nextWorkouts: Record<string, WorkoutLog> = { ...workouts };
+
+  const renameExerciseItem = (ex: WorkoutLog['exercises'][number]) => {
+    if (ex.exerciseId !== exerciseId) return { ex, changed: false };
+    const nextCat = nextMeta.category ?? ex.category;
+    const nextType = nextMeta.type ?? ex.type;
+    if (ex.name !== cleanName || ex.category !== nextCat || ex.type !== nextType) {
+      return { ex: { ...ex, name: cleanName, category: nextCat, type: nextType }, changed: true };
+    }
+    return { ex, changed: false };
+  };
+
+  for (const [dateKey, w] of Object.entries(workouts)) {
+    const hasTopExercises = Boolean(w?.exercises?.length);
+    const hasSessions = Boolean(w?.sessions?.length);
+    if (!hasTopExercises && !hasSessions) continue;
+
+    let dayChanged = false;
+    const nextExercises = (w.exercises || []).map((ex) => {
+      const res = renameExerciseItem(ex);
+      if (res.changed) dayChanged = true;
+      return res.ex;
+    });
+
+    const nextSessions = w.sessions
+      ? w.sessions.map((sess) => {
+          let sessChanged = false;
+          const updatedSessExercises = (sess.exercises || []).map((ex) => {
+            const res = renameExerciseItem(ex);
+            if (res.changed) {
+              sessChanged = true;
+              dayChanged = true;
+            }
+            return res.ex;
+          });
+          return sessChanged ? { ...sess, exercises: updatedSessExercises, updatedAt: nowIso } : sess;
+        })
+      : undefined;
+
+    if (dayChanged) {
+      anyChanged = true;
+      changedDates.push(dateKey);
+      nextWorkouts[dateKey] = nextSessions
+        ? {
+            ...w,
+            exercises: nextExercises,
+            sessions: nextSessions,
+            updatedAt: nowIso,
+          }
+        : {
+            ...w,
+            exercises: nextExercises,
+            updatedAt: nowIso,
+          };
+    }
+  }
+
+  return {
+    nextWorkouts: anyChanged ? nextWorkouts : workouts,
+    changedDates,
+  };
+}
+
+
+

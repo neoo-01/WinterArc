@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>WinterArc</title>
+    <meta name="description" content="Minimal, warm personal gym, nutrition, hydration, sleep, and progress tracker." />
+    <meta property="og:title" content="WinterArc" />
+    <meta property="og:description" content="Minimal, warm personal gym, nutrition, hydration, sleep, and progress tracker." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#1D1A17" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="WinterArc" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <style>
+      html, body { background-color: #FAF8F5; color: #1F1B16; min-height: 100dvh; }
+      html.dark, html.dark body { background-color: #141210; color: #F2EEE8; }
+    </style>
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var saved = localStorage.getItem('gymlog_theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = saved === 'dark' || (saved !== 'light' && prefersDark);
+          root.classList.toggle('dark', isDark);
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+
+          var rawCache = localStorage.getItem('gymlog_theme_cache_v1');
+          var surfaceHex = isDark ? '#1D1A17' : '#FFFFFF';
+          if (rawCache) {
+            var cache = JSON.parse(rawCache);
+            if (cache && cache.isDark === isDark) {
+              if (cache.bg) root.style.setProperty('--bg', cache.bg);
+              if (cache.surface) { root.style.setProperty('--surface', cache.surface); surfaceHex = cache.surface; }
+              if (cache.border) root.style.setProperty('--border', cache.border);
+              if (cache.muted) root.style.setProperty('--muted', cache.muted);
+              if (cache.accent) root.style.setProperty('--accent', cache.accent);
+              if (cache.accentFg) root.style.setProperty('--accent-fg', cache.accentFg);
+              if (cache.accentInk) root.style.setProperty('--accent-ink', cache.accentInk);
+              if (cache.uiGlow) root.style.setProperty('--ui-glow', cache.uiGlow);
+              if (cache.uiGlowEnabled === false) root.dataset.uiGlow = 'off';
+              else root.dataset.uiGlow = 'on';
+              if (cache.bgGradient) root.style.setProperty('--bg-gradient', cache.bgGradient);
+              if (cache.surfaceGradient) root.style.setProperty('--surface-gradient', cache.surfaceGradient);
+              if (cache.accentGradient) root.style.setProperty('--accent-gradient', cache.accentGradient);
+              if (cache.cardRadius) root.style.setProperty('--card-radius', cache.cardRadius);
+            }
+          }
+          var savedAmbient = localStorage.getItem('winterarc_ambient_motion_v1');
+          root.dataset.ambientMotion = savedAmbient === 'on' ? 'on' : 'off';
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) themeMeta.setAttribute('content', surfaceHex);
+          var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+          if (schemeMeta) schemeMeta.setAttribute('content', isDark ? 'dark' : 'light');
+          var appleBarMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+          if (appleBarMeta) appleBarMeta.setAttribute('content', isDark ? 'black-translucent' : 'default');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

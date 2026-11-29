@@ -1,0 +1,1196 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { AlertTriangle, Check, Download, LogOut, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { useGymData } from '../context/GymDataContext';
+import { PWAInstallButton } from './PWAInstallButton';
+import type { DayKey, Goal, Sex, UiGlowPreset, Unit } from '../types';
+import {
+  calculateSuggestedTargets,
+  cmToFtIn,
+  displayWeightNumber,
+  ftInToCm,
+  generateCsvExport,
+  lbsToKg,
+  toLocalDateKey,
+} from '../utils/calculations';
+import { resolveUiGlow, UI_GLOW_PRESETS } from '../utils/themePalette';
+import {
+  AMBIENT_MOTION_EVENT,
+  applyAmbientMotionToDom,
+  getAmbientMotionEnabled,
+  isDeleteConfirmationValid,
+} from '../utils/ambientMotion';
+
+const DAY_ORDER: Array<{ id: DayKey; name: string }> = [
+  { id: 'mon', name: 'Monday' },
+  { id: 'tue', name: 'Tuesday' },
+  { id: 'wed', name: 'Wednesday' },
+  { id: 'thu', name: 'Thursday' },
+  { id: 'fri', name: 'Friday' },
+  { id: 'sat', name: 'Saturday' },
+  { id: 'sun', name: 'Sunday' },
+];
+
+interface SettingsModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) => {
+  const {
+    user,
+    profile,
+    settings,
+    exercises,
+    templates,
+    workouts,
+    foodLogs,
+    waterLogs,
+    sleepLogs,
+    weightLogs,
+    saveProfile,
+    saveSettings,
+    saveTemplate,
+    exportBackupJson,
+    importBackupJson,
+    signOut,
+    deleteAccount,
+  } = useGymData();
+
+  const unit = settings?.unit ?? 'kg';
+  const [goal, setGoal] = useState<Goal>(profile?.goal ?? 'maintain');
+  const [weightVal, setWeightVal] = useState<string>(
+    profile?.weightKg ? String(displayWeightNumber(profile.weightKg, unit)) : ''
+  );
+  const fi = cmToFtIn(profile?.heightCm ?? 170);
+  const [feet, setFeet] = useState<string>(profile?.heightCm ? String(fi.ft) : '');
+  const [inches, setInches] = useState<string>(profile?.heightCm ? String(fi.inches) : '');
+  const [age, setAge] = useState<string>(profile?.age ? String(profile.age) : '');
+  const [sex, setSex] = useState<Sex>(profile?.sex ?? 'male');
+  const [activityDays, setActivityDays] = useState<string>(
+    profile?.activityDays !== undefined ? String(profile.activityDays) : ''
+  );
+
+  const [calTarget, setCalTarget] = useState<string>(String(settings?.calorieTarget ?? 2000));
+  const [protTarget, setProtTarget] = useState<string>(String(settings?.proteinTarget ?? 100));
+  const [waterTarget, setWaterTarget] = useState<string>(String(settings?.waterTargetMl ?? 2500));
+  const [malaGoalInput, setMalaGoalInput] = useState<string>(
+    String(settings?.naamJapTargetMalas ?? 16)
+  );
+
+  const [editingDay, setEditingDay] = useState<DayKey | null>(null);
+  const [editingDayLabel, setEditingDayLabel] = useState<string>('');
+  const [addExId, setAddExId] = useState<string>('');
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [ambientMotionOn, setAmbientMotionOn] = useState<boolean>(() =>
+    getAmbientMotionEnabled(user?.uid)
+  );
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const syncAmbient = () => setAmbientMotionOn(getAmbientMotionEnabled(user?.uid));
+    syncAmbient();
+    window.addEventListener(AMBIENT_MOTION_EVENT, syncAmbient);
+    return () => window.removeEventListener(AMBIENT_MOTION_EVENT, syncAmbient);
+  }, [open, user?.uid]);
+
+  useEffect(() => {
+    if (!open) {
+      setDeleteDialogOpen(false);
+      setDeleteConfirmText('');
+      setDeleteAcknowledged(false);
+      setDeleteError(null);
+      setDeletingAccount(false);
+    }
+  }, [open]);
+
+  const prevOpenRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!open) {
+      prevOpenRef.current = false;
+      return;
+    }
+    if (prevOpenRef.current) return;
+    prevOpenRef.current = true;
+    setGoal(profile?.goal ?? 'maintain');
+    setWeightVal(profile?.weightKg ? String(displayWeightNumber(profile.weightKg, unit)) : '');
+    const nextFi = cmToFtIn(profile?.heightCm ?? 170);
+    setFeet(profile?.heightCm ? String(nextFi.ft) : '');
+    setInches(profile?.heightCm ? String(nextFi.inches) : '');
+    setAge(profile?.age ? String(profile.age) : '');
+    setSex(profile?.sex ?? 'male');
+    setActivityDays(profile?.activityDays !== undefined ? String(profile.activityDays) : '');
+    setCalTarget(String(settings?.calorieTarget ?? 2000));
+    setProtTarget(String(settings?.proteinTarget ?? 100));
+    setWaterTarget(String(settings?.waterTargetMl ?? 2500));
+    setMalaGoalInput(String(settings?.naamJapTargetMalas ?? 16));
+    setSaveFeedback(null);
+    setImportStatus(null);
+    setEditingDay(null);
+  }, [open, profile, settings, unit]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deletingAccount) return;
+      if (deleteDialogOpen) {
+        setDeleteDialogOpen(false);
+        setDeleteConfirmText('');
+        setDeleteAcknowledged(false);
+        setDeleteError(null);
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose, deleteDialogOpen, deletingAccount]);
+
+  const computedWeightKg = useMemo(() => {
+    const parsed = parseFloat(weightVal);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return profile?.weightKg || 65;
+    }
+    const kg = unit === 'lbs' ? lbsToKg(parsed) : parsed;
+    return Math.min(400, Math.max(20, Math.round(kg * 100) / 100));
+  }, [weightVal, unit, profile?.weightKg]);
+
+  const computedHeightCm = useMemo(() => {
+    const parsedFt = Number(feet);
+    const parsedIn = Number(inches);
+    if (!feet.trim() && !inches.trim() && profile?.heightCm) {
+      return profile.heightCm;
+    }
+    const safeFt = Math.min(8, Math.max(3, Number.isFinite(parsedFt) ? Math.round(parsedFt) : 5));
+    const safeIn = Math.min(11, Math.max(0, Number.isFinite(parsedIn) ? Math.round(parsedIn) : 0));
+    return ftInToCm(safeFt, safeIn);
+  }, [feet, inches, profile?.heightCm]);
+
+  const suggested = useMemo(
+    () =>
+      calculateSuggestedTargets({
+        heightCm: computedHeightCm,
+        weightKg: computedWeightKg,
+        age: Math.min(110, Math.max(10, Math.round(Number(age) || profile?.age || 25))),
+        sex,
+        activityDays: Math.min(7, Math.max(0, Math.round(Number(activityDays) || 0))),
+        goal,
+      }),
+    [computedHeightCm, computedWeightKg, age, profile?.age, sex, activityDays, goal]
+  );
+
+  const handleUnitSwitch = async (nextUnit: Unit) => {
+    if (nextUnit === unit) return;
+    setWeightVal(String(displayWeightNumber(computedWeightKg, nextUnit)));
+    await saveSettings({ unit: nextUnit });
+  };
+
+  const handleUseSuggested = async () => {
+    setCalTarget(String(suggested.calories));
+    setProtTarget(String(suggested.protein));
+    setWaterTarget(String(suggested.waterMl));
+    await saveSettings({
+      calorieTarget: suggested.calories,
+      proteinTarget: suggested.protein,
+      waterTargetMl: suggested.waterMl,
+    });
+    setSaveFeedback('Updated to suggested targets');
+  };
+
+  const handleSaveTargetsAndProfile = async () => {
+    const safeAge = Math.min(110, Math.max(10, Math.round(Number(age) || profile?.age || 20)));
+    const safeDays = Math.min(7, Math.max(0, Math.round(Number(activityDays) || 0)));
+    const safeCal = Math.min(10000, Math.max(500, Math.round(Number(calTarget) || 2000)));
+    const safeProt = Math.min(600, Math.max(20, Math.round(Number(protTarget) || 100)));
+    const safeWater = Math.min(12000, Math.max(500, Math.round(Number(waterTarget) || 3000)));
+    const safeMalaGoal = Math.min(108, Math.max(1, Math.round(Number(malaGoalInput) || 16)));
+
+    setWeightVal(String(displayWeightNumber(computedWeightKg, unit)));
+    const clampedFi = cmToFtIn(computedHeightCm);
+    setFeet(String(clampedFi.ft));
+    setInches(String(clampedFi.inches));
+    setAge(String(safeAge));
+    setActivityDays(String(safeDays));
+    setCalTarget(String(safeCal));
+    setProtTarget(String(safeProt));
+    setWaterTarget(String(safeWater));
+    setMalaGoalInput(String(safeMalaGoal));
+
+    if (profile) {
+      await saveProfile({
+        heightCm: computedHeightCm,
+        weightKg: computedWeightKg,
+        age: safeAge,
+        sex,
+        activityDays: safeDays,
+        goal,
+        onboarded: profile.onboarded,
+        seeded: profile.seeded,
+      });
+    }
+    await saveSettings({
+      calorieTarget: safeCal,
+      proteinTarget: safeProt,
+      waterTargetMl: safeWater,
+      ...(settings?.naamJapEnabled ? { naamJapTargetMalas: safeMalaGoal } : {}),
+    });
+    setSaveFeedback('Saved');
+  };
+
+  const downloadFile = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportJson = () => {
+    const backup = exportBackupJson();
+    downloadFile(
+      JSON.stringify(backup, null, 2),
+      `winterarc-backup-${toLocalDateKey()}.json`,
+      'application/json'
+    );
+  };
+
+  const handleExportCsv = () => {
+    const csv = generateCsvExport({
+      workouts: Object.values(workouts),
+      foodLogs: Object.values(foodLogs),
+      waterLogs: Object.values(waterLogs),
+      sleep: Object.values(sleepLogs),
+      weights: Object.values(weightLogs),
+    });
+    downloadFile(
+      csv,
+      `winterarc-export-${toLocalDateKey()}.csv`,
+      'text/csv;charset=utf-8;'
+    );
+  };
+
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      await importBackupJson(parsed);
+      setImportStatus('Backup imported.');
+    } catch {
+      setImportStatus('Could not import file. Make sure it is a valid WinterArc JSON backup.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const visibleExercises = exercises.filter((ex) => !ex.hidden).sort((a, b) => a.name.localeCompare(b.name));
+  const exerciseNameById = new Map(exercises.map((e) => [e.id, e.name]));
+
+  const canConfirmDelete =
+    deleteAcknowledged && isDeleteConfirmationValid(deleteConfirmText) && !deletingAccount;
+
+  const handleOpenDeleteDialog = () => {
+    setDeleteConfirmText('');
+    setDeleteAcknowledged(false);
+    setDeleteError(null);
+    setDeleteDialogOpen(true);
+  };
+
+  const handleCloseDeleteDialog = () => {
+    if (deletingAccount) return;
+    setDeleteDialogOpen(false);
+    setDeleteConfirmText('');
+    setDeleteAcknowledged(false);
+    setDeleteError(null);
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    if (!canConfirmDelete) return;
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      await deleteAccount();
+      setDeleteDialogOpen(false);
+      onClose();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not delete account data right now. Please try again.'
+      );
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+          onClick={() => {
+            if (!deletingAccount && !deleteDialogOpen) onClose();
+          }}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 10 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Settings"
+            className="w-full max-w-2xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-6 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+        <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+          <div>
+            <h2 className="text-lg font-semibold">Settings</h2>
+            <p className="text-xs text-[var(--muted)]">{user?.email || 'Local preview'}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+            className="h-9 w-9 rounded-xl flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+          >
+            <X className="w-4 h-4" strokeWidth={1.6} />
+          </button>
+        </div>
+
+        {/* Units */}
+        <section className="flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium">Weight unit</div>
+            <div className="text-xs text-[var(--muted)]">
+              Weights always save in kg internally and convert for display
+            </div>
+          </div>
+          <div className="inline-flex rounded-xl border border-[var(--border)] p-1 bg-[var(--bg)]">
+            {(['kg', 'lbs'] as Unit[]).map((u) => (
+              <button
+                key={u}
+                type="button"
+                onClick={() => handleUnitSwitch(u)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  unit === u
+                    ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                    : 'text-[var(--muted)]'
+                }`}
+              >
+                {u}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Hover & Button Glow Color */}
+        <section className="space-y-3 pt-2 border-t border-[var(--border)]" aria-label="Hover and button glow color">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[var(--muted)] shrink-0" strokeWidth={1.6} />
+              <div>
+                <div className="text-sm font-medium">Hover &amp; button glow</div>
+                <div className="text-xs text-[var(--muted)]">
+                  Pick the glow color for tabs, Dashboard cards, and buttons
+                </div>
+              </div>
+            </div>
+            <span className="text-xs font-medium text-[var(--muted)] whitespace-nowrap">
+              {resolveUiGlow(settings?.uiGlow).label}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {UI_GLOW_PRESETS.map((opt) => {
+              const activeId: UiGlowPreset = resolveUiGlow(settings?.uiGlow).id;
+              const isSelected = activeId === opt.id;
+              const swatchStyle: React.CSSProperties =
+                opt.id === 'theme'
+                  ? {
+                      background: 'var(--accent-ink)',
+                      boxShadow: '0 0 10px color-mix(in srgb, var(--accent-ink) 60%, transparent)',
+                    }
+                  : opt.id === 'off'
+                  ? {
+                      background: 'transparent',
+                    }
+                  : {
+                      background: opt.swatchHex,
+                      boxShadow: `0 0 10px ${opt.swatchHex}99`,
+                    };
+
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-ui-glow-option={opt.id}
+                  aria-pressed={isSelected}
+                  onClick={() => saveSettings({ uiGlow: opt.id })}
+                  className={`glow-btn h-10 px-2.5 rounded-xl border text-xs font-medium flex items-center gap-2 cursor-pointer text-left ${
+                    isSelected
+                      ? 'border-[var(--ui-glow)] bg-[var(--bg)] text-[var(--text)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={swatchStyle}
+                    className={`h-3.5 w-3.5 rounded-full shrink-0 flex items-center justify-center ${
+                      opt.id === 'off' ? 'border border-dashed border-[var(--muted)]' : ''
+                    }`}
+                  />
+                  <span className="truncate flex-1">{opt.label}</span>
+                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[var(--ui-glow)]" strokeWidth={2.2} />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Ambient Animations / Low-GPU Mode Toggle */}
+        <section className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--border)]">
+          <div>
+            <div className="text-sm font-medium">Ambient animations</div>
+            <div className="text-xs text-[var(--muted)]">
+              Turn off idle floating motion, continuous water waves, and extra glow layers to drop idle GPU usage on integrated graphics
+            </div>
+          </div>
+          <div className="inline-flex rounded-xl border border-[var(--border)] p-1 bg-[var(--bg)] shrink-0">
+            {[
+              { label: 'Off', value: false },
+              { label: 'On', value: true },
+            ].map((opt) => {
+              const active = ambientMotionOn === opt.value;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setAmbientMotionOn(opt.value);
+                    applyAmbientMotionToDom(opt.value, true, user?.uid);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                      : 'text-[var(--muted)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Optional Naam Jap Tab Toggle */}
+        <section className="space-y-3 pt-2 border-t border-[var(--border)]">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-sm font-medium">Naam Jap tab</div>
+              <div className="text-xs text-[var(--muted)]">
+                Show an optional tab to log daily malas (108 beads each)
+              </div>
+            </div>
+            <div className="inline-flex rounded-xl border border-[var(--border)] p-1 bg-[var(--bg)]">
+              {[
+                { label: 'Off', value: false },
+                { label: 'On', value: true },
+              ].map((opt) => {
+                const active = Boolean(settings?.naamJapEnabled) === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      saveSettings({
+                        naamJapEnabled: opt.value,
+                        naamJapPrompted: true,
+                        ...(opt.value && !settings?.naamJapTargetMalas
+                          ? { naamJapTargetMalas: 16 }
+                          : {}),
+                      })
+                    }
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                        : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {settings?.naamJapEnabled && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5">
+                <label htmlFor="set-mala-goal" className="text-xs text-[var(--muted)]">
+                  Daily mala goal (default 16)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="set-mala-goal"
+                    type="number"
+                    min={1}
+                    max={108}
+                    value={malaGoalInput}
+                    onChange={(e) => setMalaGoalInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        const parsed = Math.min(108, Math.max(1, Math.round(Number(malaGoalInput) || 16)));
+                        setMalaGoalInput(String(parsed));
+                        saveSettings({ naamJapTargetMalas: parsed });
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Math.min(108, Math.max(1, Math.round(Number(malaGoalInput) || 16)));
+                      setMalaGoalInput(String(parsed));
+                      saveSettings({ naamJapTargetMalas: parsed });
+                    }}
+                    className="w-16 h-8 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs tabular-nums text-center"
+                  />
+                  <span className="text-xs text-[var(--muted)]">malas/day</span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[var(--text)]">
+                      Brahma Muhurat (5–6 AM)
+                    </div>
+                    <div className="text-[11px] text-[var(--muted)]">
+                      Daily wake-up check-in, streaks, and chant timer inside Naam Jap
+                    </div>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-[var(--border)] p-0.5 bg-[var(--surface)] shrink-0">
+                    {[
+                      { label: 'Off', value: false },
+                      { label: 'On', value: true },
+                    ].map((opt) => {
+                      const active = Boolean(settings?.brahmaMuhuratEnabled) === opt.value;
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={`Brahma Muhurat ${opt.label}`}
+                          onClick={() =>
+                            saveSettings({
+                              brahmaMuhuratEnabled: opt.value,
+                              ...(opt.value && !settings?.brahmaMuhuratMinutes
+                                ? { brahmaMuhuratMinutes: 60 }
+                                : {}),
+                            })
+                          }
+                          className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                              : 'text-[var(--muted)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {settings?.brahmaMuhuratEnabled && (
+                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
+                    <span className="text-xs text-[var(--muted)]">Default session timer</span>
+                    <div className="inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--surface)]">
+                      {([30, 45, 60] as const).map((mins) => {
+                        const active = (settings?.brahmaMuhuratMinutes ?? 60) === mins;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => saveSettings({ brahmaMuhuratMinutes: mins })}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium tabular-nums cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                                : 'text-[var(--muted)] hover:text-[var(--text)]'
+                            }`}
+                          >
+                            {mins}m
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Body Stats & Goal */}
+        <section className="space-y-3 pt-2 border-t border-[var(--border)]">
+          <h3 className="text-sm font-semibold">Body stats &amp; goal</h3>
+
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'muscle_gain', label: 'Muscle gain' },
+                { id: 'maintain', label: 'Maintain' },
+                { id: 'fat_loss', label: 'Fat loss' },
+              ] as const
+            ).map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setGoal(g.id)}
+                className={`h-10 rounded-xl border text-xs font-medium cursor-pointer ${
+                  goal === g.id
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                    : 'border-[var(--border)] bg-[var(--bg)]'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div>
+              <label htmlFor="set-wt" className="block text-xs text-[var(--muted)] mb-1">
+                Weight ({unit})
+              </label>
+              <input
+                id="set-wt"
+                type="number"
+                step="0.1"
+                value={weightVal}
+                onChange={(e) => setWeightVal(e.target.value)}
+                className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="set-ft" className="block text-xs text-[var(--muted)] mb-1">
+                Height (ft)
+              </label>
+              <input
+                id="set-ft"
+                type="number"
+                value={feet}
+                onChange={(e) => setFeet(e.target.value)}
+                className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="set-in" className="block text-xs text-[var(--muted)] mb-1">
+                Height (in)
+              </label>
+              <input
+                id="set-in"
+                type="number"
+                value={inches}
+                onChange={(e) => setInches(e.target.value)}
+                className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="set-age" className="block text-xs text-[var(--muted)] mb-1">
+                Age
+              </label>
+              <input
+                id="set-age"
+                type="number"
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="set-days" className="block text-xs text-[var(--muted)] mb-1">
+                Days / wk
+              </label>
+              <input
+                id="set-days"
+                type="number"
+                min={0}
+                max={7}
+                value={activityDays}
+                onChange={(e) => setActivityDays(e.target.value)}
+                className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {(['male', 'female'] as Sex[]).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSex(s)}
+                className={`h-9 px-3 rounded-xl border text-xs font-medium capitalize cursor-pointer ${
+                  sex === s
+                    ? 'border-[var(--accent)] bg-[var(--bg)] text-[var(--text)]'
+                    : 'border-[var(--border)] text-[var(--muted)]'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Suggested & Editable Targets */}
+        <section className="space-y-3 pt-2 border-t border-[var(--border)]">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs text-[var(--muted)]">Mifflin-St Jeor suggestion</div>
+              <div className="text-xs font-medium tabular-nums mt-0.5">
+                {suggested.calories} kcal · {suggested.protein} g protein · {suggested.waterMl} ml water
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleUseSuggested}
+              className="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium hover:border-[var(--accent)] cursor-pointer"
+            >
+              Use these
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="t-cal" className="block text-xs text-[var(--muted)] mb-1">
+                Calories (kcal)
+              </label>
+              <input
+                id="t-cal"
+                type="number"
+                value={calTarget}
+                onChange={(e) => setCalTarget(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="t-prot" className="block text-xs text-[var(--muted)] mb-1">
+                Protein (g)
+              </label>
+              <input
+                id="t-prot"
+                type="number"
+                value={protTarget}
+                onChange={(e) => setProtTarget(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="t-water" className="block text-xs text-[var(--muted)] mb-1">
+                Water (ml)
+              </label>
+              <input
+                id="t-water"
+                type="number"
+                step="100"
+                value={waterTarget}
+                onChange={(e) => setWaterTarget(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleSaveTargetsAndProfile}
+              className="h-10 px-4 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
+            >
+              Save stats &amp; targets
+            </button>
+            {saveFeedback && (
+              <span className="text-xs font-medium text-[#6B7F4E]">{saveFeedback}</span>
+            )}
+          </div>
+        </section>
+
+        {/* Editable Weekly Plan */}
+        <section className="space-y-3 pt-2 border-t border-[var(--border)]">
+          <h3 className="text-sm font-semibold">Weekly plan</h3>
+          <div className="rounded-xl border border-[var(--border)] divide-y divide-[var(--border)]">
+            {DAY_ORDER.map((day) => {
+              const tpl = templates[day.id];
+              const isEditing = editingDay === day.id;
+              return (
+                <div key={day.id} className="p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-xs font-semibold">{day.name}</span>
+                      <span className="text-xs text-[var(--muted)] ml-2">
+                        {tpl?.isRest ? 'Rest' : tpl?.label}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isEditing) {
+                          if (tpl) {
+                            const nextLabel =
+                              editingDayLabel.trim() || (tpl.isRest ? 'Rest' : 'Workout');
+                            if (nextLabel !== tpl.label) {
+                              saveTemplate({ ...tpl, label: nextLabel });
+                            }
+                          }
+                          setEditingDay(null);
+                        } else {
+                          setEditingDay(day.id);
+                          setEditingDayLabel(tpl?.label ?? '');
+                          setAddExId('');
+                        }
+                      }}
+                      className="text-xs text-[var(--accent-ink)] font-medium cursor-pointer shrink-0"
+                    >
+                      {isEditing ? 'Done' : 'Edit'}
+                    </button>
+                  </div>
+
+                  {isEditing && tpl && (
+                    <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          aria-label={`${day.name} label`}
+                          value={editingDayLabel}
+                          onChange={(e) => setEditingDayLabel(e.target.value)}
+                          onBlur={() => {
+                            const nextLabel = editingDayLabel.trim() || (tpl.isRest ? 'Rest' : 'Workout');
+                            setEditingDayLabel(nextLabel);
+                            if (nextLabel !== tpl.label) {
+                              saveTemplate({ ...tpl, label: nextLabel });
+                            }
+                          }}
+                          className="flex-1 h-9 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs"
+                        />
+                        <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={tpl.isRest}
+                            onChange={(e) => {
+                              const nextLabel = e.target.checked
+                                ? 'Rest'
+                                : tpl.label === 'Rest'
+                                ? 'Workout'
+                                : tpl.label;
+                              setEditingDayLabel(nextLabel);
+                              saveTemplate({
+                                ...tpl,
+                                isRest: e.target.checked,
+                                label: nextLabel,
+                              });
+                            }}
+                          />
+                          <span>Rest day</span>
+                        </label>
+                      </div>
+
+                      {!tpl.isRest && (
+                        <>
+                          <div className="space-y-1">
+                            {tpl.exerciseIds.map((exId, idx) => (
+                              <div
+                                key={`${exId}-${idx}`}
+                                className="flex items-center justify-between text-xs py-1 px-2 rounded-lg bg-[var(--bg)]"
+                              >
+                                <span>{exerciseNameById.get(exId) || exId}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    saveTemplate({
+                                      ...tpl,
+                                      exerciseIds: tpl.exerciseIds.filter((_, i) => i !== idx),
+                                    })
+                                  }
+                                  aria-label={`Remove ${exerciseNameById.get(exId) || exId} from ${day.name}`}
+                                  className="text-[var(--muted)] hover:text-[#B5523B] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <select
+                              aria-label={`Add exercise to ${day.name}`}
+                              value={addExId}
+                              onChange={(e) => setAddExId(e.target.value)}
+                              className="flex-1 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs"
+                            >
+                              <option value="">Select exercise to add...</option>
+                              {visibleExercises.map((ex) => (
+                                <option key={ex.id} value={ex.id}>
+                                  {ex.name}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!addExId) return;
+                                saveTemplate({
+                                  ...tpl,
+                                  exerciseIds: [...tpl.exerciseIds, addExId],
+                                });
+                                setAddExId('');
+                              }}
+                              className="h-9 px-3 rounded-lg border border-[var(--border)] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" strokeWidth={1.6} />
+                              <span>Add</span>
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Backup & Restore */}
+        <section className="space-y-3 pt-2 border-t border-[var(--border)]">
+          <h3 className="text-sm font-semibold">Backup &amp; Export</h3>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="h-10 px-3.5 rounded-xl border border-[var(--border)] text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <span>Export JSON</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="h-10 px-3.5 rounded-xl border border-[var(--border)] text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="h-10 px-3.5 rounded-xl border border-[var(--border)] text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <span>Import JSON</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportJson}
+              className="sr-only"
+            />
+          </div>
+          {importStatus && <p className="text-xs text-[var(--muted)]">{importStatus}</p>}
+        </section>
+
+        {/* Install PWA & Sign Out */}
+        <section className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
+          <div className="flex items-center gap-2">
+            <PWAInstallButton variant="settings" />
+          </div>
+
+          <button
+            type="button"
+            onClick={signOut}
+            className="h-10 px-3.5 rounded-xl border border-[var(--border)] text-xs font-medium text-[#B5523B] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" strokeWidth={1.6} />
+            <span>Sign out</span>
+          </button>
+        </section>
+
+        {/* Danger Zone */}
+        <section className="space-y-3 pt-4 border-t border-[#B5523B]/30">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#B5523B]/35 bg-[#B5523B]/8 p-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-[#B5523B]">
+                <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.7} />
+                <span>Danger zone</span>
+              </div>
+              <p className="text-xs text-[var(--muted)] leading-relaxed">
+                Permanently erase all profile, workout, food, water, sleep, weight, and Naam Jap
+                data for this account. Signing in again with this Google ID will start fresh as a
+                brand-new account.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenDeleteDialog}
+              className="h-10 px-3.5 rounded-xl border border-[#B5523B]/55 bg-[#B5523B]/15 hover:bg-[#B5523B]/25 text-xs font-semibold text-[#B5523B] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" strokeWidth={1.7} />
+              <span>Delete this account</span>
+            </button>
+          </div>
+        </section>
+          </motion.div>
+
+          {/* Multi-step Account Deletion Safety Confirmation */}
+          <AnimatePresence>
+            {deleteDialogOpen && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14 }}
+                className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCloseDeleteDialog();
+                }}
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  role="alertdialog"
+                  aria-modal="true"
+                  aria-labelledby="delete-account-title"
+                  aria-describedby="delete-account-desc"
+                  className="w-full max-w-md rounded-2xl border border-[#B5523B]/45 bg-[var(--surface)] p-5 sm:p-6 space-y-4 shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="h-10 w-10 rounded-xl bg-[#B5523B]/15 border border-[#B5523B]/35 text-[#B5523B] flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-5 h-5" strokeWidth={1.7} />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <h3 id="delete-account-title" className="text-base font-semibold">
+                        Delete this account permanently?
+                      </h3>
+                      <p id="delete-account-desc" className="text-xs text-[var(--muted)] leading-relaxed">
+                        This permanently deletes all saved data for{' '}
+                        <span className="font-medium text-[var(--text)]">
+                          {user?.email || 'this account'}
+                        </span>
+                        —including your profile, workouts, templates, meals, water logs, sleep,
+                        weight history, Naam Jap logs, and preferences. Signing in again will start
+                        completely fresh from onboarding.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5">
+                    <span className="text-[11px] text-[var(--muted)]">
+                      Want a copy before deleting?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleExportJson}
+                      disabled={deletingAccount}
+                      className="text-xs font-medium text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span>Export JSON</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="flex items-start gap-2.5 text-xs text-[var(--text)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={deleteAcknowledged}
+                        disabled={deletingAccount}
+                        onChange={(e) => setDeleteAcknowledged(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-[var(--border)] accent-[#B5523B] cursor-pointer shrink-0"
+                      />
+                      <span className="leading-relaxed">
+                        I understand this permanently deletes all my account data and cannot be
+                        undone.
+                      </span>
+                    </label>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="delete-account-confirm-input"
+                        className="block text-xs font-medium text-[var(--muted)]"
+                      >
+                        Type <span className="font-mono font-semibold text-[#B5523B]">DELETE</span>{' '}
+                        to confirm
+                      </label>
+                      <input
+                        id="delete-account-confirm-input"
+                        type="text"
+                        value={deleteConfirmText}
+                        disabled={deletingAccount}
+                        onChange={(e) => setDeleteConfirmText(e.target.value)}
+                        placeholder="DELETE"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm font-mono tracking-wide focus:outline-none focus:border-[#B5523B]"
+                      />
+                    </div>
+                  </div>
+
+                  {deleteError && (
+                    <p
+                      role="alert"
+                      className="text-xs text-[#B5523B] bg-[#B5523B]/10 border border-[#B5523B]/30 rounded-xl px-3 py-2"
+                    >
+                      {deleteError}
+                    </p>
+                  )}
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleCloseDeleteDialog}
+                      disabled={deletingAccount}
+                      className="h-10 px-4 rounded-xl border border-[var(--border)] text-xs font-medium hover:border-[var(--accent)] cursor-pointer disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmDeleteAccount}
+                      disabled={!canConfirmDelete}
+                      className="h-10 px-4 rounded-xl bg-[#B5523B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.7} />
+                      <span>
+                        {deletingAccount ? 'Deleting account…' : 'Permanently delete account'}
+                      </span>
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};

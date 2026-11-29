@@ -1,0 +1,333 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'heightCm', 'weightKg', 'age', 'sex', 'activityDays', 'goal', 'onboarded', 'seeded', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'heightCm', 'weightKg', 'age', 'sex', 'activityDays', 'goal', 'onboarded', 'seeded', 'updatedAt'])
+        && data.uid is string && data.uid == uid
+        && data.heightCm is number && data.heightCm >= 80 && data.heightCm <= 260
+        && data.weightKg is number && data.weightKg >= 20 && data.weightKg <= 400
+        && data.age is number && data.age >= 10 && data.age <= 120
+        && data.sex in ['male', 'female']
+        && data.activityDays is number && data.activityDays >= 0 && data.activityDays <= 7
+        && data.goal in ['muscle_gain', 'maintain', 'fat_loss']
+        && data.onboarded is bool
+        && data.seeded is bool
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidSettings(data, uid) {
+      return data.keys().hasAll(['uid', 'unit', 'theme', 'calorieTarget', 'proteinTarget', 'waterTargetMl', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'unit', 'theme', 'calorieTarget', 'proteinTarget', 'waterTargetMl', 'accentHex', 'gradientPreset', 'gradientStrength', 'cardRadius', 'naamJapEnabled', 'naamJapPrompted', 'naamJapTargetMalas', 'naamJapMantra', 'naamJapGlow', 'brahmaMuhuratEnabled', 'brahmaMuhuratMinutes', 'uiGlow', 'updatedAt'])
+        && data.uid is string && data.uid == uid
+        && data.unit in ['kg', 'lbs']
+        && data.theme in ['light', 'dark', 'system']
+        && data.calorieTarget is number && data.calorieTarget >= 500 && data.calorieTarget <= 10000
+        && data.proteinTarget is number && data.proteinTarget >= 20 && data.proteinTarget <= 600
+        && data.waterTargetMl is number && data.waterTargetMl >= 500 && data.waterTargetMl <= 12000
+        && (!('accentHex' in data) || (data.accentHex is string && data.accentHex.size() <= 16))
+        && (!('gradientPreset' in data) || data.gradientPreset in ['flat', 'sky_white', 'morning_mist', 'cloud_linen', 'mint_breeze', 'warm_sand'])
+        && (!('gradientStrength' in data) || (data.gradientStrength is number && data.gradientStrength >= 0 && data.gradientStrength <= 100))
+        && (!('cardRadius' in data) || (data.cardRadius is number && data.cardRadius >= 6 && data.cardRadius <= 24))
+        && (!('naamJapEnabled' in data) || data.naamJapEnabled is bool)
+        && (!('naamJapPrompted' in data) || data.naamJapPrompted is bool)
+        && (!('naamJapTargetMalas' in data) || (data.naamJapTargetMalas is number && data.naamJapTargetMalas >= 1 && data.naamJapTargetMalas <= 108))
+        && (!('naamJapMantra' in data) || (data.naamJapMantra is string && data.naamJapMantra.size() <= 60))
+        && (!('naamJapGlow' in data) || data.naamJapGlow in ['diya_gold', 'lotus_rose', 'celestial_blue', 'amethyst_aura', 'emerald_prana', 'moonlight_pearl'])
+        && (!('brahmaMuhuratEnabled' in data) || data.brahmaMuhuratEnabled is bool)
+        && (!('brahmaMuhuratMinutes' in data) || (data.brahmaMuhuratMinutes is number && data.brahmaMuhuratMinutes >= 15 && data.brahmaMuhuratMinutes <= 120))
+        && (!('uiGlow' in data) || data.uiGlow in ['theme', 'sky', 'gold', 'emerald', 'rose', 'violet', 'pearl', 'off'])
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidExercise(data, uid) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'category', 'type', 'isCustom', 'hidden'])
+        && data.keys().hasOnly(['id', 'uid', 'name', 'category', 'type', 'machineName', 'imageUrl', 'notes', 'isCustom', 'hidden'])
+        && isValidId(data.id)
+        && data.uid is string && data.uid == uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category in ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Legs', 'Core', 'Cardio']
+        && data.type in ['Bodyweight', 'Machine', 'Free weight', 'Cable']
+        && (!('machineName' in data) || (data.machineName is string && data.machineName.size() <= 120))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1024))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.isCustom is bool
+        && data.hidden is bool;
+    }
+
+    function isValidTemplate(data, uid, dayKey) {
+      return data.keys().hasAll(['id', 'uid', 'label', 'isRest', 'exerciseIds'])
+        && data.keys().hasOnly(['id', 'uid', 'label', 'isRest', 'exerciseIds'])
+        && data.id is string && data.id == dayKey
+        && data.id in ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+        && data.uid is string && data.uid == uid
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.isRest is bool
+        && data.exerciseIds is list && data.exerciseIds.size() <= 40
+        && (data.exerciseIds.size() == 0 || (data.exerciseIds[0] is string && data.exerciseIds[0].size() <= 128));
+    }
+
+    function isValidWorkout(data, uid, dateKey) {
+      return data.keys().hasAll(['date', 'uid', 'status', 'templateLabel', 'exercises', 'totalSets', 'totalVolumeKg', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'uid', 'status', 'templateLabel', 'exercises', 'totalSets', 'totalVolumeKg', 'sessions', 'updatedAt'])
+        && isValidDateKey(data.date) && data.date == dateKey
+        && data.uid is string && data.uid == uid
+        && data.status in ['not_started', 'in_progress', 'done', 'rest', 'skipped']
+        && data.templateLabel is string && data.templateLabel.size() <= 120
+        && data.exercises is list && data.exercises.size() <= 50
+        && (data.exercises.size() == 0 || data.exercises[0] is map)
+        && data.totalSets is number && data.totalSets >= 0 && data.totalSets <= 1000
+        && data.totalVolumeKg is number && data.totalVolumeKg >= 0 && data.totalVolumeKg <= 500000
+        && (!('sessions' in data) || (data.sessions is list && data.sessions.size() >= 1 && data.sessions.size() <= 4 && data.sessions[0] is map))
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidFood(data, uid) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'servingSize', 'calories', 'protein', 'isCustom'])
+        && data.keys().hasOnly(['id', 'uid', 'name', 'servingSize', 'calories', 'protein', 'category', 'defaultGrams', 'isCustom'])
+        && isValidId(data.id)
+        && data.uid is string && data.uid == uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.servingSize is string && data.servingSize.size() >= 1 && data.servingSize.size() <= 80
+        && data.calories is number && data.calories >= 0 && data.calories <= 5000
+        && data.protein is number && data.protein >= 0 && data.protein <= 500
+        && (!('category' in data) || (data.category is string && data.category.size() <= 60))
+        && (!('defaultGrams' in data) || (data.defaultGrams is number && data.defaultGrams >= 0.5 && data.defaultGrams <= 10000))
+        && data.isCustom is bool;
+    }
+
+    function isValidFoodDayLog(data, uid, dateKey) {
+      return data.keys().hasAll(['date', 'uid', 'entries', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'uid', 'entries', 'updatedAt'])
+        && isValidDateKey(data.date) && data.date == dateKey
+        && data.uid is string && data.uid == uid
+        && data.entries is list && data.entries.size() <= 100
+        && (data.entries.size() == 0 || data.entries[0] is map)
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidBottle(data, uid) {
+      return data.keys().hasAll(['id', 'uid', 'name', 'ml'])
+        && data.keys().hasOnly(['id', 'uid', 'name', 'ml'])
+        && isValidId(data.id)
+        && data.uid is string && data.uid == uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.ml is number && data.ml >= 10 && data.ml <= 10000;
+    }
+
+    function isValidWaterDayLog(data, uid, dateKey) {
+      return data.keys().hasAll(['date', 'uid', 'entries', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'uid', 'entries', 'updatedAt'])
+        && isValidDateKey(data.date) && data.date == dateKey
+        && data.uid is string && data.uid == uid
+        && data.entries is list && data.entries.size() <= 100
+        && (data.entries.size() == 0 || data.entries[0] is map)
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidSleepLog(data, uid, dateKey) {
+      return data.keys().hasAll(['date', 'uid', 'hours', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'uid', 'hours', 'updatedAt'])
+        && isValidDateKey(data.date) && data.date == dateKey
+        && data.uid is string && data.uid == uid
+        && data.hours is number && data.hours >= 0 && data.hours <= 14
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWeightLog(data, uid, dateKey) {
+      return data.keys().hasAll(['date', 'uid', 'weightKg', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'uid', 'weightKg', 'updatedAt'])
+        && isValidDateKey(data.date) && data.date == dateKey
+        && data.uid is string && data.uid == uid
+        && data.weightKg is number && data.weightKg >= 20 && data.weightKg <= 400
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidNaamJapDayLog(data, uid, dateKey) {
+      return data.keys().hasAll(['date', 'uid', 'completedMalas', 'currentBeads', 'totalBeads', 'entries', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'uid', 'completedMalas', 'currentBeads', 'totalBeads', 'entries', 'brahmaMuhurat', 'updatedAt'])
+        && isValidDateKey(data.date) && data.date == dateKey
+        && data.uid is string && data.uid == uid
+        && data.completedMalas is number && data.completedMalas >= 0 && data.completedMalas <= 500
+        && data.currentBeads is number && data.currentBeads >= 0 && data.currentBeads <= 107
+        && data.totalBeads is number && data.totalBeads >= 0 && data.totalBeads <= 54108
+        && data.entries is list && data.entries.size() <= 200
+        && (data.entries.size() == 0 || data.entries[0] is map)
+        && (!('brahmaMuhurat' in data) || data.brahmaMuhurat in ['yes', 'no'])
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    match /users/{uid}/profile/{profileId} {
+      allow get: if isOwner(uid) && profileId == 'main';
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && profileId == 'main' && isValidProfile(incoming(), uid);
+      allow update: if isOwner(uid) && profileId == 'main'
+        && isValidProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['heightCm', 'weightKg', 'age', 'sex', 'activityDays', 'goal', 'onboarded', 'seeded', 'updatedAt']);
+      allow delete: if isOwner(uid) && profileId == 'main';
+    }
+
+    match /users/{uid}/settings/{settingsId} {
+      allow get: if isOwner(uid) && settingsId == 'main';
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && settingsId == 'main' && isValidSettings(incoming(), uid);
+      allow update: if isOwner(uid) && settingsId == 'main'
+        && isValidSettings(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['unit', 'theme', 'calorieTarget', 'proteinTarget', 'waterTargetMl', 'accentHex', 'gradientPreset', 'gradientStrength', 'cardRadius', 'naamJapEnabled', 'naamJapPrompted', 'naamJapTargetMalas', 'naamJapMantra', 'naamJapGlow', 'brahmaMuhuratEnabled', 'brahmaMuhuratMinutes', 'uiGlow', 'updatedAt']);
+      allow delete: if isOwner(uid) && settingsId == 'main';
+    }
+
+    match /users/{uid}/exercises/{exerciseId} {
+      allow get: if isOwner(uid) && isValidId(exerciseId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidId(exerciseId) && incoming().id == exerciseId && isValidExercise(incoming(), uid);
+      allow update: if isOwner(uid) && isValidId(exerciseId)
+        && isValidExercise(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'type', 'machineName', 'imageUrl', 'notes', 'hidden']);
+      allow delete: if isOwner(uid) && isValidId(exerciseId);
+    }
+
+    match /users/{uid}/templates/{dayKey} {
+      allow get: if isOwner(uid) && dayKey in ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidTemplate(incoming(), uid, dayKey);
+      allow update: if isOwner(uid)
+        && isValidTemplate(incoming(), uid, dayKey)
+        && incoming().uid == existing().uid
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'isRest', 'exerciseIds']);
+      allow delete: if isOwner(uid) && dayKey in ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+    }
+
+    match /users/{uid}/workouts/{dateKey} {
+      allow get: if isOwner(uid) && isValidDateKey(dateKey);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidDateKey(dateKey) && isValidWorkout(incoming(), uid, dateKey);
+      allow update: if isOwner(uid) && isValidDateKey(dateKey)
+        && isValidWorkout(incoming(), uid, dateKey)
+        && incoming().uid == existing().uid
+        && incoming().date == existing().date
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'templateLabel', 'exercises', 'totalSets', 'totalVolumeKg', 'sessions', 'updatedAt']);
+      allow delete: if isOwner(uid) && isValidDateKey(dateKey);
+    }
+
+    match /users/{uid}/customFoods/{foodId} {
+      allow get: if isOwner(uid) && isValidId(foodId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidId(foodId) && incoming().id == foodId && isValidFood(incoming(), uid);
+      allow update: if isOwner(uid) && isValidId(foodId)
+        && isValidFood(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'servingSize', 'calories', 'protein', 'category', 'defaultGrams']);
+      allow delete: if isOwner(uid) && isValidId(foodId);
+    }
+
+    match /users/{uid}/foodLogs/{dateKey} {
+      allow get: if isOwner(uid) && isValidDateKey(dateKey);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidDateKey(dateKey) && isValidFoodDayLog(incoming(), uid, dateKey);
+      allow update: if isOwner(uid) && isValidDateKey(dateKey)
+        && isValidFoodDayLog(incoming(), uid, dateKey)
+        && incoming().uid == existing().uid
+        && incoming().date == existing().date
+        && incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt']);
+      allow delete: if isOwner(uid) && isValidDateKey(dateKey);
+    }
+
+    match /users/{uid}/bottles/{bottleId} {
+      allow get: if isOwner(uid) && isValidId(bottleId);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidId(bottleId) && incoming().id == bottleId && isValidBottle(incoming(), uid);
+      allow update: if isOwner(uid) && isValidId(bottleId)
+        && isValidBottle(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ml']);
+      allow delete: if isOwner(uid) && isValidId(bottleId);
+    }
+
+    match /users/{uid}/waterLogs/{dateKey} {
+      allow get: if isOwner(uid) && isValidDateKey(dateKey);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidDateKey(dateKey) && isValidWaterDayLog(incoming(), uid, dateKey);
+      allow update: if isOwner(uid) && isValidDateKey(dateKey)
+        && isValidWaterDayLog(incoming(), uid, dateKey)
+        && incoming().uid == existing().uid
+        && incoming().date == existing().date
+        && incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt']);
+      allow delete: if isOwner(uid) && isValidDateKey(dateKey);
+    }
+
+    match /users/{uid}/sleep/{dateKey} {
+      allow get: if isOwner(uid) && isValidDateKey(dateKey);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidDateKey(dateKey) && isValidSleepLog(incoming(), uid, dateKey);
+      allow update: if isOwner(uid) && isValidDateKey(dateKey)
+        && isValidSleepLog(incoming(), uid, dateKey)
+        && incoming().uid == existing().uid
+        && incoming().date == existing().date
+        && incoming().diff(existing()).affectedKeys().hasOnly(['hours', 'updatedAt']);
+      allow delete: if isOwner(uid) && isValidDateKey(dateKey);
+    }
+
+    match /users/{uid}/weights/{dateKey} {
+      allow get: if isOwner(uid) && isValidDateKey(dateKey);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidDateKey(dateKey) && isValidWeightLog(incoming(), uid, dateKey);
+      allow update: if isOwner(uid) && isValidDateKey(dateKey)
+        && isValidWeightLog(incoming(), uid, dateKey)
+        && incoming().uid == existing().uid
+        && incoming().date == existing().date
+        && incoming().diff(existing()).affectedKeys().hasOnly(['weightKg', 'updatedAt']);
+      allow delete: if isOwner(uid) && isValidDateKey(dateKey);
+    }
+
+    match /users/{uid}/naamJapLogs/{dateKey} {
+      allow get: if isOwner(uid) && isValidDateKey(dateKey);
+      allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid) && isValidDateKey(dateKey) && isValidNaamJapDayLog(incoming(), uid, dateKey);
+      allow update: if isOwner(uid) && isValidDateKey(dateKey)
+        && isValidNaamJapDayLog(incoming(), uid, dateKey)
+        && incoming().uid == existing().uid
+        && incoming().date == existing().date
+        && incoming().diff(existing()).affectedKeys().hasOnly(['completedMalas', 'currentBeads', 'totalBeads', 'entries', 'brahmaMuhurat', 'updatedAt']);
+      allow delete: if isOwner(uid) && isValidDateKey(dateKey);
+    }
+  }
+}

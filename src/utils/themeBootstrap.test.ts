@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildThemeCssSnapshot,
+  resolveEffectiveThemePreference,
+  resolveIsDarkMode,
+  resolveSystemBarChrome,
+} from './themeBootstrap';
+
+test('preserves stored light theme while settings are still loading even when OS prefers dark', () => {
+  const effective = resolveEffectiveThemePreference(undefined, 'light');
+  assert.equal(effective, 'light');
+  assert.equal(resolveIsDarkMode(effective, true), false);
+
+  const snap = buildThemeCssSnapshot(effective, true);
+  assert.equal(snap.isDark, false);
+  assert.equal(snap.bg, '#FAF8F5');
+});
+
+test('preserves stored dark theme while settings are still loading even when OS prefers light', () => {
+  const effective = resolveEffectiveThemePreference(undefined, 'dark');
+  assert.equal(effective, 'dark');
+  assert.equal(resolveIsDarkMode(effective, false), true);
+
+  const snap = buildThemeCssSnapshot(effective, false);
+  assert.equal(snap.isDark, true);
+  assert.equal(snap.bg, '#141210');
+});
+
+test('falls back to system only when neither settings nor stored theme is set', () => {
+  const effective = resolveEffectiveThemePreference(undefined, null);
+  assert.equal(effective, 'system');
+  assert.equal(resolveIsDarkMode(effective, true), true);
+  assert.equal(resolveIsDarkMode(effective, false), false);
+});
+
+test('loaded settings theme always overrides stored theme', () => {
+  assert.equal(resolveEffectiveThemePreference('dark', 'light'), 'dark');
+  assert.equal(resolveEffectiveThemePreference('light', 'dark'), 'light');
+  assert.equal(resolveEffectiveThemePreference('system', 'dark'), 'system');
+});
+
+test('builds matching gradient and accent snapshot for custom presets', () => {
+  const lightSky = buildThemeCssSnapshot('light', true, {
+    gradientPreset: 'sky_white',
+    cardRadius: 16,
+  });
+  assert.equal(lightSky.isDark, false);
+  assert.equal(lightSky.bg, '#F3F8FD');
+  assert.equal(lightSky.cardRadius, '16px');
+  assert.ok(lightSky.bgGradient.includes('linear-gradient'));
+  assert.equal(lightSky.uiGlowEnabled, true);
+  assert.equal(lightSky.uiGlow, lightSky.accentInk);
+});
+
+test('builds custom uiGlow color and off state cleanly', () => {
+  const goldSnap = buildThemeCssSnapshot('dark', true, { uiGlow: 'gold' });
+  assert.equal(goldSnap.uiGlowEnabled, true);
+  assert.equal(goldSnap.uiGlow, '#F4BA63');
+
+  const offSnap = buildThemeCssSnapshot('dark', true, { uiGlow: 'off' });
+  assert.equal(offSnap.uiGlowEnabled, false);
+});
+
+test('resolves seamless standalone PWA system bar chrome for dark and light modes', () => {
+  const darkSnap = buildThemeCssSnapshot('dark', false);
+  assert.deepEqual(resolveSystemBarChrome(darkSnap), {
+    themeColor: darkSnap.surface,
+    colorScheme: 'dark',
+    appleStatusBarStyle: 'black-translucent',
+  });
+
+  const lightSnap = buildThemeCssSnapshot('light', true);
+  assert.deepEqual(resolveSystemBarChrome(lightSnap), {
+    themeColor: lightSnap.surface,
+    colorScheme: 'light',
+    appleStatusBarStyle: 'default',
+  });
+
+  const darkSky = buildThemeCssSnapshot('dark', true, { gradientPreset: 'sky_white' });
+  assert.equal(resolveSystemBarChrome(darkSky).themeColor, darkSky.surface);
+  assert.equal(resolveSystemBarChrome(darkSky).colorScheme, 'dark');
+});
+
+
