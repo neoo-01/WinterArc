@@ -83,7 +83,7 @@ test('workspace stays sealed behind Steps 2, 3, and 4 so the Dashboard is never 
   assert.equal(shouldSealWorkspaceBehindOnboarding('none'), false);
 });
 
-test('3-beat timeline and tile reveal delays cascade strictly in visual order before ready morph', () => {
+test('grand 3-beat reveal timeline and tile delays cascade strictly in visual order', () => {
   const kpi0 = getKpiRevealDelay(0);
   const kpi1 = getKpiRevealDelay(1);
   const kpi2 = getKpiRevealDelay(2);
@@ -104,9 +104,9 @@ test('3-beat timeline and tile reveal delays cascade strictly in visual order be
   const fullTimeline = getRevealTimelineMs(true, false);
   const lowGpuTimeline = getRevealTimelineMs(false, true);
 
-  assert.ok(fullTimeline.curtainLiftMs > 700);
+  assert.ok(fullTimeline.curtainLiftMs >= 2000, 'full reveal curtain should breathe for at least 2s');
   assert.ok(fullTimeline.readyMorphMs > fullTimeline.curtainLiftMs + WELCOME_REVEAL_DELAYS.footer * 1000);
-  assert.ok(fullTimeline.finishClearMs > fullTimeline.readyMorphMs + 1000);
+  assert.ok(fullTimeline.finishClearMs >= fullTimeline.readyMorphMs + 1800);
   assert.ok(lowGpuTimeline.curtainLiftMs < fullTimeline.curtainLiftMs);
 });
 

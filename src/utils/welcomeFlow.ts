@@ -53,7 +53,7 @@ export function clearThemeOnboardingDone(uid?: string | null): void {
  * Resolves the exact sequential post-profile onboarding pop-up:
  *   Step 2: Naam Jap opt-in
  *   Step 3: Theme & Style customization (shows Naam Jap orb glow only if Step 2 was Yes)
- *   Step 4: Visual Experience / GPU choice (followed immediately by Step 5 3-beat reveal)
+ *   Step 4: Visual Experience / GPU choice (followed immediately by Step 5 grand reveal)
  *
  * Returning users who already completed onboarding (`naamJapPrompted && ambientMotionPrompted`)
  * are never interrupted by the new Theme modal.
@@ -74,20 +74,24 @@ export function shouldSealWorkspaceBehindOnboarding(activeStep: OnboardingStep):
   return activeStep !== 'none';
 }
 
+/**
+ * Deliberate, cinema-grade tile-by-tile stagger timings (in seconds after the curtain lifts)
+ * so the eye cleanly reads every piece arriving and locking into place.
+ */
 export const WELCOME_REVEAL_DELAYS = {
-  sidebar: 0.06,
-  navItemBase: 0.14,
-  navItemStep: 0.048,
-  header: 0.12,
-  dateBar: 0.24,
-  hero: 0.36,
-  kpiBase: 0.5,
-  kpiStep: 0.1,
-  weekStrip: 0.96,
-  weekDayBase: 1.06,
-  weekDayStep: 0.042,
-  naamJapCard: 1.1,
-  footer: 1.24,
+  sidebar: 0.08,
+  navItemBase: 0.2,
+  navItemStep: 0.068,
+  header: 0.18,
+  dateBar: 0.36,
+  hero: 0.56,
+  kpiBase: 0.78,
+  kpiStep: 0.15,
+  weekStrip: 1.44,
+  weekDayBase: 1.56,
+  weekDayStep: 0.055,
+  naamJapCard: 1.66,
+  footer: 1.88,
 } as const;
 
 export function getNavItemRevealDelay(index: number): number {
@@ -102,14 +106,20 @@ export function getWeekDayRevealDelay(index: number): number {
   return WELCOME_REVEAL_DELAYS.weekDayBase + Math.max(0, index) * WELCOME_REVEAL_DELAYS.weekDayStep;
 }
 
+/**
+ * Grand 3-beat unveiling timeline:
+ *   Beat 1 (preparing curtain): ~2.1s (1.5s low-GPU) — 3 status beats + orbital crest + palette swatches
+ *   Beat 2 (tile-by-tile cascade): ~2.25s — sidebar, nav ripple, hero sheen, 4 KPIs + bars, week days, Naam Jap orb
+ *   Beat 3 (ready finale): ~1.95s — drawn SVG checkmark "You're ready to go" hold before gliding away
+ */
 export function getRevealTimelineMs(naamJapEnabled: boolean, lowGpu: boolean): {
   curtainLiftMs: number;
   readyMorphMs: number;
   finishClearMs: number;
 } {
-  const curtainLiftMs = lowGpu ? 850 : 1080;
-  const cascadeMs = naamJapEnabled ? 1560 : 1400;
-  const readyHoldMs = 1480;
+  const curtainLiftMs = lowGpu ? 1500 : 2100;
+  const cascadeMs = naamJapEnabled ? 2300 : 2080;
+  const readyHoldMs = 1950;
   return {
     curtainLiftMs,
     readyMorphMs: curtainLiftMs + cascadeMs,
@@ -136,23 +146,23 @@ export function getTileRevealMotion(
   }
   if (lowGpu) {
     return {
-      initial: { opacity: 0, y: 24, scale: 0.97 },
+      initial: { opacity: 0, y: 26, scale: 0.97 },
       animate: { opacity: 1, y: 0, scale: 1 },
       transition: {
-        duration: 0.42,
+        duration: 0.5,
         delay: delaySec,
         ease: [0.22, 1, 0.36, 1],
       },
     };
   }
   return {
-    initial: { opacity: 0, y: 40, scale: 0.92 },
+    initial: { opacity: 0, y: 44, scale: 0.92 },
     animate: { opacity: 1, y: 0, scale: 1 },
     transition: {
       type: 'spring',
-      stiffness: 270,
+      stiffness: 235,
       damping: 24,
-      mass: 0.92,
+      mass: 0.96,
       delay: delaySec,
     },
   };
@@ -178,12 +188,12 @@ export function getShellChromeRevealMotion(
     initial: initialPos,
     animate: targetPos,
     transition: lowGpu
-      ? { duration: 0.38, delay: delaySec, ease: [0.22, 1, 0.36, 1] }
+      ? { duration: 0.44, delay: delaySec, ease: [0.22, 1, 0.36, 1] }
       : {
           type: 'spring',
-          stiffness: 260,
+          stiffness: 230,
           damping: 26,
-          mass: 0.9,
+          mass: 0.94,
           delay: delaySec,
         },
   };
@@ -212,12 +222,12 @@ export function getSubItemRevealMotion(
     initial: initialPos,
     animate: targetPos,
     transition: lowGpu
-      ? { duration: 0.28, delay: delaySec, ease: [0.22, 1, 0.36, 1] }
+      ? { duration: 0.34, delay: delaySec, ease: [0.22, 1, 0.36, 1] }
       : {
           type: 'spring',
-          stiffness: 340,
-          damping: 25,
-          mass: 0.78,
+          stiffness: 300,
+          damping: 24,
+          mass: 0.84,
           delay: delaySec,
         },
   };

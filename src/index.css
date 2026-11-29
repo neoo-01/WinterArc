@@ -624,7 +624,7 @@ html[data-ambient-motion="off"] .nav-mobile-active-bar {
   );
   opacity: 0;
   will-change: transform, opacity;
-  animation: wa-card-sheen-glide 920ms cubic-bezier(0.22, 1, 0.36, 1) 460ms 1 forwards;
+  animation: wa-card-sheen-glide 1050ms cubic-bezier(0.22, 1, 0.36, 1) 660ms 1 forwards;
 }
 
 .dark .wa-reveal-sheen {
