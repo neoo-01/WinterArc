@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
+import { MODAL_CARD_STYLE, POPOVER_MOTION } from '../utils/modalMotion';
 import {
   Check,
   Pause,
@@ -332,10 +333,8 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
       <AnimatePresence>
         {quickMenuOpen && isActive && (
           <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.95 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            {...POPOVER_MOTION}
+            style={MODAL_CARD_STYLE}
             role="dialog"
             aria-label="Quick rest timer controls"
             className="mb-2 w-56 rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-lg p-3 space-y-2.5"

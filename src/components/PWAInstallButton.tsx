@@ -1,8 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Copy, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import {
+  MODAL_BACKDROP_MOTION,
+  MODAL_BACKDROP_STYLE,
+  MODAL_CARD_MOTION,
+  MODAL_CARD_STYLE,
+} from '../utils/modalMotion';
+import { ModalPortal } from './ModalPortal';
 
 interface PWAInstallButtonProps {
   variant?: 'sidebar' | 'header-mobile' | 'settings';
@@ -59,30 +65,25 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 's
       ? 'Install app'
       : 'Add to Home Screen';
 
-  const modal =
-    typeof document !== 'undefined'
-      ? createPortal(
-          <AnimatePresence>
-            {guideOpen && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.16 }}
-                className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55"
-                onClick={() => setGuideOpen(false)}
-              >
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Install WinterArc to Home Screen"
-                  className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 text-[var(--text)]"
-                  onClick={(e) => e.stopPropagation()}
-                >
+  const modal = (
+    <ModalPortal>
+      <AnimatePresence>
+        {guideOpen && (
+          <motion.div
+            {...MODAL_BACKDROP_MOTION}
+            style={MODAL_BACKDROP_STYLE}
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55"
+            onClick={() => setGuideOpen(false)}
+          >
+            <motion.div
+              {...MODAL_CARD_MOTION}
+              style={MODAL_CARD_STYLE}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Install WinterArc to Home Screen"
+              className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 text-[var(--text)]"
+              onClick={(e) => e.stopPropagation()}
+            >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-0.5">
                       <h3 className="text-base font-semibold tracking-tight">
@@ -199,13 +200,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 's
                   >
                     Got it
                   </button>
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence>,
-          document.body
-        )
-      : null;
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </ModalPortal>
+  );
 
   return (
     <>

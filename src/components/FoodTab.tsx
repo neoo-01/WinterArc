@@ -18,7 +18,14 @@ import {
 } from '../utils/foodDefaults';
 import { DateBar } from './DateBar';
 import { DayTransitionStage } from './DayTransitionStage';
+import { ModalPortal } from './ModalPortal';
 import type { DayDirection } from '../utils/dayTransition';
+import {
+  MODAL_BACKDROP_MOTION,
+  MODAL_BACKDROP_STYLE,
+  MODAL_CARD_MOTION,
+  MODAL_CARD_STYLE,
+} from '../utils/modalMotion';
 
 const MEALS: MealType[] = ['Breakfast', 'Lunch', 'Snack', 'Dinner'];
 
@@ -689,32 +696,29 @@ export const FoodTab: React.FC<FoodTabProps> = ({
       </DayTransitionStage>
 
       {/* Grams-Only Log Modal (No calculation animations) */}
-      <AnimatePresence>
-        {logModalOpen && (activeLogFood || editingEntry) && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.14 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-            onClick={() => setLogModalOpen(false)}
-          >
-            <motion.form
-              initial={{ opacity: 0, scale: 0.96, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              role="dialog"
-              aria-modal="true"
-              aria-label={
-                editingEntry
-                  ? `Edit ${activeLogFood?.name ?? editingEntry.name}`
-                  : `Log ${activeLogFood?.name || 'food'}`
-              }
-              onSubmit={handleConfirmLog}
-              className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
-              onClick={(e) => e.stopPropagation()}
+      <ModalPortal>
+        <AnimatePresence>
+          {logModalOpen && (activeLogFood || editingEntry) && (
+            <motion.div
+              {...MODAL_BACKDROP_MOTION}
+              style={MODAL_BACKDROP_STYLE}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+              onClick={() => setLogModalOpen(false)}
             >
+              <motion.form
+                {...MODAL_CARD_MOTION}
+                style={MODAL_CARD_STYLE}
+                role="dialog"
+                aria-modal="true"
+                aria-label={
+                  editingEntry
+                    ? `Edit ${activeLogFood?.name ?? editingEntry.name}`
+                    : `Log ${activeLogFood?.name || 'food'}`
+                }
+                onSubmit={handleConfirmLog}
+                className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
+                onClick={(e) => e.stopPropagation()}
+              >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium text-[var(--muted)]">
@@ -977,32 +981,30 @@ export const FoodTab: React.FC<FoodTabProps> = ({
               )}
             </motion.form>
           </motion.div>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>
+      </ModalPortal>
 
       {/* Add / Edit Custom Food Modal — asks ONLY for Food name + Calories per 1g + Protein per 1g */}
-      <AnimatePresence>
-        {foodFormOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.14 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-            onClick={() => setFoodFormOpen(false)}
-          >
-            <motion.form
-              initial={{ opacity: 0, scale: 0.96, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              role="dialog"
-              aria-modal="true"
-              aria-label={editingFood ? 'Edit food item' : 'Add custom food'}
-              onSubmit={handleSaveFoodItem}
-              className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
-              onClick={(e) => e.stopPropagation()}
+      <ModalPortal>
+        <AnimatePresence>
+          {foodFormOpen && (
+            <motion.div
+              {...MODAL_BACKDROP_MOTION}
+              style={MODAL_BACKDROP_STYLE}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+              onClick={() => setFoodFormOpen(false)}
             >
+              <motion.form
+                {...MODAL_CARD_MOTION}
+                style={MODAL_CARD_STYLE}
+                role="dialog"
+                aria-modal="true"
+                aria-label={editingFood ? 'Edit food item' : 'Add custom food'}
+                onSubmit={handleSaveFoodItem}
+                className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
+                onClick={(e) => e.stopPropagation()}
+              >
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-semibold">
                   {editingFood ? 'Edit food' : 'Add custom food'}
@@ -1115,10 +1117,11 @@ export const FoodTab: React.FC<FoodTabProps> = ({
                   Save food
                 </button>
               </div>
-            </motion.form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </ModalPortal>
     </div>
   );
 };

@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import {
+  MODAL_BACKDROP_MOTION,
+  MODAL_BACKDROP_STYLE,
+  MODAL_CARD_MOTION,
+  MODAL_CARD_STYLE,
+} from '../utils/modalMotion';
+import { ModalPortal } from './ModalPortal';
 
 interface NaamJapOptInModalProps {
   open: boolean;
@@ -20,25 +27,22 @@ export const NaamJapOptInModal: React.FC<NaamJapOptInModalProps> = ({ open, onCh
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-        >
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
           <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="naam-jap-optin-title"
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 space-y-5 shadow-xl"
+            {...MODAL_BACKDROP_MOTION}
+            style={MODAL_BACKDROP_STYLE}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
           >
+            <motion.div
+              {...MODAL_CARD_MOTION}
+              style={MODAL_CARD_STYLE}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="naam-jap-optin-title"
+              className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 space-y-5 shadow-xl"
+            >
             {/* Minimalist Sacred Mala & Lotus Emblem */}
             <div className="flex items-center justify-center">
               <div className="h-14 w-14 rounded-2xl border border-[#C2762E]/30 bg-[#C2762E]/10 dark:border-[#E8A85A]/30 dark:bg-[#E8A85A]/10 flex items-center justify-center">
@@ -114,9 +118,10 @@ export const NaamJapOptInModal: React.FC<NaamJapOptInModalProps> = ({ open, onCh
                 {submitting === 'no' ? 'Saving...' : 'No, gym log only'}
               </button>
             </div>
+            </motion.div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </ModalPortal>
   );
 };

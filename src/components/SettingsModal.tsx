@@ -3,6 +3,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, Check, Download, LogOut, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ModalPortal } from './ModalPortal';
+import {
+  MODAL_BACKDROP_MOTION,
+  MODAL_BACKDROP_STYLE,
+  MODAL_CARD_MOTION,
+  MODAL_CARD_STYLE,
+} from '../utils/modalMotion';
 import type { DayKey, Goal, Sex, UiGlowPreset, Unit } from '../types';
 import {
   calculateSuggestedTargets,
@@ -337,29 +344,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-          onClick={() => {
-            if (!deletingAccount && !deleteDialogOpen) onClose();
-          }}
-        >
+    <ModalPortal>
+      <AnimatePresence>
+        {open && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 10 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Settings"
-            className="w-full max-w-2xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-6 max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
+            {...MODAL_BACKDROP_MOTION}
+            style={MODAL_BACKDROP_STYLE}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+            onClick={() => {
+              if (!deletingAccount && !deleteDialogOpen) onClose();
+            }}
           >
+            <motion.div
+              {...MODAL_CARD_MOTION}
+              style={MODAL_CARD_STYLE}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Settings"
+              className="w-full max-w-2xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-6 max-h-[90vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
         <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
           <div>
             <h2 className="text-lg font-semibold">Settings</h2>
@@ -1061,10 +1065,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
           <AnimatePresence>
             {deleteDialogOpen && (
               <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.14 }}
+                {...MODAL_BACKDROP_MOTION}
+                style={MODAL_BACKDROP_STYLE}
                 className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1072,10 +1074,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 }}
               >
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  {...MODAL_CARD_MOTION}
+                  style={MODAL_CARD_STYLE}
                   role="alertdialog"
                   aria-modal="true"
                   aria-labelledby="delete-account-title"
@@ -1189,8 +1189,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </ModalPortal>
   );
 };

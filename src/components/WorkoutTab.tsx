@@ -22,6 +22,14 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useGymData } from '../context/GymDataContext';
+import { ModalPortal } from './ModalPortal';
+import {
+  INLINE_ALERT_MOTION,
+  MODAL_BACKDROP_MOTION,
+  MODAL_BACKDROP_STYLE,
+  MODAL_CARD_MOTION,
+  MODAL_CARD_STYLE,
+} from '../utils/modalMotion';
 import type {
   DayKey,
   ExerciseCategory,
@@ -1895,10 +1903,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
           <AnimatePresence>
             {confirmClearDay && (
               <motion.div
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.15 }}
+                {...INLINE_ALERT_MOTION}
+                style={MODAL_CARD_STYLE}
                 role="alertdialog"
                 aria-label="Confirm clear day"
                 className="surface-card border border-[#B5523B]/50 bg-[#B5523B]/5 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
@@ -2136,27 +2142,24 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       </DayTransitionStage>
 
       {/* Exercise Picker Modal */}
-      <AnimatePresence>
-        {pickerOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-            onClick={() => setPickerOpen(false)}
-          >
+      <ModalPortal>
+        <AnimatePresence>
+          {pickerOpen && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.97, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 8 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Add exercise to workout"
-              className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[85vh] flex flex-col"
-              onClick={(e) => e.stopPropagation()}
+              {...MODAL_BACKDROP_MOTION}
+              style={MODAL_BACKDROP_STYLE}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+              onClick={() => setPickerOpen(false)}
             >
+              <motion.div
+                {...MODAL_CARD_MOTION}
+                style={MODAL_CARD_STYLE}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Add exercise to workout"
+                className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[85vh] flex flex-col"
+                onClick={(e) => e.stopPropagation()}
+              >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-semibold">Add exercise</h3>
               <div className="flex items-center gap-1.5">
@@ -2233,34 +2236,32 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                 })
               )}
             </div>
+              </motion.div>
             </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>
+      </ModalPortal>
 
       {/* Create Custom Exercise Modal */}
-      <AnimatePresence>
-        {createExOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-            onClick={() => setCreateExOpen(false)}
-          >
-            <motion.form
-              initial={{ opacity: 0, scale: 0.97, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 8 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Create custom exercise"
-              onSubmit={handleSaveCustomExercise}
-              className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
-              onClick={(e) => e.stopPropagation()}
+      <ModalPortal>
+        <AnimatePresence>
+          {createExOpen && (
+            <motion.div
+              {...MODAL_BACKDROP_MOTION}
+              style={MODAL_BACKDROP_STYLE}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+              onClick={() => setCreateExOpen(false)}
             >
+              <motion.form
+                {...MODAL_CARD_MOTION}
+                style={MODAL_CARD_STYLE}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Create custom exercise"
+                onSubmit={handleSaveCustomExercise}
+                className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold">Create custom exercise</h3>
                 <button
@@ -2407,33 +2408,31 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                   Save exercise
                 </button>
               </div>
-            </motion.form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </ModalPortal>
 
       {/* Add Another Workout Session Modal */}
-      <AnimatePresence>
-        {addSessionModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-            onClick={() => setAddSessionModalOpen(false)}
-          >
+      <ModalPortal>
+        <AnimatePresence>
+          {addSessionModalOpen && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.97, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 8 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Add another workout session"
-              className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain"
-              onClick={(e) => e.stopPropagation()}
+              {...MODAL_BACKDROP_MOTION}
+              style={MODAL_BACKDROP_STYLE}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+              onClick={() => setAddSessionModalOpen(false)}
             >
+              <motion.div
+                {...MODAL_CARD_MOTION}
+                style={MODAL_CARD_STYLE}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Add another workout session"
+                className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain"
+                onClick={(e) => e.stopPropagation()}
+              >
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-semibold">
@@ -2550,10 +2549,11 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                   </div>
                 </div>
               )}
+              </motion.div>
             </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>
+      </ModalPortal>
     </div>
   );
 };
