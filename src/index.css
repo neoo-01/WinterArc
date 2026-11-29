@@ -587,4 +587,56 @@ html[data-ambient-motion="off"] .nav-mobile-active-bar {
   .glow-btn-subtle:active {
     transform: none;
   }
+
+  .wa-reveal-sheen {
+    display: none !important;
+  }
 }
+
+/* One-shot GPU-composited light sweep across the hero tile during welcome reveal */
+@keyframes wa-card-sheen-glide {
+  0% {
+    opacity: 0;
+    transform: translate3d(-140%, 0, 0) skewX(-20deg);
+  }
+  18% {
+    opacity: 0.72;
+  }
+  78% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(240%, 0, 0) skewX(-20deg);
+  }
+}
+
+.wa-reveal-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: -20% auto -20% 0;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 34%, white 22%) 50%,
+    transparent 100%
+  );
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: wa-card-sheen-glide 920ms cubic-bezier(0.22, 1, 0.36, 1) 460ms 1 forwards;
+}
+
+.dark .wa-reveal-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 26%, white 10%) 50%,
+    transparent 100%
+  );
+}
+
+html[data-ambient-motion="off"] .wa-reveal-sheen {
+  display: none;
+}
+

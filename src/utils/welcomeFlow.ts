@@ -4,7 +4,7 @@ export const THEME_ONBOARDING_USER_KEY_PREFIX = 'winterarc_theme_onboarding_v1:'
 export const THEME_ONBOARDING_FALLBACK_KEY = 'winterarc_theme_onboarding_v1';
 
 export type OnboardingStep = 'none' | 'naam_jap' | 'theme' | 'ambient_motion';
-export type WelcomeRevealPhase = 'idle' | 'assembling' | 'ready';
+export type WelcomeRevealPhase = 'idle' | 'preparing' | 'assembling' | 'ready';
 
 export interface OnboardingStepInput {
   isShellEligible: boolean;
@@ -53,7 +53,7 @@ export function clearThemeOnboardingDone(uid?: string | null): void {
  * Resolves the exact sequential post-profile onboarding pop-up:
  *   Step 2: Naam Jap opt-in
  *   Step 3: Theme & Style customization (shows Naam Jap orb glow only if Step 2 was Yes)
- *   Step 4: Visual Experience / GPU choice (followed immediately by Step 5 live reveal)
+ *   Step 4: Visual Experience / GPU choice (followed immediately by Step 5 3-beat reveal)
  *
  * Returning users who already completed onboarding (`naamJapPrompted && ambientMotionPrompted`)
  * are never interrupted by the new Theme modal.
@@ -66,35 +66,61 @@ export function resolveActiveOnboardingStep(input: OnboardingStepInput): Onboard
   return 'none';
 }
 
+/**
+ * Keeps the main WinterArc workspace completely hidden behind a sealed thematic canvas
+ * during onboarding Steps 2–4 so the Dashboard is NEVER spoiled before the grand reveal.
+ */
+export function shouldSealWorkspaceBehindOnboarding(activeStep: OnboardingStep): boolean {
+  return activeStep !== 'none';
+}
+
 export const WELCOME_REVEAL_DELAYS = {
-  shell: 0.06,
-  dateBar: 0.18,
-  hero: 0.3,
-  kpiBase: 0.42,
-  kpiStep: 0.085,
-  weekStrip: 0.8,
-  naamJapCard: 0.92,
-  footer: 1.04,
+  sidebar: 0.06,
+  navItemBase: 0.14,
+  navItemStep: 0.048,
+  header: 0.12,
+  dateBar: 0.24,
+  hero: 0.36,
+  kpiBase: 0.5,
+  kpiStep: 0.1,
+  weekStrip: 0.96,
+  weekDayBase: 1.06,
+  weekDayStep: 0.042,
+  naamJapCard: 1.1,
+  footer: 1.24,
 } as const;
+
+export function getNavItemRevealDelay(index: number): number {
+  return WELCOME_REVEAL_DELAYS.navItemBase + Math.max(0, index) * WELCOME_REVEAL_DELAYS.navItemStep;
+}
 
 export function getKpiRevealDelay(index: number): number {
   return WELCOME_REVEAL_DELAYS.kpiBase + Math.max(0, index) * WELCOME_REVEAL_DELAYS.kpiStep;
 }
 
-export function getRevealDurationMs(naamJapEnabled: boolean): {
+export function getWeekDayRevealDelay(index: number): number {
+  return WELCOME_REVEAL_DELAYS.weekDayBase + Math.max(0, index) * WELCOME_REVEAL_DELAYS.weekDayStep;
+}
+
+export function getRevealTimelineMs(naamJapEnabled: boolean, lowGpu: boolean): {
+  curtainLiftMs: number;
   readyMorphMs: number;
   finishClearMs: number;
 } {
-  if (naamJapEnabled) {
-    return { readyMorphMs: 1320, finishClearMs: 2800 };
-  }
-  return { readyMorphMs: 1180, finishClearMs: 2650 };
+  const curtainLiftMs = lowGpu ? 850 : 1080;
+  const cascadeMs = naamJapEnabled ? 1560 : 1400;
+  const readyHoldMs = 1480;
+  return {
+    curtainLiftMs,
+    readyMorphMs: curtainLiftMs + cascadeMs,
+    finishClearMs: curtainLiftMs + cascadeMs + readyHoldMs,
+  };
 }
 
 /**
  * GPU-composited (`opacity` + `transform` only) tile reveal animation.
- * Honors low-GPU / reduced ambient motion by switching from a spring bounce
- * to an ultra-lightweight crisp glide.
+ * Uses bold, unmistakable vertical travel and spring settle so each tile feels
+ * genuinely constructed onto the canvas as the curtain lifts.
  */
 export function getTileRevealMotion(
   active: boolean,
@@ -110,23 +136,23 @@ export function getTileRevealMotion(
   }
   if (lowGpu) {
     return {
-      initial: { opacity: 0, y: 12, scale: 1 },
+      initial: { opacity: 0, y: 24, scale: 0.97 },
       animate: { opacity: 1, y: 0, scale: 1 },
       transition: {
-        duration: 0.34,
+        duration: 0.42,
         delay: delaySec,
         ease: [0.22, 1, 0.36, 1],
       },
     };
   }
   return {
-    initial: { opacity: 0, y: 20, scale: 0.96 },
+    initial: { opacity: 0, y: 40, scale: 0.92 },
     animate: { opacity: 1, y: 0, scale: 1 },
     transition: {
       type: 'spring',
-      stiffness: 320,
-      damping: 27,
-      mass: 0.85,
+      stiffness: 270,
+      damping: 24,
+      mass: 0.92,
       delay: delaySec,
     },
   };
@@ -136,7 +162,8 @@ export function getShellChromeRevealMotion(
   active: boolean,
   axis: 'x' | 'y',
   offsetPx: number,
-  lowGpu: boolean
+  lowGpu: boolean,
+  delaySec: number = WELCOME_REVEAL_DELAYS.sidebar
 ): Pick<MotionProps, 'initial' | 'animate' | 'transition'> {
   if (!active) {
     return {
@@ -151,13 +178,47 @@ export function getShellChromeRevealMotion(
     initial: initialPos,
     animate: targetPos,
     transition: lowGpu
-      ? { duration: 0.3, delay: WELCOME_REVEAL_DELAYS.shell, ease: [0.22, 1, 0.36, 1] }
+      ? { duration: 0.38, delay: delaySec, ease: [0.22, 1, 0.36, 1] }
       : {
           type: 'spring',
-          stiffness: 300,
-          damping: 28,
-          mass: 0.85,
-          delay: WELCOME_REVEAL_DELAYS.shell,
+          stiffness: 260,
+          damping: 26,
+          mass: 0.9,
+          delay: delaySec,
+        },
+  };
+}
+
+export function getSubItemRevealMotion(
+  active: boolean,
+  delaySec: number,
+  lowGpu: boolean,
+  axis: 'x' | 'y' = 'y',
+  offsetPx = 14
+): Pick<MotionProps, 'initial' | 'animate' | 'transition'> {
+  if (!active) {
+    return {
+      initial: false,
+      animate: axis === 'x' ? { opacity: 1, x: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1 },
+      transition: { duration: 0 },
+    };
+  }
+  const initialPos =
+    axis === 'x'
+      ? { opacity: 0, x: offsetPx, scale: 0.95 }
+      : { opacity: 0, y: offsetPx, scale: 0.93 };
+  const targetPos = axis === 'x' ? { opacity: 1, x: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1 };
+  return {
+    initial: initialPos,
+    animate: targetPos,
+    transition: lowGpu
+      ? { duration: 0.28, delay: delaySec, ease: [0.22, 1, 0.36, 1] }
+      : {
+          type: 'spring',
+          stiffness: 340,
+          damping: 25,
+          mass: 0.78,
+          delay: delaySec,
         },
   };
 }

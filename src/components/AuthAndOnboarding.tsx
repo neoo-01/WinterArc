@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { Dumbbell } from 'lucide-react';
-import { useGymData } from '../context/GymDataContext';
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import { Moon, Sun } from 'lucide-react';
+import { applyThemeToDom, useGymData } from '../context/GymDataContext';
 import type { Goal, Sex } from '../types';
 import {
   calculateSuggestedTargets,
@@ -12,9 +13,54 @@ import {
 } from '../utils/calculations';
 import { validateOnboardingDraft } from '../utils/naamJap';
 
+const INTRO_CAPABILITIES = [
+  {
+    num: '01.',
+    title: 'Workouts & PRs',
+    desc: 'Daily splits, multi-session logging, rest timer, and automatic milestones.',
+  },
+  {
+    num: '02.',
+    title: 'Food & Hydration',
+    desc: 'Live calorie, protein, and water pacing tuned to your daily targets.',
+  },
+  {
+    num: '03.',
+    title: 'Body & Consistency',
+    desc: 'Weight trends, sleep logs, and streak heatmaps at a glance.',
+  },
+  {
+    num: '04.',
+    title: 'Optional Naam Jap',
+    desc: 'A quiet mala sanctuary when you want it, completely hidden when you do not.',
+  },
+] as const;
+
 export const SignInScreen: React.FC = () => {
   const { signIn, authError } = useGymData();
   const [signingIn, setSigningIn] = useState(false);
+  const [isDark, setIsDark] = useState<boolean>(
+    () => typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  );
+
+  useEffect(() => {
+    const sync = () => setIsDark(document.documentElement.classList.contains('dark'));
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => obs.disconnect();
+  }, []);
+
+  const handleToggleLightDark = () => {
+    const next = isDark ? 'light' : 'dark';
+    applyThemeToDom(next);
+    try {
+      window.localStorage.setItem('gymlog_theme', next);
+    } catch {
+      // ignore storage errors
+    }
+    setIsDark(next === 'dark');
+  };
 
   const handleSignIn = async () => {
     setSigningIn(true);
@@ -26,41 +72,148 @@ export const SignInScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg)] text-[var(--text)]">
-      <div className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-8 space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="h-11 w-11 rounded-xl border border-[var(--border)] flex items-center justify-center text-[var(--accent-ink)]">
-            <Dumbbell className="w-5 h-5" strokeWidth={1.6} />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">WinterArc</h1>
-            <p className="text-xs text-[var(--muted)]">Quiet personal training and health log</p>
-          </div>
-        </div>
+    <div
+      data-welcome-landing="true"
+      className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)] overflow-x-clip"
+    >
+      {/* Subtle atmospheric top accent glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(58% 46% at 72% 14%, color-mix(in srgb, var(--accent) 20%, transparent) 0%, transparent 72%)',
+        }}
+      />
 
-        <p className="text-sm leading-relaxed text-[var(--muted)]">
-          Sign in with your Google account to sync workouts, meals, water, sleep, and body weight privately across your laptop and phone.
-        </p>
-
-        {authError && (
-          <div className="rounded-xl border border-[#B5523B]/40 p-3 text-xs text-[#B5523B]">
-            {authError}
-          </div>
-        )}
+      {/* Minimal Top Bar */}
+      <header className="relative z-10 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-6">
+        <span className="text-base sm:text-lg font-semibold tracking-tight whitespace-nowrap shrink-0">
+          WinterArc
+        </span>
 
         <button
           type="button"
-          onClick={handleSignIn}
-          disabled={signingIn}
-          className="w-full h-12 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+          onClick={handleToggleLightDark}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="glow-btn h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
-          {signingIn ? 'Signing in...' : 'Continue with Google'}
+          {isDark ? <Sun className="w-3.5 h-3.5" strokeWidth={1.7} /> : <Moon className="w-3.5 h-3.5" strokeWidth={1.7} />}
+          <span>{isDark ? 'Light' : 'Dark'}</span>
         </button>
+      </header>
 
-        <p className="text-xs text-[var(--muted)] leading-relaxed">
-          Your entries stay private under your account and remain usable offline.
-        </p>
-      </div>
+      {/* Single-Viewport Architectural Hero + Sign-In / Sign-Up Panel */}
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-6 sm:py-8 flex items-center">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
+          {/* Left: Concise WinterArc Story */}
+          <motion.section
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+            className="lg:col-span-7 space-y-6 sm:space-y-8"
+          >
+            <div className="space-y-3.5">
+              <p className="text-xs sm:text-sm font-medium text-[var(--accent-ink)]">
+                Personal training, nutrition &amp; daily discipline
+              </p>
+              <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-balance">
+                One quiet place for your entire WinterArc.
+              </h1>
+              <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed max-w-xl">
+                Track workouts, calories, protein, water, sleep, and daily habits in a space tailored to your colors — private to your account and ready offline.
+              </p>
+            </div>
+
+            {/* Clean 2x2 Editorial Capability Grid (zero pills, zero visual clutter) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 pt-4 border-t border-[var(--border)]">
+              {INTRO_CAPABILITIES.map((item, idx) => (
+                <motion.div
+                  key={item.num}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.38,
+                    delay: 0.12 + idx * 0.06,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  className="space-y-1"
+                >
+                  <div className="text-sm font-semibold tracking-tight text-[var(--text)]">
+                    <span className="text-[var(--accent-ink)] tabular-nums mr-1.5">{item.num}</span>
+                    {item.title}
+                  </div>
+                  <p className="text-xs sm:text-[13px] text-[var(--muted)] leading-relaxed">
+                    {item.desc}
+                  </p>
+                </motion.div>
+              ))}
+            </div>
+          </motion.section>
+
+          {/* Right: Sign In / Sign Up Card */}
+          <motion.section
+            initial={{ opacity: 0, y: 22, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.52, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+            className="lg:col-span-5"
+          >
+            <div className="surface-card border border-[var(--border)] p-6 sm:p-8 space-y-6">
+              <div className="space-y-1.5">
+                <h2 className="text-xl font-semibold tracking-tight text-[var(--text)]">
+                  Sign in or create account
+                </h2>
+                <p className="text-sm text-[var(--muted)] leading-relaxed">
+                  Continue with Google to open your log — new accounts walk through a quick 1-minute setup.
+                </p>
+              </div>
+
+              {authError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#B5523B]/40 bg-[#B5523B]/5 p-3 text-xs text-[#B5523B]"
+                >
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleSignIn}
+                disabled={signingIn}
+                className="glow-btn-primary w-full h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-medium inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M21.35 11.1H12v2.98h5.35c-.24 1.38-1.46 4.04-5.35 4.04-3.22 0-5.85-2.66-5.85-5.94S8.78 6.24 12 6.24c1.83 0 3.06.78 3.76 1.45l2.56-2.47C16.68 3.69 14.55 2.75 12 2.75 6.89 2.75 2.75 6.89 2.75 12S6.89 21.25 12 21.25c6.93 0 9.25-4.86 9.25-7.38 0-.5-.05-.88-.13-1.26Z"
+                  />
+                </svg>
+                <span>{signingIn ? 'Signing in…' : 'Continue with Google'}</span>
+              </button>
+
+              <div className="pt-4 border-t border-[var(--border)] space-y-2">
+                <div className="text-xs font-medium text-[var(--text)]">
+                  First-time setup takes under a minute
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+                  <span>Profile</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Naam Jap</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Theme &amp; colors</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Visuals</span>
+                </div>
+              </div>
+
+              <p className="text-xs text-[var(--muted)] leading-relaxed">
+                Private under your Google account · Syncs across phone and laptop · Works offline
+              </p>
+            </div>
+          </motion.section>
+        </div>
+      </main>
     </div>
   );
 };
@@ -176,16 +329,20 @@ export const OnboardingScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-[var(--bg)] text-[var(--text)]">
-      <form
+    <div className="min-h-[100dvh] flex items-center justify-center p-4 sm:p-6 bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)]">
+      <motion.form
+        initial={{ opacity: 0, y: 16, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
         onSubmit={handleSubmit}
         noValidate
-        className="w-full max-w-xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8 space-y-6"
+        className="w-full max-w-xl surface-card border border-[var(--border)] p-6 sm:p-8 space-y-6"
       >
-        <div>
+        <div className="space-y-1">
+          <div className="text-xs font-medium text-[var(--accent-ink)]">Step 1 of 4 · Profile</div>
           <h1 className="text-2xl font-semibold tracking-tight">Set up your profile</h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            Enter your own stats to calculate initial calorie and protein targets. You can edit any number later.
+          <p className="text-sm text-[var(--muted)]">
+            Enter your stats to calculate initial calorie and protein targets. You can edit any number later.
           </p>
         </div>
 
@@ -452,11 +609,11 @@ export const OnboardingScreen: React.FC = () => {
         <button
           type="submit"
           disabled={saving}
-          className="w-full h-12 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+          className="glow-btn-primary w-full h-12 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-medium cursor-pointer disabled:opacity-60"
         >
-          {saving ? 'Saving...' : 'Start tracking'}
+          {saving ? 'Saving...' : 'Continue'}
         </button>
-      </form>
+      </motion.form>
     </div>
   );
 };

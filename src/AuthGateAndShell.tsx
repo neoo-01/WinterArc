@@ -27,7 +27,11 @@ import { DashboardTab } from './components/DashboardTab';
 import { NaamJapOptInModal } from './components/NaamJapOptInModal';
 import { ScrollNavButtons } from './components/ScrollNavButtons';
 import { ThemeOnboardingModal } from './components/ThemeOnboardingModal';
-import { WelcomeRevealPill } from './components/WelcomeRevealPill';
+import {
+  OnboardingStageBackdrop,
+  WelcomeRevealCurtain,
+  WelcomeRevealPill,
+} from './components/WelcomeRevealStage';
 import { WinterArcIntro } from './components/WinterArcIntro';
 import { applyThemeToDom, useGymData } from './context/GymDataContext';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -36,11 +40,20 @@ import { toLocalDateKey } from './utils/calculations';
 import { compareDateDirection, type DayDirection } from './utils/dayTransition';
 import { hasRecentPwaUpdateHandoff } from './utils/pwaAutoUpdate';
 import {
-  getRevealDurationMs,
+  resolveAccentPair,
+  resolveGradientPreset,
+  resolveNaamJapGlow,
+} from './utils/themePalette';
+import {
+  WELCOME_REVEAL_DELAYS,
+  getNavItemRevealDelay,
+  getRevealTimelineMs,
   getShellChromeRevealMotion,
+  getSubItemRevealMotion,
   hasCompletedThemeOnboarding,
   markThemeOnboardingDone,
   resolveActiveOnboardingStep,
+  shouldSealWorkspaceBehindOnboarding,
   type WelcomeRevealPhase,
 } from './utils/welcomeFlow';
 
@@ -299,6 +312,7 @@ export const AuthGateAndShell: React.FC = () => {
   const [welcomeRevealKey, setWelcomeRevealKey] = useState<number>(0);
   const [welcomeRevealPhase, setWelcomeRevealPhase] = useState<WelcomeRevealPhase>('idle');
   const [welcomeRevealLowGpu, setWelcomeRevealLowGpu] = useState<boolean>(false);
+  const [revealFromSealed, setRevealFromSealed] = useState<boolean>(false);
   const revealTimersRef = useRef<number[]>([]);
 
   const clearRevealTimers = () => {
@@ -312,36 +326,44 @@ export const AuthGateAndShell: React.FC = () => {
     };
   }, []);
 
-  const startWelcomeReveal = (overrideLowGpu?: boolean, handoffDelayMs = 0) => {
+  const startWelcomeReveal = (overrideLowGpu?: boolean, fromSealed = false) => {
     clearRevealTimers();
-    const run = () => {
-      setNavDirection(0);
-      setDateDirection(0);
-      setActiveTab('dashboard');
-      if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-      }
-      const useLowGpu = overrideLowGpu ?? !ambientMotionOn;
-      setWelcomeRevealLowGpu(useLowGpu);
-      setWelcomeRevealPhase('assembling');
-      setWelcomeRevealKey((k) => k + 1);
-
-      const { readyMorphMs, finishClearMs } = getRevealDurationMs(Boolean(settings?.naamJapEnabled));
-      const tReady = window.setTimeout(() => {
-        setWelcomeRevealPhase('ready');
-      }, readyMorphMs);
-      const tFinish = window.setTimeout(() => {
-        setWelcomeRevealPhase('idle');
-      }, finishClearMs);
-      revealTimersRef.current.push(tReady, tFinish);
-    };
-
-    if (handoffDelayMs > 0) {
-      const tHandoff = window.setTimeout(run, handoffDelayMs);
-      revealTimersRef.current.push(tHandoff);
-    } else {
-      run();
+    const useLowGpu = overrideLowGpu ?? !ambientMotionOn;
+    setRevealFromSealed(fromSealed);
+    setWelcomeRevealLowGpu(useLowGpu);
+    setNavDirection(0);
+    setDateDirection(0);
+    setActiveTab('dashboard');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
+
+    // Beat 1: Sealed preparation curtain ("Applying your palette…" -> "Getting your space ready…")
+    setWelcomeRevealPhase('preparing');
+
+    const { curtainLiftMs, readyMorphMs, finishClearMs } = getRevealTimelineMs(
+      Boolean(settings?.naamJapEnabled),
+      useLowGpu
+    );
+
+    // Beat 2: Lift curtain & freshly assemble the entire workspace tile-by-tile
+    const tAssemble = window.setTimeout(() => {
+      setWelcomeRevealKey((k) => k + 1);
+      setWelcomeRevealPhase('assembling');
+    }, curtainLiftMs);
+
+    // Beat 3: Morph floating pill into drawn SVG checkmark "You're ready to go"
+    const tReady = window.setTimeout(() => {
+      setWelcomeRevealPhase('ready');
+    }, readyMorphMs);
+
+    // Finish: Glide pill away cleanly without remounting or flashing any Dashboard tiles
+    const tFinish = window.setTimeout(() => {
+      setWelcomeRevealPhase('idle');
+      setRevealFromSealed(false);
+    }, finishClearMs);
+
+    revealTimersRef.current.push(tAssemble, tReady, tFinish);
   };
 
   useEffect(() => {
@@ -362,6 +384,7 @@ export const AuthGateAndShell: React.FC = () => {
     }
     clearRevealTimers();
     setWelcomeRevealPhase('idle');
+    setRevealFromSealed(false);
     setThemeOnboardingDone(hasCompletedThemeOnboarding(uid));
 
     const chosen = hasAmbientMotionChoice(uid);
@@ -395,8 +418,8 @@ export const AuthGateAndShell: React.FC = () => {
     setAmbientMotionOn(enableFull);
     setAmbientMotionPrompted(true);
     applyAmbientMotionToDom(enableFull, true, user?.uid);
-    // Let the GPU prompt glide out smoothly, then kick off the live tile-by-tile reveal
-    startWelcomeReveal(!enableFull, 140);
+    // Seamlessly hand off from the sealed onboarding canvas into Beat 1 preparation curtain (zero Dashboard spoiler!)
+    startWelcomeReveal(!enableFull, true);
   };
 
   // Pause decorative infinite CSS animations when the browser tab is hidden
@@ -462,7 +485,18 @@ export const AuthGateAndShell: React.FC = () => {
     ambientMotionPrompted,
   });
 
-  const welcomeRevealActive = welcomeRevealPhase !== 'idle';
+  const workspaceSealed = shouldSealWorkspaceBehindOnboarding(activeOnboardingStep);
+  const welcomeRevealActive = welcomeRevealPhase === 'assembling' || welcomeRevealPhase === 'ready';
+  const hideWorkspaceForCurtain = workspaceSealed || welcomeRevealPhase === 'preparing';
+
+  const resolvedAccent = resolveAccentPair(settings?.accentHex);
+  const resolvedGradient = resolveGradientPreset(settings?.gradientPreset);
+  const resolvedOrbGlow = resolveNaamJapGlow(settings?.naamJapGlow);
+  const curtainAccentHex = isDarkDom ? resolvedAccent.darkHex : resolvedAccent.lightHex;
+  const curtainSurfaceHex = isDarkDom
+    ? resolvedGradient.darkSurfaceHex
+    : resolvedGradient.lightSurfaceHex;
+  const curtainOrbGlowHex = resolvedOrbGlow.swatchRing;
 
   const renderContent = () => {
     if (!authReady) return null;
@@ -472,65 +506,88 @@ export const AuthGateAndShell: React.FC = () => {
 
     return (
       <>
-        <div className="min-h-[100dvh] text-[var(--text)] flex flex-col md:flex-row">
-        {/* Desktop Left Sidebar */}
-        <motion.aside
-          key={`aside-${welcomeRevealKey}`}
-          {...getShellChromeRevealMotion(welcomeRevealActive, 'x', -16, welcomeRevealLowGpu)}
-          className="hidden md:flex md:w-60 md:shrink-0 md:flex-col md:border-r md:border-[var(--border)] md:bg-[var(--surface)] [background-image:var(--surface-gradient)] md:sticky md:top-0 md:h-screen"
-        >
-          <div className="h-16 px-5 flex items-center border-b border-[var(--border)]">
-            <span className="text-base font-semibold tracking-tight whitespace-nowrap">WinterArc</span>
-          </div>
+        {workspaceSealed && <OnboardingStageBackdrop accentHex={curtainAccentHex} />}
 
-          <nav aria-label="Primary navigation" className="flex-1 p-3 space-y-1.5 overflow-y-auto">
-            {visibleNavItems.map(({ id, label, Icon }) => {
-              const active = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => selectTab(id)}
-                  className={`nav-tab-btn group relative w-full h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-medium cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'text-[var(--accent-ink)]'
-                      : 'text-[var(--muted)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="desktop-nav-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="nav-tab-active-pill absolute inset-0 rounded-xl bg-[var(--bg)] border border-[var(--accent-ink)]/45"
-                    />
-                  )}
-                  <Icon
-                    className={`w-4 h-4 shrink-0 relative z-10 transition-colors ${
-                      active ? 'text-[var(--accent-ink)]' : 'group-hover:text-[var(--accent-ink)]'
-                    }`}
-                    strokeWidth={1.65}
-                  />
-                  <span className="relative z-10">{label}</span>
-                </button>
-              );
-            })}
-          </nav>
+        {!hideWorkspaceForCurtain && (
+          <>
+            <div className="min-h-[100dvh] text-[var(--text)] flex flex-col md:flex-row">
+            {/* Desktop Left Sidebar */}
+            <motion.aside
+              key={`aside-${welcomeRevealKey}`}
+              {...getShellChromeRevealMotion(
+                welcomeRevealActive,
+                'x',
+                -42,
+                welcomeRevealLowGpu,
+                WELCOME_REVEAL_DELAYS.sidebar
+              )}
+              className="hidden md:flex md:w-60 md:shrink-0 md:flex-col md:border-r md:border-[var(--border)] md:bg-[var(--surface)] [background-image:var(--surface-gradient)] md:sticky md:top-0 md:h-screen"
+            >
+              <div className="h-16 px-5 flex items-center border-b border-[var(--border)]">
+                <span className="text-base font-semibold tracking-tight whitespace-nowrap">WinterArc</span>
+              </div>
 
-          <div className="p-3 border-t border-[var(--border)]">
-            <div className="px-2 py-1 text-xs text-[var(--muted)] truncate">
-              {user.displayName || user.email || 'Account'}
-            </div>
-          </div>
-        </motion.aside>
+              <nav aria-label="Primary navigation" className="flex-1 p-3 space-y-1.5 overflow-y-auto">
+                {visibleNavItems.map(({ id, label, Icon }, navIdx) => {
+                  const active = activeTab === id;
+                  return (
+                    <motion.button
+                      key={id}
+                      {...getSubItemRevealMotion(
+                        welcomeRevealActive,
+                        getNavItemRevealDelay(navIdx),
+                        welcomeRevealLowGpu,
+                        'x',
+                        -18
+                      )}
+                      type="button"
+                      onClick={() => selectTab(id)}
+                      className={`nav-tab-btn group relative w-full h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-medium cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'text-[var(--accent-ink)]'
+                          : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="desktop-nav-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="nav-tab-active-pill absolute inset-0 rounded-xl bg-[var(--bg)] border border-[var(--accent-ink)]/45"
+                        />
+                      )}
+                      <Icon
+                        className={`w-4 h-4 shrink-0 relative z-10 transition-colors ${
+                          active ? 'text-[var(--accent-ink)]' : 'group-hover:text-[var(--accent-ink)]'
+                        }`}
+                        strokeWidth={1.65}
+                      />
+                      <span className="relative z-10">{label}</span>
+                    </motion.button>
+                  );
+                })}
+              </nav>
 
-        {/* Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0">
-          {/* Top Header */}
-          <motion.header
-            key={`header-${welcomeRevealKey}`}
-            {...getShellChromeRevealMotion(welcomeRevealActive, 'y', -12, welcomeRevealLowGpu)}
-            className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)]"
-          >
+              <div className="p-3 border-t border-[var(--border)]">
+                <div className="px-2 py-1 text-xs text-[var(--muted)] truncate">
+                  {user.displayName || user.email || 'Account'}
+                </div>
+              </div>
+            </motion.aside>
+
+            {/* Main Content Area */}
+            <div className="flex-1 flex flex-col min-w-0">
+              {/* Top Header */}
+              <motion.header
+                key={`header-${welcomeRevealKey}`}
+                {...getShellChromeRevealMotion(
+                  welcomeRevealActive,
+                  'y',
+                  -28,
+                  welcomeRevealLowGpu,
+                  WELCOME_REVEAL_DELAYS.header
+                )}
+                className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)]"
+              >
             <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
                 <span className="md:hidden text-base font-semibold tracking-tight whitespace-nowrap">
@@ -741,7 +798,13 @@ export const AuthGateAndShell: React.FC = () => {
       {/* Mobile Bottom Tab Bar — extends seamlessly behind system gesture navigation bar */}
       <motion.nav
         key={`mobile-nav-${welcomeRevealKey}`}
-        {...getShellChromeRevealMotion(welcomeRevealActive, 'y', 16, welcomeRevealLowGpu)}
+        {...getShellChromeRevealMotion(
+          welcomeRevealActive,
+          'y',
+          26,
+          welcomeRevealLowGpu,
+          WELCOME_REVEAL_DELAYS.header
+        )}
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)] pb-[env(safe-area-inset-bottom)]"
       >
@@ -781,11 +844,14 @@ export const AuthGateAndShell: React.FC = () => {
       </motion.nav>
 
         <ScrollNavButtons activeTab={activeTab} />
+          </>
+        )}
+
         {settingsOpen && loadedChunks.SettingsModal && (
           <loadedChunks.SettingsModal
             open={settingsOpen}
             onClose={() => setSettingsOpen(false)}
-            onReplayWelcome={() => startWelcomeReveal(!ambientMotionOn, 140)}
+            onReplayWelcome={() => startWelcomeReveal(!ambientMotionOn, false)}
           />
         )}
         <NaamJapOptInModal
@@ -799,6 +865,15 @@ export const AuthGateAndShell: React.FC = () => {
         <AmbientMotionOptInModal
           open={activeOnboardingStep === 'ambient_motion'}
           onChoose={handleAmbientMotionPromptChoice}
+        />
+        <WelcomeRevealCurtain
+          phase={welcomeRevealPhase}
+          lowGpu={welcomeRevealLowGpu}
+          accentHex={curtainAccentHex}
+          surfacePreviewHex={curtainSurfaceHex}
+          naamJapEnabled={naamJapEnabled}
+          naamJapGlowHex={curtainOrbGlowHex}
+          fromSealedStage={revealFromSealed}
         />
         <WelcomeRevealPill phase={welcomeRevealPhase} />
       </>

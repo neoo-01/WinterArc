@@ -36,7 +36,9 @@ import type { DayDirection } from '../utils/dayTransition';
 import {
   WELCOME_REVEAL_DELAYS,
   getKpiRevealDelay,
+  getSubItemRevealMotion,
   getTileRevealMotion,
+  getWeekDayRevealDelay,
 } from '../utils/welcomeFlow';
 
 interface DashboardTabProps {
@@ -237,8 +239,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         <motion.section
           {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.hero, lowGpuMotion)}
           style={tileWillChange}
-          className="surface-card border border-[var(--border)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+          className="relative overflow-hidden surface-card border border-[var(--border)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
         >
+          {welcomeRevealActive && !lowGpuMotion && (
+            <span aria-hidden="true" className="wa-reveal-sheen" />
+          )}
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
               <span>{hasMultipleSessions ? `${dayTotalSessions} sessions` : 'Planned session'}</span>
@@ -319,9 +324,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {calPace.text}
             </div>
             <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden pt-0">
-              <div
-                className="h-full w-full accent-fill rounded-full origin-left transition-transform duration-300 ease-out"
-                style={{ transform: `scaleX(${calPct / 100})` }}
+              <motion.div
+                initial={welcomeRevealActive ? { scaleX: 0 } : false}
+                animate={{ scaleX: calPct / 100 }}
+                transition={
+                  welcomeRevealActive
+                    ? {
+                        duration: 0.65,
+                        delay: getKpiRevealDelay(0) + 0.16,
+                        ease: [0.16, 1, 0.3, 1],
+                      }
+                    : { duration: 0.3, ease: 'easeOut' }
+                }
+                className="h-full w-full accent-fill rounded-full origin-left"
               />
             </div>
           </motion.button>
@@ -356,9 +371,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {protPace.text}
             </div>
             <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
-              <div
-                className="h-full w-full bg-[#6B7F4E] rounded-full origin-left transition-transform duration-300 ease-out"
-                style={{ transform: `scaleX(${protPct / 100})` }}
+              <motion.div
+                initial={welcomeRevealActive ? { scaleX: 0 } : false}
+                animate={{ scaleX: protPct / 100 }}
+                transition={
+                  welcomeRevealActive
+                    ? {
+                        duration: 0.65,
+                        delay: getKpiRevealDelay(1) + 0.16,
+                        ease: [0.16, 1, 0.3, 1],
+                      }
+                    : { duration: 0.3, ease: 'easeOut' }
+                }
+                className="h-full w-full bg-[#6B7F4E] rounded-full origin-left"
               />
             </div>
           </motion.button>
@@ -394,9 +419,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {waterPace.text}
             </div>
             <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
-              <div
-                className="h-full w-full bg-[var(--accent-ink)] rounded-full origin-left transition-transform duration-300 ease-out"
-                style={{ transform: `scaleX(${waterPct / 100})` }}
+              <motion.div
+                initial={welcomeRevealActive ? { scaleX: 0 } : false}
+                animate={{ scaleX: waterPct / 100 }}
+                transition={
+                  welcomeRevealActive
+                    ? {
+                        duration: 0.65,
+                        delay: getKpiRevealDelay(2) + 0.16,
+                        ease: [0.16, 1, 0.3, 1],
+                      }
+                    : { duration: 0.3, ease: 'easeOut' }
+                }
+                className="h-full w-full bg-[var(--accent-ink)] rounded-full origin-left"
               />
             </div>
           </motion.button>
@@ -428,9 +463,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               {sleepHours !== null ? 'Tap to edit sleep' : 'Tap to log sleep'}
             </div>
             <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
-              <div
-                className="h-full w-full bg-[#6B7F4E] rounded-full origin-left transition-transform duration-300 ease-out"
-                style={{ transform: `scaleX(${sleepPct / 100})` }}
+              <motion.div
+                initial={welcomeRevealActive ? { scaleX: 0 } : false}
+                animate={{ scaleX: sleepPct / 100 }}
+                transition={
+                  welcomeRevealActive
+                    ? {
+                        duration: 0.65,
+                        delay: getKpiRevealDelay(3) + 0.16,
+                        ease: [0.16, 1, 0.3, 1],
+                      }
+                    : { duration: 0.3, ease: 'easeOut' }
+                }
+                className="h-full w-full bg-[#6B7F4E] rounded-full origin-left"
               />
             </div>
           </motion.button>
@@ -464,8 +509,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 const dayNum = parseLocalDateKey(dateKey).getDate();
 
                 return (
-                  <button
+                  <motion.button
                     key={dateKey}
+                    {...getSubItemRevealMotion(
+                      welcomeRevealActive,
+                      getWeekDayRevealDelay(idx),
+                      lowGpuMotion,
+                      'y',
+                      16
+                    )}
                     type="button"
                     onClick={() => onChangeDate(dateKey)}
                     aria-label={`${WEEKDAY_SHORT[idx]} ${dateKey}${
@@ -504,7 +556,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         <span className="text-[10px]">R</span>
                       ) : null}
                     </div>
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>

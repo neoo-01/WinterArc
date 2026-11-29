@@ -79,7 +79,7 @@ export const ThemeOnboardingModal: React.FC<ThemeOnboardingModalProps> = ({
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             style={MODAL_BACKDROP_STYLE}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50"
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/10 dark:bg-black/20"
           >
             <motion.div
               {...MODAL_CARD_MOTION}
@@ -90,15 +90,18 @@ export const ThemeOnboardingModal: React.FC<ThemeOnboardingModalProps> = ({
               role="dialog"
               aria-modal="true"
               aria-labelledby="theme-onboarding-title"
-              className="w-full max-w-xl max-h-[88vh] flex flex-col border border-[var(--border)] bg-[var(--surface)] shadow-2xl overflow-hidden"
+              className="w-full max-w-xl max-h-[88vh] flex flex-col border border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)] shadow-2xl overflow-hidden"
             >
-              {/* Sticky Header with Compact Live Combo Strip */}
-              <div className="px-5 pt-5 pb-3.5 border-b border-[var(--border)] flex items-start justify-between gap-3 shrink-0">
+              {/* Sticky Header */}
+              <div className="px-5 pt-4 pb-3.5 border-b border-[var(--border)] flex items-start justify-between gap-3 shrink-0">
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="h-10 w-10 rounded-xl border border-[var(--accent-ink)]/30 bg-[var(--accent)]/20 flex items-center justify-center text-[var(--accent-ink)] shrink-0">
                     <Palette className="w-5 h-5" strokeWidth={1.65} />
                   </div>
                   <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-[var(--accent-ink)]">
+                      Step 3 of 4 · Theme &amp; style
+                    </div>
                     <h2
                       id="theme-onboarding-title"
                       className="text-base sm:text-lg font-semibold tracking-tight text-[var(--text)]"
@@ -106,14 +109,15 @@ export const ThemeOnboardingModal: React.FC<ThemeOnboardingModalProps> = ({
                       Make WinterArc yours
                     </h2>
                     <p className="text-xs text-[var(--muted)] leading-relaxed">
-                      Pick your look — every change previews live.
+                      Choose your palette before we unveil your workspace.
                     </p>
                   </div>
                 </div>
 
-                {/* Compact Live Preview Pill */}
+                {/* Abstract Live Swatch Preview (no dashboard spoiler) */}
                 <div
-                  className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium text-[var(--text)] shrink-0"
+                  className="hidden sm:flex items-center gap-2 px-3 py-1.5 border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium text-[var(--text)] shrink-0"
+                  style={{ borderRadius: `${currentRadius}px` }}
                   aria-hidden="true"
                 >
                   <span
@@ -122,7 +126,15 @@ export const ThemeOnboardingModal: React.FC<ThemeOnboardingModalProps> = ({
                       backgroundColor: isDark ? currentAccent.darkHex : currentAccent.lightHex,
                     }}
                   />
-                  <span>
+                  {naamJapEnabled && (
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border border-black/15"
+                      style={{
+                        backgroundColor: currentGlow.swatchRing,
+                      }}
+                    />
+                  )}
+                  <span className="whitespace-nowrap">
                     {currentGradient.label} · {currentAccent.label}
                   </span>
                 </div>

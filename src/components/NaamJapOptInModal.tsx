@@ -33,7 +33,7 @@ export const NaamJapOptInModal: React.FC<NaamJapOptInModalProps> = ({ open, onCh
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             style={MODAL_BACKDROP_STYLE}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/10 dark:bg-black/20"
           >
             <motion.div
               {...MODAL_CARD_MOTION}
@@ -86,6 +86,7 @@ export const NaamJapOptInModal: React.FC<NaamJapOptInModalProps> = ({ open, onCh
             </div>
 
             <div className="text-center space-y-2">
+              <div className="text-xs font-medium text-[var(--accent-ink)]">Step 2 of 4 · Optional sanctuary</div>
               <h2
                 id="naam-jap-optin-title"
                 className="text-lg sm:text-xl font-semibold tracking-tight text-balance"

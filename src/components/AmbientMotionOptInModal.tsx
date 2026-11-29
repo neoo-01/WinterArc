@@ -25,7 +25,7 @@ export const AmbientMotionOptInModal: React.FC<AmbientMotionOptInModalProps> = (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             style={MODAL_BACKDROP_STYLE}
-            className="fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/55"
+            className="fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/10 dark:bg-black/20"
           >
             <motion.div
               {...MODAL_CARD_MOTION}
@@ -43,6 +43,7 @@ export const AmbientMotionOptInModal: React.FC<AmbientMotionOptInModalProps> = (
             </div>
 
             <div className="text-center space-y-2.5">
+              <div className="text-xs font-medium text-[var(--accent-ink)]">Step 4 of 4 · Final step</div>
               <h2
                 id="ambient-motion-optin-title"
                 className="text-lg font-semibold tracking-tight text-balance"
