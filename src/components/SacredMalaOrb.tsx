@@ -1,5 +1,18 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  ORB_CENTER,
+  ORB_RING_CIRCUMFERENCE,
+  ORB_RING_RADIUS,
+  ORB_TAB_SETTLE_DELAY_MS,
+  clampRingRatio,
+  computeMalaRingGeometry,
+  createInitialMalaRingState,
+  isMalaPearlLit,
+  isMalaRingAtRest,
+  stepMalaRingSpring,
+  type MalaRingSpringState,
+} from '../utils/malaRingPhysics';
 
 export interface TapCeremony {
   id: number;
@@ -18,13 +31,12 @@ interface SacredMalaOrbProps {
   ceremonies: TapCeremony[];
   onTap: () => void;
   ariaLabel: string;
+  /** Changing this key (e.g. selected date) sweeps the orb smoothly up from 0 like the Water bottle. */
+  resetKey?: string;
 }
 
 /** 6 radial spark directions emitted subtly from the orb rim on each tap */
 const TAP_SPARK_ANGLES = [-145, -108, -72, -35, 28, 152] as const;
-
-const ORB_RING_RADIUS = 128;
-const ORB_RING_CIRCUMFERENCE = 2 * Math.PI * ORB_RING_RADIUS;
 
 export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
   variant,
@@ -36,31 +48,219 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
   ceremonies,
   onTap,
   ariaLabel,
+  resetKey = 'default',
 }) => {
   const prefersReducedMotion = useReducedMotion();
   const isMini = variant === 'mini';
   const gradId = isMini ? 'nj-arc-grad-mini' : 'nj-arc-grad-full';
 
-  const fillRatio = Math.min(1, completedMalas / Math.max(1, targetMalas));
-  const strokeDashoffset = ORB_RING_CIRCUMFERENCE * (1 - fillRatio);
-  const leadingAngleRad = ((-90 + fillRatio * 360) * Math.PI) / 180;
-  const leadingX = 160 + ORB_RING_RADIUS * Math.cos(leadingAngleRad);
-  const leadingY = 160 + ORB_RING_RADIUS * Math.sin(leadingAngleRad);
+  const targetFillRatio = clampRingRatio(completedMalas / Math.max(1, targetMalas));
 
+  // Milestone pearl coordinates along the ring (positions only change when targetMalas changes)
   const milestoneDots = useMemo(() => {
-    const count = targetMalas <= 32 ? targetMalas : 16;
+    const count = targetMalas <= 32 ? Math.max(1, targetMalas) : 16;
     return Array.from({ length: count }, (_, idx) => {
       const fraction = (idx + 1) / count;
       const rad = ((-90 + fraction * 360) * Math.PI) / 180;
-      const cx = 160 + ORB_RING_RADIUS * Math.cos(rad);
-      const cy = 160 + ORB_RING_RADIUS * Math.sin(rad);
-      const lit =
-        targetMalas <= 32
-          ? idx < completedMalas
-          : fraction <= fillRatio + 0.0001;
-      return { idx, cx, cy, lit };
+      const cx = ORB_CENTER + ORB_RING_RADIUS * Math.cos(rad);
+      const cy = ORB_CENTER + ORB_RING_RADIUS * Math.sin(rad);
+      return { idx, cx, cy };
     });
-  }, [targetMalas, completedMalas, fillRatio]);
+  }, [targetMalas]);
+
+  // Direct SVG element refs so the 60-120fps spring loop causes 0 React re-renders per frame
+  const arcGroupRef = useRef<SVGGElement | null>(null);
+  const outerArcRef = useRef<SVGCircleElement | null>(null);
+  const midArcRef = useRef<SVGCircleElement | null>(null);
+  const coreArcRef = useRef<SVGCircleElement | null>(null);
+  const sparkGroupRef = useRef<SVGGElement | null>(null);
+  const pearlRefs = useRef<Array<SVGCircleElement | null>>([]);
+  const pearlLitCacheRef = useRef<boolean[]>([]);
+
+  const springRef = useRef<MalaRingSpringState>(
+    createInitialMalaRingState(prefersReducedMotion ? targetFillRatio : 0)
+  );
+  const targetRatioRef = useRef<number>(targetFillRatio);
+  const pearlCountRef = useRef<number>(milestoneDots.length);
+  const startAfterTsRef = useRef<number>(0);
+  const wakeLoopRef = useRef<(() => void) | null>(null);
+  const paintRatioRef = useRef<((ratio: number, forcePearls?: boolean) => void) | null>(null);
+  const lastResetKeyRef = useRef<string>(resetKey);
+
+  targetRatioRef.current = targetFillRatio;
+  pearlCountRef.current = milestoneDots.length;
+
+  // Main spring-driven SVG render loop (auto-pauses with 0% idle CPU/GPU once settled)
+  useEffect(() => {
+    let rafId = 0;
+    let isRunning = false;
+    let lastTs = performance.now();
+
+    const litRadius = isMini ? '3.8' : '2.6';
+    const idleRadius = isMini ? '2.5' : '1.7';
+    const litFill = 'var(--nj-pearl-lit, #D98426)';
+    const idleFill = 'var(--nj-pearl-idle, rgba(194,118,46,0.3))';
+
+    const paintRatio = (ratio: number, forcePearls = false) => {
+      const geom = computeMalaRingGeometry(ratio);
+      const dashStr = geom.strokeDashoffset.toFixed(2);
+      const arcOpacityStr = geom.arcOpacity.toFixed(3);
+
+      if (arcGroupRef.current) {
+        arcGroupRef.current.setAttribute('opacity', arcOpacityStr);
+      }
+      if (outerArcRef.current) {
+        outerArcRef.current.setAttribute('stroke-dashoffset', dashStr);
+      }
+      if (midArcRef.current) {
+        midArcRef.current.setAttribute('stroke-dashoffset', dashStr);
+      }
+      if (coreArcRef.current) {
+        coreArcRef.current.setAttribute('stroke-dashoffset', dashStr);
+      }
+      if (sparkGroupRef.current) {
+        sparkGroupRef.current.setAttribute(
+          'transform',
+          `translate(${geom.leadingX.toFixed(2)}, ${geom.leadingY.toFixed(2)})`
+        );
+        sparkGroupRef.current.setAttribute('opacity', geom.sparkOpacity.toFixed(3));
+      }
+
+      const count = pearlCountRef.current;
+      const cache = pearlLitCacheRef.current;
+      for (let i = 0; i < count; i++) {
+        const el = pearlRefs.current[i];
+        if (!el) continue;
+        const lit = isMalaPearlLit(i, count, geom.ratio);
+        if (forcePearls || cache[i] !== lit) {
+          cache[i] = lit;
+          el.setAttribute('r', lit ? litRadius : idleRadius);
+          el.setAttribute('fill', lit ? litFill : idleFill);
+        }
+      }
+    };
+
+    paintRatioRef.current = paintRatio;
+
+    const tick = (now: number) => {
+      if (document.hidden) {
+        isRunning = false;
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const target = targetRatioRef.current;
+
+      if (prefersReducedMotion) {
+        springRef.current = { pos: target, vel: 0 };
+        paintRatio(target, true);
+        isRunning = false;
+        return;
+      }
+
+      if (now < startAfterTsRef.current) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      springRef.current = stepMalaRingSpring(springRef.current, target, dt);
+      paintRatio(springRef.current.pos);
+
+      if (isMalaRingAtRest(springRef.current, target)) {
+        springRef.current = { pos: target, vel: 0 };
+        paintRatio(target);
+        isRunning = false;
+        return;
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const wakeLoop = () => {
+      if (document.hidden) return;
+      if (prefersReducedMotion) {
+        springRef.current = { pos: targetRatioRef.current, vel: 0 };
+        paintRatio(targetRatioRef.current, true);
+        return;
+      }
+      if (!isRunning) {
+        isRunning = true;
+        lastTs = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    wakeLoopRef.current = wakeLoop;
+
+    // Initial mount sweep: start at 0, settle briefly after tab switch, then glide smoothly up
+    if (prefersReducedMotion) {
+      springRef.current = createInitialMalaRingState(targetRatioRef.current);
+      paintRatio(targetRatioRef.current, true);
+    } else {
+      springRef.current = createInitialMalaRingState(0);
+      pearlLitCacheRef.current = [];
+      paintRatio(0, true);
+      if (targetRatioRef.current > 0.0005) {
+        startAfterTsRef.current = performance.now() + ORB_TAB_SETTLE_DELAY_MS;
+        wakeLoop();
+      }
+    }
+
+    const onVisibility = () => {
+      if (!document.hidden && !isMalaRingAtRest(springRef.current, targetRatioRef.current)) {
+        wakeLoop();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      isRunning = false;
+      window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      wakeLoopRef.current = null;
+      paintRatioRef.current = null;
+    };
+  }, [isMini, prefersReducedMotion]);
+
+  // Reset & sweep cleanly from 0 whenever the selected date (`resetKey`) changes
+  useEffect(() => {
+    if (resetKey === lastResetKeyRef.current) return;
+    lastResetKeyRef.current = resetKey;
+
+    if (prefersReducedMotion) {
+      springRef.current = createInitialMalaRingState(targetFillRatio);
+      paintRatioRef.current?.(targetFillRatio, true);
+      return;
+    }
+
+    springRef.current = createInitialMalaRingState(0);
+    pearlLitCacheRef.current = [];
+    paintRatioRef.current?.(0, true);
+    if (targetFillRatio > 0.0005) {
+      startAfterTsRef.current = performance.now() + ORB_TAB_SETTLE_DELAY_MS;
+      wakeLoopRef.current?.();
+    }
+  }, [resetKey, prefersReducedMotion, targetFillRatio]);
+
+  // Respond immediately (zero delay) whenever mala count or daily goal changes on the active day
+  useEffect(() => {
+    if (resetKey !== lastResetKeyRef.current) return;
+    // Allow initial mount settle delay to finish if we haven't interacted yet
+    if (pulseCount > 0 || springRef.current.pos > 0.0005) {
+      startAfterTsRef.current = 0;
+    }
+    wakeLoopRef.current?.();
+  }, [targetFillRatio, pulseCount, resetKey]);
+
+  // Re-sync pearl attributes cleanly if the milestone count changed (e.g. user changed daily goal)
+  useEffect(() => {
+    pearlLitCacheRef.current = [];
+    paintRatioRef.current?.(springRef.current.pos, true);
+  }, [milestoneDots.length]);
+
+  const initialSparkTransform = `translate(${ORB_CENTER}, ${ORB_CENTER - ORB_RING_RADIUS})`;
 
   return (
     <div
@@ -139,7 +339,7 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
           </svg>
         )}
 
-        {/* Luminous Energy Ring (Zero-Filter Multi-Layer GPU Vector Glow — Locked 60fps) */}
+        {/* Luminous Energy Ring (Spring-Driven Synchronized Arc & Leading Star — 0% Idle CPU) */}
         <svg
           viewBox="0 0 320 320"
           className="w-full h-full select-none overflow-visible relative z-10"
@@ -155,75 +355,74 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
 
           {/* Ambient recessed ring track */}
           <circle
-            cx="160"
-            cy="160"
+            cx={ORB_CENTER}
+            cy={ORB_CENTER}
             r={ORB_RING_RADIUS}
             fill="none"
             stroke="var(--nj-track-stroke, rgba(194,118,46,0.18))"
             strokeWidth={isMini ? '3.2' : '2'}
           />
 
-          {/* Subtle sacred milestone pearls */}
-          {milestoneDots.map((dot) => (
+          {/* Subtle sacred milestone pearls (light up progressively as the star sweeps over them) */}
+          {milestoneDots.map((dot, idx) => (
             <circle
               key={dot.idx}
+              ref={(el) => {
+                pearlRefs.current[idx] = el;
+              }}
               cx={dot.cx}
               cy={dot.cy}
-              r={isMini ? (dot.lit ? 3.8 : 2.5) : dot.lit ? 2.6 : 1.7}
-              fill={
-                dot.lit
-                  ? 'var(--nj-pearl-lit, #D98426)'
-                  : 'var(--nj-pearl-idle, rgba(194,118,46,0.3))'
-              }
+              r={isMini ? 2.5 : 1.7}
+              fill="var(--nj-pearl-idle, rgba(194,118,46,0.3))"
+              className="transition-[fill,r] duration-200 ease-out"
             />
           ))}
 
-          {/* Multi-layer pure vector luminescence with native CSS stroke transition (zero JS RAF overhead) */}
-          {fillRatio > 0 && (
-            <>
-              <circle
-                cx="160"
-                cy="160"
-                r={ORB_RING_RADIUS}
-                fill="none"
-                stroke={`url(#${gradId})`}
-                strokeWidth={isMini ? '19' : '13'}
-                strokeLinecap="round"
-                strokeDasharray={ORB_RING_CIRCUMFERENCE}
-                strokeDashoffset={strokeDashoffset}
-                transform="rotate(-90 160 160)"
-                opacity={isMini ? 0.16 : 0.14}
-                className="nj-arc-smooth"
-              />
-              <circle
-                cx="160"
-                cy="160"
-                r={ORB_RING_RADIUS}
-                fill="none"
-                stroke={`url(#${gradId})`}
-                strokeWidth={isMini ? '11.5' : '7.8'}
-                strokeLinecap="round"
-                strokeDasharray={ORB_RING_CIRCUMFERENCE}
-                strokeDashoffset={strokeDashoffset}
-                transform="rotate(-90 160 160)"
-                opacity={isMini ? 0.3 : 0.28}
-                className="nj-arc-smooth"
-              />
-              <circle
-                cx="160"
-                cy="160"
-                r={ORB_RING_RADIUS}
-                fill="none"
-                stroke={`url(#${gradId})`}
-                strokeWidth={isMini ? '6.2' : '3.8'}
-                strokeLinecap="round"
-                strokeDasharray={ORB_RING_CIRCUMFERENCE}
-                strokeDashoffset={strokeDashoffset}
-                transform="rotate(-90 160 160)"
-                className="nj-arc-smooth"
-              />
-            </>
-          )}
+          {/* Always-mounted multi-layer vector luminescence driven in lockstep by spring RAF */}
+          <g ref={arcGroupRef} opacity={0}>
+            <circle
+              ref={outerArcRef}
+              cx={ORB_CENTER}
+              cy={ORB_CENTER}
+              r={ORB_RING_RADIUS}
+              fill="none"
+              stroke={`url(#${gradId})`}
+              strokeWidth={isMini ? '19' : '13'}
+              strokeLinecap="round"
+              strokeDasharray={ORB_RING_CIRCUMFERENCE}
+              strokeDashoffset={ORB_RING_CIRCUMFERENCE}
+              transform={`rotate(-90 ${ORB_CENTER} ${ORB_CENTER})`}
+              opacity={isMini ? 0.16 : 0.14}
+            />
+            <circle
+              ref={midArcRef}
+              cx={ORB_CENTER}
+              cy={ORB_CENTER}
+              r={ORB_RING_RADIUS}
+              fill="none"
+              stroke={`url(#${gradId})`}
+              strokeWidth={isMini ? '11.5' : '7.8'}
+              strokeLinecap="round"
+              strokeDasharray={ORB_RING_CIRCUMFERENCE}
+              strokeDashoffset={ORB_RING_CIRCUMFERENCE}
+              transform={`rotate(-90 ${ORB_CENTER} ${ORB_CENTER})`}
+              opacity={isMini ? 0.3 : 0.28}
+            />
+            <circle
+              ref={coreArcRef}
+              data-mala-core-arc={isMini ? 'mini' : 'full'}
+              cx={ORB_CENTER}
+              cy={ORB_CENTER}
+              r={ORB_RING_RADIUS}
+              fill="none"
+              stroke={`url(#${gradId})`}
+              strokeWidth={isMini ? '6.2' : '3.8'}
+              strokeLinecap="round"
+              strokeDasharray={ORB_RING_CIRCUMFERENCE}
+              strokeDashoffset={ORB_RING_CIRCUMFERENCE}
+              transform={`rotate(-90 ${ORB_CENTER} ${ORB_CENTER})`}
+            />
+          </g>
 
           {/* 12-o'clock Diya Crown Crest */}
           <g transform={isMini ? 'translate(160, 26) scale(1.24)' : 'translate(160, 26)'}>
@@ -241,26 +440,29 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
             <circle cx="0" cy="6" r="4.5" fill="var(--nj-arc-end, #C16A1D)" />
           </g>
 
-          {/* Glowing Leading Star Spark at the frontier of today's progress */}
-          {fillRatio > 0 && fillRatio < 1 && (
-            <g>
-              <circle
-                cx={leadingX}
-                cy={leadingY}
-                r={isMini ? '15' : '11.5'}
-                fill="var(--nj-arc-start, #F8D48B)"
-                opacity={0.24}
-              />
-              <circle
-                cx={leadingX}
-                cy={leadingY}
-                r={isMini ? '9' : '6.5'}
-                fill="var(--nj-arc-mid, #E3973B)"
-                opacity={0.48}
-              />
-              <circle cx={leadingX} cy={leadingY} r={isMini ? '4.8' : '3.4'} fill="#FFFFFF" />
-            </g>
-          )}
+          {/* Glowing Leading Star Spark moving in exact lockstep with the sweeping arc tip */}
+          <g
+            ref={sparkGroupRef}
+            data-mala-leading-spark={isMini ? 'mini' : 'full'}
+            transform={initialSparkTransform}
+            opacity={0}
+          >
+            <circle
+              cx="0"
+              cy="0"
+              r={isMini ? '15' : '11.5'}
+              fill="var(--nj-arc-start, #F8D48B)"
+              opacity={0.24}
+            />
+            <circle
+              cx="0"
+              cy="0"
+              r={isMini ? '9' : '6.5'}
+              fill="var(--nj-arc-mid, #E3973B)"
+              opacity={0.48}
+            />
+            <circle cx="0" cy="0" r={isMini ? '4.8' : '3.4'} fill="#FFFFFF" />
+          </g>
         </svg>
 
         {/* Tap Ceremony Layer: Concentric Energy Ripples, Sparks, and Ascending Glowing Mantra */}

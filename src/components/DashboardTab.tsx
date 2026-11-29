@@ -571,6 +571,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 pulseCount={miniPulseCount}
                 ceremonies={miniBursts}
                 onTap={handleDashboardTapMala}
+                resetKey={selectedDate}
                 ariaLabel={`Log one mala from dashboard, currently ${naamJapProgress.completedMalas} of ${naamJapTarget}`}
               />
 

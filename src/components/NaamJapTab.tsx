@@ -594,6 +594,7 @@ export const NaamJapTab: React.FC<NaamJapTabProps> = ({
             pulseCount={pulseCount}
             ceremonies={ceremonies}
             onTap={handleLogOneMala}
+            resetKey={selectedDate}
             ariaLabel={`Log completed mala, currently ${progress.completedMalas} of ${targetMalas}`}
           />
 
@@ -667,7 +668,7 @@ export const NaamJapTab: React.FC<NaamJapTabProps> = ({
                     'linear-gradient(90deg, var(--nj-arc-end, #C16A1D) 0%, var(--nj-arc-mid, #E3973B) 55%, var(--nj-arc-start, #F8D48B) 100%)',
                   transform: `scaleX(${progress.progressPct / 100})`,
                 }}
-                className="h-full w-full rounded-full origin-left transition-transform duration-300 ease-out"
+                className="h-full w-full rounded-full origin-left transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
               />
             </div>
           </div>
