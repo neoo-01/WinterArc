@@ -402,56 +402,35 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       ctx.clearRect(0, 0, width, height);
       const {
         isDark,
-        inkRgb,
-        accentRgb,
         crystalASprite,
         crystalBSprite,
         flurrySprite,
         bokehSprite,
       } = visuals;
 
-      // Subtle atmospheric frost glow following the pointer
-      if (pointerSmooth.active) {
-        const auraRadius = isDark ? 250 : 220;
-        const grad = ctx.createRadialGradient(
-          pointerSmooth.x,
-          pointerSmooth.y,
-          0,
-          pointerSmooth.x,
-          pointerSmooth.y,
-          auraRadius
-        );
-        grad.addColorStop(0, rgbStr(accentRgb, isDark ? 0.14 : 0.18));
-        grad.addColorStop(0.52, rgbStr(inkRgb, isDark ? 0.04 : 0.045));
-        grad.addColorStop(1, rgbStr(inkRgb, 0));
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(pointerSmooth.x, pointerSmooth.y, auraRadius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
       // Draw multi-layer snowfall with pre-rendered rotating crystal & bokeh sprites
+      // (Zero background fog blob behind the cursor — only crisp air-wake swirl & crystal glint)
       for (let i = 0; i < particles.length; i += 1) {
         const p = particles[i];
-        // Delicate crystalline facet twinkle
+        // Delicate crystalline facet twinkle, subtly crisper right next to the pointer
         const twinkle = 0.78 + 0.22 * Math.sin(p.glintPhase);
-        const alpha = Math.min(0.94, p.baseAlpha * twinkle + p.glow * 0.38);
+        const alpha = Math.min(0.96, p.baseAlpha * twinkle + p.glow * 0.44);
 
         if (p.kind === 'flurry') {
-          const drawR = (p.baseRadius + p.glow * 0.9) * 2.1;
+          const drawR = (p.baseRadius + p.glow * 0.95) * 2.1;
           ctx.globalAlpha = alpha * (isDark ? 0.9 : 0.78);
           ctx.drawImage(flurrySprite, p.x - drawR, p.y - drawR, drawR * 2, drawR * 2);
         } else if (p.kind === 'bokeh') {
-          const drawR = (p.baseRadius + p.glow * 1.4) * 2.1;
+          const drawR = (p.baseRadius + p.glow * 1.35) * 2.1;
           ctx.globalAlpha = alpha * (isDark ? 0.78 : 0.72);
           ctx.drawImage(bokehSprite, p.x - drawR, p.y - drawR, drawR * 2, drawR * 2);
         } else {
           const sprite = p.kind === 'crystalA' ? crystalASprite : crystalBSprite;
-          const drawR = (p.baseRadius + p.glow * 1.6) * 1.75;
+          const drawR = (p.baseRadius + p.glow * 1.65) * 1.75;
           ctx.save();
           ctx.translate(p.x, p.y);
           ctx.rotate(p.rotation);
-          ctx.globalAlpha = alpha * (isDark ? 0.92 : 0.78);
+          ctx.globalAlpha = alpha * (isDark ? 0.94 : 0.8);
           ctx.drawImage(sprite, -drawR, -drawR, drawR * 2, drawR * 2);
           ctx.restore();
         }

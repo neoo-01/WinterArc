@@ -2,14 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Check, Palette } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
-import type { GradientPreset, NaamJapGlowPreset, ThemePreference } from '../types';
+import type { GradientPreset, NaamJapGlowPreset, ThemePreference, UiGlowPreset } from '../types';
 import {
   GRADIENT_PRESETS,
   NAAM_JAP_GLOW_PRESETS,
   PALETTE_ACCENTS,
+  UI_GLOW_PRESETS,
   resolveAccentPair,
   resolveGradientPreset,
   resolveNaamJapGlow,
+  resolveUiGlow,
 } from '../utils/themePalette';
 import {
   MODAL_BACKDROP_MOTION,
@@ -275,7 +277,68 @@ export const ThemeOnboardingModal: React.FC<ThemeOnboardingModalProps> = ({
                   </div>
                 </section>
 
-                {/* 4. Naam Jap Orb Glow (only shown when Naam Jap was enabled in Step 2) */}
+                {/* 4. Hover & Button Glow */}
+                <section aria-label="Hover and button glow color" className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--text)]">
+                      Hover &amp; button glow
+                    </span>
+                    <span className="text-[11px] text-[var(--muted)]">
+                      {resolveUiGlow(settings?.uiGlow).label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {UI_GLOW_PRESETS.map((opt) => {
+                      const activeId: UiGlowPreset = resolveUiGlow(settings?.uiGlow).id;
+                      const isSelected = activeId === opt.id;
+                      const swatchStyle: React.CSSProperties =
+                        opt.id === 'theme'
+                          ? {
+                              background: 'var(--accent-ink)',
+                              boxShadow:
+                                '0 0 8px color-mix(in srgb, var(--accent-ink) 60%, transparent)',
+                            }
+                          : opt.id === 'off'
+                          ? { background: 'transparent' }
+                          : {
+                              background: opt.swatchHex,
+                              boxShadow: `0 0 8px ${opt.swatchHex}99`,
+                            };
+
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-onboarding-ui-glow={opt.id}
+                          aria-pressed={isSelected}
+                          onClick={() => saveSettings({ uiGlow: opt.id })}
+                          className={`glow-btn h-9 px-2.5 rounded-xl border text-xs font-medium flex items-center gap-2 cursor-pointer text-left transition-colors ${
+                            isSelected
+                              ? 'border-[var(--ui-glow)] bg-[var(--bg)] text-[var(--text)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            style={swatchStyle}
+                            className={`h-3 w-3 rounded-full shrink-0 ${
+                              opt.id === 'off' ? 'border border-dashed border-[var(--muted)]' : ''
+                            }`}
+                          />
+                          <span className="truncate flex-1">{opt.label}</span>
+                          {isSelected && (
+                            <Check
+                              className="w-3.5 h-3.5 shrink-0 text-[var(--ui-glow)]"
+                              strokeWidth={2.2}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* 5. Naam Jap Orb Glow (only shown when Naam Jap was enabled in Step 2) */}
                 {naamJapEnabled && (
                   <section aria-label="Naam Jap orb glow" className="space-y-2">
                     <div className="flex items-baseline justify-between gap-2">

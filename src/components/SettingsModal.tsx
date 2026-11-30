@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, Check, Download, LogOut, Plus, RotateCcw, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Download, LogOut, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import { PWAInstallButton } from './PWAInstallButton';
 import { InteractiveTiltCard } from './InteractiveTiltCard';
@@ -11,7 +11,7 @@ import {
   MODAL_CARD_MOTION,
   MODAL_CARD_STYLE,
 } from '../utils/modalMotion';
-import type { DayKey, Goal, Sex, UiGlowPreset, Unit } from '../types';
+import type { DayKey, Goal, Sex, Unit } from '../types';
 import {
   calculateSuggestedTargets,
   cmToFtIn,
@@ -21,7 +21,6 @@ import {
   lbsToKg,
   toLocalDateKey,
 } from '../utils/calculations';
-import { resolveUiGlow, UI_GLOW_PRESETS } from '../utils/themePalette';
 import {
   AMBIENT_MOTION_EVENT,
   applyAmbientMotionToDom,
@@ -409,70 +408,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
                 {u}
               </button>
             ))}
-          </div>
-        </section>
-
-        {/* Hover & Button Glow Color */}
-        <section className="space-y-3 pt-2 border-t border-[var(--border)]" aria-label="Hover and button glow color">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[var(--muted)] shrink-0" strokeWidth={1.6} />
-              <div>
-                <div className="text-sm font-medium">Hover &amp; button glow</div>
-                <div className="text-xs text-[var(--muted)]">
-                  Pick the glow color for tabs, Dashboard cards, and buttons
-                </div>
-              </div>
-            </div>
-            <span className="text-xs font-medium text-[var(--muted)] whitespace-nowrap">
-              {resolveUiGlow(settings?.uiGlow).label}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {UI_GLOW_PRESETS.map((opt) => {
-              const activeId: UiGlowPreset = resolveUiGlow(settings?.uiGlow).id;
-              const isSelected = activeId === opt.id;
-              const swatchStyle: React.CSSProperties =
-                opt.id === 'theme'
-                  ? {
-                      background: 'var(--accent-ink)',
-                      boxShadow: '0 0 10px color-mix(in srgb, var(--accent-ink) 60%, transparent)',
-                    }
-                  : opt.id === 'off'
-                  ? {
-                      background: 'transparent',
-                    }
-                  : {
-                      background: opt.swatchHex,
-                      boxShadow: `0 0 10px ${opt.swatchHex}99`,
-                    };
-
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-ui-glow-option={opt.id}
-                  aria-pressed={isSelected}
-                  onClick={() => saveSettings({ uiGlow: opt.id })}
-                  className={`glow-btn h-10 px-2.5 rounded-xl border text-xs font-medium flex items-center gap-2 cursor-pointer text-left ${
-                    isSelected
-                      ? 'border-[var(--ui-glow)] bg-[var(--bg)] text-[var(--text)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={swatchStyle}
-                    className={`h-3.5 w-3.5 rounded-full shrink-0 flex items-center justify-center ${
-                      opt.id === 'off' ? 'border border-dashed border-[var(--muted)]' : ''
-                    }`}
-                  />
-                  <span className="truncate flex-1">{opt.label}</span>
-                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-[var(--ui-glow)]" strokeWidth={2.2} />}
-                </button>
-              );
-            })}
           </div>
         </section>
 

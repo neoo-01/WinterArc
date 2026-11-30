@@ -16,6 +16,7 @@ import { computeMagneticOffset } from '../utils/pointerMotion';
 import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { WelcomeAmbientCanvas } from './WelcomeAmbientCanvas';
 import { WelcomeFeatureShowcase } from './WelcomeFeatureShowcase';
+import { WinterFrostCap } from './WinterFrostCap';
 
 export const SignInScreen: React.FC = () => {
   const { signIn, authError } = useGymData();
@@ -141,7 +142,7 @@ export const SignInScreen: React.FC = () => {
       {/* Multi-Layer Realistic Winter Snowfall Canvas */}
       <WelcomeAmbientCanvas particleCount={98} />
 
-      {/* Parallax Atmospheric Winter Light Orbs */}
+      {/* Parallax Atmospheric Winter Sky Horizon Glow (clean open-air depth, zero corner blobs) */}
       <div
         ref={bgOrbRef}
         aria-hidden="true"
@@ -152,14 +153,14 @@ export const SignInScreen: React.FC = () => {
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(48% 42% at 76% 18%, color-mix(in srgb, var(--accent) 28%, transparent) 0%, transparent 70%)',
+              'radial-gradient(88% 46% at 50% -4%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, color-mix(in srgb, var(--accent-ink) 8%, transparent) 44%, transparent 76%)',
           }}
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(44% 38% at 16% 84%, color-mix(in srgb, var(--accent-ink) 14%, transparent) 0%, transparent 72%)',
+              'linear-gradient(to top, color-mix(in srgb, var(--accent) 11%, transparent) 0%, transparent 24%)',
           }}
         />
       </div>
@@ -188,10 +189,10 @@ export const SignInScreen: React.FC = () => {
         </button>
       </header>
 
-      {/* Single-Viewport Visual Hero + Fixed-Wrapper 3D Tilt Sign-In Card */}
+      {/* Single-Viewport Visual Hero + Frosted 3D Tilt Sign-In Card */}
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-5 sm:py-8 flex items-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-14 items-center">
-          {/* Left: Concise Headline + 4 Sculpted Live Animated Visual Tiles */}
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
+          {/* Left: Concise Headline + 4 Frosted Live Animated Visual Tiles */}
           <motion.section
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
@@ -211,7 +212,7 @@ export const SignInScreen: React.FC = () => {
             <WelcomeFeatureShowcase />
           </motion.section>
 
-          {/* Right: Fixed-Wrapper Apple-Style Frosted Glass 3D Tilt + Specular Sheen Sign-In Card */}
+          {/* Right: Frosted Winter Glass 3D Tilt + Hanging Icicles Sign-In Card */}
           <motion.section
             initial={{ opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -220,8 +221,12 @@ export const SignInScreen: React.FC = () => {
           >
             <InteractiveTiltCard
               size="compact"
-              className="surface-card bg-[var(--surface)]/84 backdrop-blur-xl border border-[var(--border)]/95 shadow-[0_20px_50px_-28px_rgba(16,24,36,0.22),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.09)] p-6 sm:p-8"
+              overflowVisible
+              className="surface-card rounded-2xl bg-[var(--surface)]/84 backdrop-blur-xl border border-[var(--border)]/95 shadow-[0_20px_50px_-28px_rgba(16,24,36,0.22),inset_0_1px_0_rgba(255,255,255,0.68)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.12)] px-6 pt-8 pb-6 sm:px-8 sm:pt-9 sm:pb-8"
             >
+              {/* Sculpted Snow Shelf & Delicate Translucent Glass Icicles */}
+              <WinterFrostCap variant="signin" />
+
               <div className="relative z-10 space-y-6">
                 <div className="space-y-1.5">
                   <h2 className="text-xl sm:text-[1.35rem] font-semibold tracking-[-0.02em] text-[var(--text)]">
@@ -252,7 +257,7 @@ export const SignInScreen: React.FC = () => {
                     onClick={handleSignIn}
                     disabled={signingIn}
                     style={{ willChange: 'transform' }}
-                    className="glow-btn-primary w-full h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-semibold tracking-[-0.01em] inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--accent-ink)_55%,transparent),inset_0_1px_0_rgba(255,255,255,0.38)]"
+                    className="glow-btn-primary wa-cta-shine w-full h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-semibold tracking-[-0.01em] inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--accent-ink)_55%,transparent),inset_0_1px_0_rgba(255,255,255,0.42)]"
                   >
                     <span className="w-6 h-6 rounded-full bg-white flex items-center justify-center shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.1)]">
                       <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">

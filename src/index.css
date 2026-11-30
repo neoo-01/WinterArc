@@ -728,6 +728,71 @@ html[data-ambient-motion="off"] .wa-reveal-sheen {
   animation: wa-plate-spin 26s linear infinite;
 }
 
+/* Live hover/tap reactions on the 4 login feature tiles */
+.wa-tile-active .wa-dumbbell-lift,
+.group:hover .wa-dumbbell-lift {
+  animation-duration: 1.55s;
+}
+
+.wa-tile-active .wa-dumbbell-shadow,
+.group:hover .wa-dumbbell-shadow {
+  animation-duration: 1.55s;
+}
+
+.wa-tile-active .wa-mini-wave-front,
+.group:hover .wa-mini-wave-front {
+  animation-duration: 1.65s;
+}
+
+.wa-tile-active .wa-mini-wave-back,
+.group:hover .wa-mini-wave-back {
+  animation-duration: 2.35s;
+}
+
+.wa-tile-active .wa-plate-spin,
+.group:hover .wa-plate-spin {
+  animation-duration: 11s;
+}
+
+.wa-tile-active .wa-mala-orbit,
+.group:hover .wa-mala-orbit {
+  animation-duration: 12s;
+}
+
+.wa-tile-active .nj-aura-soft,
+.group:hover .nj-aura-soft {
+  opacity: 1;
+  filter: brightness(1.14);
+}
+
+/* Sleek specular shine sweep across the primary Google CTA button on hover */
+.wa-cta-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.wa-cta-shine::before {
+  content: '';
+  position: absolute;
+  inset: -10% auto -10% 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.36) 48%,
+    transparent 100%
+  );
+  transform: translate3d(-165%, 0, 0) skewX(-18deg);
+  opacity: 0;
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+.wa-cta-shine:hover::before {
+  transform: translate3d(340%, 0, 0) skewX(-18deg);
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wa-dumbbell-lift,
   .wa-dumbbell-shadow,
@@ -738,6 +803,10 @@ html[data-ambient-motion="off"] .wa-reveal-sheen {
   .wa-plate-spin,
   .wa-mala-orbit {
     animation: none !important;
+  }
+
+  .wa-cta-shine::before {
+    display: none !important;
   }
 }
 

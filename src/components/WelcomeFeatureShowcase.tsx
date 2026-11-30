@@ -1,9 +1,10 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { computeMagneticOffset } from '../utils/pointerMotion';
+import { WinterFrostCap, type FrostVariant } from './WinterFrostCap';
 
 interface FeatureVisualItem {
-  id: string;
+  id: Exclude<FrostVariant, 'signin'>;
   title: string;
   tag: string;
   accentTint: string;
@@ -383,35 +384,50 @@ const MagneticVisualTile: React.FC<{
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
+  const rimRef = useRef<HTMLDivElement | null>(null);
+  const [tapActive, setTapActive] = useState(false);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'touch') return;
     const wrap = wrapRef.current;
     const card = cardRef.current;
     const sheen = sheenRef.current;
+    const rim = rimRef.current;
     if (!wrap || !card) return;
     const rect = wrap.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    const pull = computeMagneticOffset(nx, ny, 4.8);
+    const pull = computeMagneticOffset(nx, ny, 4.5);
     card.style.transition = 'transform 110ms ease-out, border-color 180ms ease';
     card.style.transform = `translate3d(${pull.x}px, ${pull.y - 2}px, 0)`;
+
+    const px = (((nx + 1) * 0.5) * 100).toFixed(1);
+    const py = (((ny + 1) * 0.5) * 100).toFixed(1);
     if (sheen) {
-      const px = (((nx + 1) * 0.5) * 100).toFixed(1);
-      const py = (((ny + 1) * 0.5) * 100).toFixed(1);
       sheen.style.opacity = '1';
-      sheen.style.background = `radial-gradient(210px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 24%, transparent), transparent 72%)`;
+      sheen.style.background = `radial-gradient(180px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 14%, transparent), transparent 72%)`;
+    }
+    if (rim) {
+      rim.style.opacity = '1';
+      rim.style.background = `radial-gradient(190px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 78%, white 22%), transparent 66%)`;
     }
   };
 
   const handlePointerLeave = () => {
     const card = cardRef.current;
     const sheen = sheenRef.current;
+    const rim = rimRef.current;
     if (card) {
       card.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease';
       card.style.transform = 'translate3d(0px, 0px, 0)';
     }
     if (sheen) sheen.style.opacity = '0';
+    if (rim) rim.style.opacity = '0';
+  };
+
+  const handleTap = () => {
+    setTapActive(true);
+    window.setTimeout(() => setTapActive(false), 1200);
   };
 
   return (
@@ -424,20 +440,43 @@ const MagneticVisualTile: React.FC<{
         ref={wrapRef}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
+        onClick={handleTap}
       >
         <div
           ref={cardRef}
           data-magnetic-tile={item.id}
           style={{ willChange: 'transform' }}
-          className="group relative overflow-hidden rounded-2xl border border-[var(--border)]/90 bg-[var(--surface)]/78 backdrop-blur-md hover:border-[var(--accent-ink)]/45 shadow-[0_1px_2px_rgba(16,24,36,0.03),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_4px_18px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.07)] p-2.5 sm:p-4 flex items-center gap-2.5 sm:gap-4 cursor-default select-none transition-colors"
+          className={`group relative overflow-visible rounded-2xl border border-[var(--border)]/90 bg-[var(--surface)]/80 backdrop-blur-md hover:border-[var(--accent-ink)]/45 shadow-[0_4px_16px_-10px_rgba(16,24,36,0.08),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_10px_24px_-14px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.09)] px-2.5 pt-3.5 pb-2.5 sm:px-4 sm:pt-4.5 sm:pb-4 flex items-center gap-2.5 sm:gap-4 cursor-default select-none transition-colors ${tapActive ? 'wa-tile-active' : ''}`}
         >
+          {/* Clipped interior sheen + razor-thin 1px precision cursor border light */}
           <div
-            ref={sheenRef}
             aria-hidden="true"
-            style={{ opacity: 0, transition: 'opacity 220ms ease' }}
-            className="pointer-events-none absolute inset-0 z-0"
-          />
-          <div className="relative z-10 h-12 w-12 sm:h-16 sm:w-16 rounded-xl bg-[var(--bg)]/85 border border-[var(--border)]/80 shadow-[inset_0_1px_3px_rgba(16,24,36,0.04)] dark:shadow-[inset_0_1px_4px_rgba(0,0,0,0.35)] flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
+            className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
+          >
+            <div
+              ref={sheenRef}
+              style={{ opacity: 0, transition: 'opacity 220ms ease' }}
+              className="absolute inset-0"
+            />
+            <div
+              ref={rimRef}
+              style={{
+                opacity: 0,
+                transition: 'opacity 200ms ease',
+                padding: '1px',
+                WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                WebkitMaskComposite: 'xor',
+                mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                maskComposite: 'exclude',
+              }}
+              className="absolute inset-0 rounded-[inherit]"
+            />
+          </div>
+
+          {/* Sculpted Winter Snow Shelf & Slim Translucent Glass Icicles */}
+          <WinterFrostCap variant={item.id} />
+
+          <div className="relative z-10 h-12 w-12 sm:h-16 sm:w-16 rounded-xl bg-[var(--bg)]/85 border border-[var(--border)]/80 shadow-[inset_0_1px_3px_rgba(16,24,36,0.04)] dark:shadow-[inset_0_1px_4px_rgba(0,0,0,0.35)] flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-[1.06]">
             {item.visual}
           </div>
           <div className="relative z-10 min-w-0">
@@ -458,7 +497,7 @@ export const WelcomeFeatureShowcase: React.FC = () => {
   return (
     <div
       data-welcome-showcase="true"
-      className="grid grid-cols-2 gap-3 sm:gap-4"
+      className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4 sm:gap-y-5"
     >
       {FEATURE_VISUALS.map((item, idx) => (
         <MagneticVisualTile key={item.id} item={item} delay={0.12 + idx * 0.07} />

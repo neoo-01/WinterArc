@@ -2,14 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, RotateCcw } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
-import type { GradientPreset, NaamJapGlowPreset, ThemePreference } from '../types';
+import type { GradientPreset, NaamJapGlowPreset, ThemePreference, UiGlowPreset } from '../types';
 import {
   GRADIENT_PRESETS,
   NAAM_JAP_GLOW_PRESETS,
   PALETTE_ACCENTS,
+  UI_GLOW_PRESETS,
   resolveAccentPair,
   resolveGradientPreset,
   resolveNaamJapGlow,
+  resolveUiGlow,
 } from '../utils/themePalette';
 
 export const CustomizeTab: React.FC = () => {
@@ -83,7 +85,7 @@ export const CustomizeTab: React.FC = () => {
             </h2>
           </div>
           <span
-            className="accent-fill px-3.5 py-2 text-xs font-medium text-[var(--accent-fg)] shrink-0"
+            className="glow-btn-primary accent-fill px-3.5 py-2 text-xs font-medium text-[var(--accent-fg)] shrink-0 cursor-default"
             style={{ borderRadius: `${Math.max(8, currentRadius - 2)}px` }}
           >
             Primary button
@@ -230,6 +232,72 @@ export const CustomizeTab: React.FC = () => {
                   style={{ backgroundColor: hex }}
                 />
                 <span className="truncate">{acc.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Hover & Button Glow */}
+      <section
+        aria-label="Hover and button glow color"
+        className="surface-card border border-[var(--border)] p-5 space-y-3"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold">Hover &amp; button glow</h2>
+            <p className="text-xs text-[var(--muted)]">
+              Pick the glow color for tabs, Dashboard cards, and buttons
+            </p>
+          </div>
+          <span className="text-xs font-medium text-[var(--muted)] whitespace-nowrap">
+            {resolveUiGlow(settings?.uiGlow).label}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {UI_GLOW_PRESETS.map((opt) => {
+            const activeId: UiGlowPreset = resolveUiGlow(settings?.uiGlow).id;
+            const isSelected = activeId === opt.id;
+            const swatchStyle: React.CSSProperties =
+              opt.id === 'theme'
+                ? {
+                    background: 'var(--accent-ink)',
+                    boxShadow: '0 0 10px color-mix(in srgb, var(--accent-ink) 60%, transparent)',
+                  }
+                : opt.id === 'off'
+                ? {
+                    background: 'transparent',
+                  }
+                : {
+                    background: opt.swatchHex,
+                    boxShadow: `0 0 10px ${opt.swatchHex}99`,
+                  };
+
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-ui-glow-option={opt.id}
+                aria-pressed={isSelected}
+                onClick={() => saveSettings({ uiGlow: opt.id })}
+                className={`glow-btn h-11 px-3 rounded-xl border text-xs font-medium flex items-center gap-2.5 cursor-pointer text-left transition-colors ${
+                  isSelected
+                    ? 'border-[var(--ui-glow)] bg-[var(--bg)] text-[var(--text)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  style={swatchStyle}
+                  className={`h-3.5 w-3.5 rounded-full shrink-0 flex items-center justify-center ${
+                    opt.id === 'off' ? 'border border-dashed border-[var(--muted)]' : ''
+                  }`}
+                />
+                <span className="truncate flex-1">{opt.label}</span>
+                {isSelected && (
+                  <Check className="w-3.5 h-3.5 shrink-0 text-[var(--ui-glow)]" strokeWidth={2.2} />
+                )}
               </button>
             );
           })}

@@ -21,6 +21,8 @@ export interface InteractiveTiltCardProps {
   disabled?: boolean;
   /** Optional sheen tint color (defaults to theme --accent) */
   sheenColor?: string;
+  /** Allow outer decorative accents (like hanging frost icicles) to extend past card bounds while keeping sheen clipped */
+  overflowVisible?: boolean;
   role?: React.AriaRole;
   'aria-modal'?: boolean | 'true' | 'false';
   'aria-label'?: string;
@@ -51,13 +53,12 @@ function isTiltSuppressed(): boolean {
 }
 
 /**
- * Reusable Apple-style interactive 3D tilt + specular cursor sheen surface.
+ * Reusable Apple-style interactive 3D tilt + precision border-light & soft glass sheen surface.
  *
- * Key architectural fix:
+ * Key architectural guarantees:
  * - The OUTER wrapper never transforms, so `getBoundingClientRect()` stays 100% stable
  *   near both the top and bottom edges (zero edge jitter or clipped bottom hover).
- * - The specular sheen sits on an absolute overlay decoupled from content spacing,
- *   keeping top & bottom padding perfectly symmetrical.
+ * - Precision 1px edge highlight traces the card rim closest to the pointer without muddy fog.
  */
 export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   size = 'compact',
@@ -67,6 +68,7 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   style,
   disabled = false,
   sheenColor = 'var(--accent)',
+  overflowVisible = false,
   role,
   'aria-modal': ariaModal,
   'aria-label': ariaLabel,
@@ -80,16 +82,18 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
+  const rimRef = useRef<HTMLDivElement | null>(null);
 
   const maxDeg = getCalibratedTiltMaxDeg(size);
-  const sheenSize = size === 'large' ? 420 : size === 'medium' ? 340 : 290;
-  const sheenStrength = size === 'large' ? '16%' : size === 'medium' ? '20%' : '24%';
+  const sheenSize = size === 'large' ? 320 : size === 'medium' ? 260 : 210;
+  const sheenStrength = size === 'large' ? '10%' : size === 'medium' ? '12%' : '14%';
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disabled || e.pointerType === 'touch' || isTiltSuppressed()) return;
     const wrapper = wrapperRef.current;
     const surface = surfaceRef.current;
     const sheen = sheenRef.current;
+    const rim = rimRef.current;
     if (!wrapper || !surface) return;
 
     // Measure the FIXED outer wrapper so top & bottom edges behave symmetrically
@@ -104,21 +108,25 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
 
     if (sheen) {
       sheen.style.opacity = '1';
-      sheen.style.background = `radial-gradient(${sheenSize}px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} ${sheenStrength}, white 8%), transparent 68%)`;
+      sheen.style.background = `radial-gradient(${sheenSize}px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} ${sheenStrength}, white 6%), transparent 68%)`;
+    }
+    if (rim) {
+      rim.style.opacity = '1';
+      rim.style.background = `radial-gradient(240px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} 72%, white 28%), transparent 65%)`;
     }
   };
 
   const handlePointerLeave = () => {
     const surface = surfaceRef.current;
     const sheen = sheenRef.current;
+    const rim = rimRef.current;
     if (surface) {
       surface.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
       surface.style.transform =
         'perspective(1200px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0)';
     }
-    if (sheen) {
-      sheen.style.opacity = '0';
-    }
+    if (sheen) sheen.style.opacity = '0';
+    if (rim) rim.style.opacity = '0';
   };
 
   const sharedSurfaceProps = {
@@ -133,16 +141,33 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
       ...style,
       willChange: 'transform',
     },
-    className: `relative overflow-hidden ${className}`,
+    className: `relative ${overflowVisible ? 'overflow-visible' : 'overflow-hidden'} ${className}`,
   };
 
   const sheenOverlay = (
     <div
-      ref={sheenRef}
       aria-hidden="true"
-      style={{ opacity: 0, transition: 'opacity 260ms ease' }}
-      className="pointer-events-none absolute inset-0 rounded-[inherit] z-0"
-    />
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
+    >
+      <div
+        ref={sheenRef}
+        style={{ opacity: 0, transition: 'opacity 260ms ease' }}
+        className="absolute inset-0"
+      />
+      <div
+        ref={rimRef}
+        style={{
+          opacity: 0,
+          transition: 'opacity 220ms ease',
+          padding: '1px',
+          WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+          WebkitMaskComposite: 'xor',
+          mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+          maskComposite: 'exclude',
+        }}
+        className="absolute inset-0 rounded-[inherit]"
+      />
+    </div>
   );
 
   return (
