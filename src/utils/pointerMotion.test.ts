@@ -61,9 +61,10 @@ test('winter snowfall seeds varied snowflake layers, drifts on wind, tumbles, an
   );
 
   const kinds = new Set(particles.map((p) => p.kind));
-  assert.ok(kinds.has('crystalA'), 'should include dendritic snowflakes');
-  assert.ok(kinds.has('crystalB'), 'should include star crystal snowflakes');
-  assert.ok(kinds.has('flurry'), 'should include distant snow flurry grains');
+  assert.ok(kinds.has('far'), 'should include distant pinpoint snow specks');
+  assert.ok(kinds.has('flakeA'), 'should include soft organic mid-ground snowflakes (A)');
+  assert.ok(kinds.has('flakeB'), 'should include soft organic mid-ground snowflakes (B)');
+  assert.ok(kinds.has('dust'), 'should include fine diamond dust ice motes');
   assert.ok(kinds.has('bokeh'), 'should include foreground out-of-focus snow puffs');
 
   const windA = computeWinterWind(0);

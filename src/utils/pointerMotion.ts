@@ -18,7 +18,7 @@ export interface MagneticOffset {
 
 export type TiltCardSize = 'compact' | 'medium' | 'large';
 
-export type SnowflakeKind = 'flurry' | 'crystalA' | 'crystalB' | 'bokeh';
+export type SnowflakeKind = 'far' | 'flakeA' | 'flakeB' | 'bokeh' | 'dust';
 
 export interface AmbientParticle {
   x: number;
@@ -30,7 +30,7 @@ export interface AmbientParticle {
   phase: number;
   swayAmp: number;
   swayFreq: number;
-  depth: number; // 0.32..1.0 (far flurry -> mid crystal -> near foreground)
+  depth: number; // 0.24..1.0 (far specks -> mid natural flakes -> near bokeh)
   glow: number; // 0..1 proximity illumination
   kind: SnowflakeKind;
   rotation: number;
@@ -104,25 +104,26 @@ export function computeMagneticOffset(
 }
 
 /**
- * Computes the global winter breeze velocity (px/s) at time `timeSec` so flakes
- * ride natural swelling gusts together rather than falling straight down in isolation.
+ * Computes the global diagonal winter breeze velocity (px/s) at time `timeSec` so flakes
+ * sweep smoothly together on natural swelling gusts rather than dropping flat vertically.
  */
 export function computeWinterWind(timeSec: number): number {
-  return 16 + Math.sin(timeSec * 0.34) * 12 + Math.sin(timeSec * 0.87 + 1.1) * 5.5;
+  return 26 + Math.sin(timeSec * 0.28) * 13 + Math.sin(timeSec * 0.74 + 1.3) * 6;
 }
 
 /**
- * Deterministically seeds a 3-layer realistic winter snowfall field across `[0..width, 0..height]`:
- * - Far flurry: fine distant snow grains drifting slowly on the breeze
- * - Mid dendritic crystals (`crystalA`, `crystalB`): 6-pointed snowflakes that flutter and tumble
- * - Near foreground bokeh puffs: soft out-of-focus snow drifting closer to the camera
+ * Deterministically seeds a 4-layer cinematic depth-of-field winter snowfall field:
+ * - `far`: tiny distant pinpoint snow specks drifting slowly in the background
+ * - `flakeA` / `flakeB`: natural, soft-edged organic mid-ground snowflakes fluttering on the breeze
+ * - `bokeh`: dreamy out-of-focus foreground snow puffs gliding closer to the lens
+ * - `dust`: ultra-fine cold "diamond dust" ice motes that faintly glint and fade
  */
 export function createAmbientParticles(
   count: number,
   width: number,
   height: number
 ): AmbientParticle[] {
-  const safeCount = Math.max(0, Math.min(160, Math.floor(count)));
+  const safeCount = Math.max(0, Math.min(180, Math.floor(count)));
   const w = Math.max(1, width);
   const h = Math.max(1, height);
   const out: AmbientParticle[] = [];
@@ -146,57 +147,67 @@ export function createAmbientParticles(
     let spinSpeed: number;
 
     if (roll < 0.36) {
-      // Layer 1: Distant crisp snow flurry
-      kind = 'flurry';
-      depth = 0.32 + nextRand() * 0.24;
-      baseRadius = 1.2 + nextRand() * 1.4;
-      baseAlpha = 0.26 + nextRand() * 0.28;
-      vy = 11 + nextRand() * 12;
-      windFactor = 0.55 + nextRand() * 0.35;
-      swayAmp = 8 + nextRand() * 11;
-      spinSpeed = (nextRand() - 0.5) * 0.4;
-    } else if (roll < 0.64) {
-      // Layer 2a: Detailed 6-branch dendritic snowflake crystal
-      kind = 'crystalA';
-      depth = 0.55 + nextRand() * 0.32;
-      baseRadius = 4.2 + nextRand() * 4.4;
-      baseAlpha = 0.36 + nextRand() * 0.38;
-      vy = 15 + nextRand() * 16;
-      windFactor = 0.85 + nextRand() * 0.45;
-      swayAmp = 14 + nextRand() * 18;
-      spinSpeed = (nextRand() < 0.5 ? -1 : 1) * (0.28 + nextRand() * 0.58);
-    } else if (roll < 0.86) {
-      // Layer 2b: Delicate 6-petal star crystal
-      kind = 'crystalB';
-      depth = 0.52 + nextRand() * 0.34;
-      baseRadius = 3.8 + nextRand() * 3.8;
-      baseAlpha = 0.34 + nextRand() * 0.36;
-      vy = 14 + nextRand() * 15;
-      windFactor = 0.8 + nextRand() * 0.5;
-      swayAmp = 13 + nextRand() * 17;
-      spinSpeed = (nextRand() < 0.5 ? -1 : 1) * (0.24 + nextRand() * 0.52);
+      // Layer 1: Distant crisp snow specks
+      kind = 'far';
+      depth = 0.26 + nextRand() * 0.22;
+      baseRadius = 0.9 + nextRand() * 1.1;
+      baseAlpha = 0.22 + nextRand() * 0.26;
+      vy = 11 + nextRand() * 11;
+      windFactor = 0.45 + nextRand() * 0.3;
+      swayAmp = 6 + nextRand() * 8;
+      spinSpeed = (nextRand() - 0.5) * 0.3;
+    } else if (roll < 0.58) {
+      // Layer 2a: Soft organic natural mid-depth snowflake (cluster variant A)
+      kind = 'flakeA';
+      depth = 0.52 + nextRand() * 0.26;
+      baseRadius = 2.2 + nextRand() * 2.1;
+      baseAlpha = 0.34 + nextRand() * 0.34;
+      vy = 17 + nextRand() * 15;
+      windFactor = 0.78 + nextRand() * 0.4;
+      swayAmp = 11 + nextRand() * 14;
+      spinSpeed = (nextRand() < 0.5 ? -1 : 1) * (0.25 + nextRand() * 0.5);
+    } else if (roll < 0.78) {
+      // Layer 2b: Soft organic natural mid-depth snowflake (cluster variant B)
+      kind = 'flakeB';
+      depth = 0.5 + nextRand() * 0.28;
+      baseRadius = 2.0 + nextRand() * 1.9;
+      baseAlpha = 0.32 + nextRand() * 0.32;
+      vy = 16 + nextRand() * 14;
+      windFactor = 0.75 + nextRand() * 0.42;
+      swayAmp = 10 + nextRand() * 13;
+      spinSpeed = (nextRand() < 0.5 ? -1 : 1) * (0.22 + nextRand() * 0.46);
+    } else if (roll < 0.89) {
+      // Layer 3: Subtle shimmering diamond dust ice motes
+      kind = 'dust';
+      depth = 0.4 + nextRand() * 0.45;
+      baseRadius = 0.85 + nextRand() * 0.75;
+      baseAlpha = 0.24 + nextRand() * 0.36;
+      vy = 9 + nextRand() * 10;
+      windFactor = 0.65 + nextRand() * 0.45;
+      swayAmp = 8 + nextRand() * 10;
+      spinSpeed = 0;
     } else {
-      // Layer 3: Soft foreground out-of-focus snow bokeh
+      // Layer 4: Dreamy out-of-focus foreground snow bokeh puffs
       kind = 'bokeh';
-      depth = 0.84 + nextRand() * 0.16;
-      baseRadius = 5.5 + nextRand() * 5.2;
-      baseAlpha = 0.16 + nextRand() * 0.18;
-      vy = 22 + nextRand() * 18;
-      windFactor = 1.05 + nextRand() * 0.45;
-      swayAmp = 16 + nextRand() * 16;
-      spinSpeed = (nextRand() - 0.5) * 0.25;
+      depth = 0.86 + nextRand() * 0.14;
+      baseRadius = 6.5 + nextRand() * 6.5;
+      baseAlpha = 0.1 + nextRand() * 0.12;
+      vy = 25 + nextRand() * 18;
+      windFactor = 1.08 + nextRand() * 0.38;
+      swayAmp = 14 + nextRand() * 14;
+      spinSpeed = (nextRand() - 0.5) * 0.18;
     }
 
     out.push({
       x: nextRand() * w,
       y: nextRand() * h,
-      vx: (nextRand() - 0.4) * 7 * depth,
+      vx: (nextRand() - 0.35) * 6 * depth,
       vy,
       baseRadius,
       baseAlpha,
       phase: nextRand() * Math.PI * 2,
       swayAmp,
-      swayFreq: 0.72 + nextRand() * 0.78,
+      swayFreq: 0.68 + nextRand() * 0.72,
       depth,
       glow: 0,
       kind,

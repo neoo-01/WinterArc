@@ -9,7 +9,7 @@ import {
 import { subscribeTouchPointer } from '../utils/touchPointer';
 
 interface WelcomeAmbientCanvasProps {
-  /** Number of multi-layer winter snowflakes (auto-scaled on mobile) */
+  /** Number of multi-layer winter snow particles (auto-scaled on mobile) */
   particleCount?: number;
 }
 
@@ -44,15 +44,15 @@ function rgbStr(rgb: [number, number, number], alpha: number): string {
 }
 
 /**
- * Pre-renders a delicate 6-branch dendritic ice crystal onto an offscreen canvas.
- * Drawn once per theme change and blitted with rotation via drawImage for locked 60–120fps.
+ * Pre-renders a natural, soft-edged organic snowflake cluster (zero geometric star clipart).
+ * Built from subtly offset feathered puffs so every tumbling flake feels like real snow in camera focus.
  */
-function buildDendriticSnowflakeSprite(
-  strokeRgb: [number, number, number],
-  glowRgb: [number, number, number],
-  isDark: boolean
+function buildOrganicFlakeSprite(
+  coreRgb: [number, number, number],
+  rimRgb: [number, number, number],
+  lobes: ReadonlyArray<{ dx: number; dy: number; r: number; a: number }>
 ): HTMLCanvasElement {
-  const size = 64;
+  const size = 40;
   const half = size / 2;
   const off = document.createElement('canvas');
   off.width = size;
@@ -60,69 +60,51 @@ function buildDendriticSnowflakeSprite(
   const ctx = off.getContext('2d');
   if (!ctx) return off;
 
-  // Soft powdery frost halo behind crystal center
-  const halo = ctx.createRadialGradient(half, half, 0, half, half, half * 0.92);
-  halo.addColorStop(0, rgbStr(isDark ? [255, 255, 255] : glowRgb, isDark ? 0.45 : 0.34));
-  halo.addColorStop(0.45, rgbStr(glowRgb, isDark ? 0.16 : 0.13));
-  halo.addColorStop(1, rgbStr(glowRgb, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, size, size);
-
-  ctx.translate(half, half);
-  ctx.shadowColor = rgbStr(isDark ? [230, 244, 255] : glowRgb, isDark ? 0.65 : 0.45);
-  ctx.shadowBlur = 4;
-  ctx.strokeStyle = rgbStr(strokeRgb, isDark ? 0.94 : 0.78);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  const armLen = half * 0.68;
-  for (let i = 0; i < 6; i += 1) {
-    ctx.save();
-    ctx.rotate((i * Math.PI) / 3);
-
-    // Primary crystalline spine
-    ctx.lineWidth = 1.65;
+  for (let i = 0; i < lobes.length; i += 1) {
+    const lobe = lobes[i];
+    const cx = half + lobe.dx;
+    const cy = half + lobe.dy;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, lobe.r);
+    grad.addColorStop(0, rgbStr(coreRgb, lobe.a));
+    grad.addColorStop(0.45, rgbStr(coreRgb, lobe.a * 0.62));
+    grad.addColorStop(0.76, rgbStr(rimRgb, lobe.a * 0.2));
+    grad.addColorStop(1, rgbStr(rimRgb, 0));
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, -armLen);
-    ctx.stroke();
-
-    // Inner chevron branches
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(0, -armLen * 0.42);
-    ctx.lineTo(-armLen * 0.26, -armLen * 0.6);
-    ctx.moveTo(0, -armLen * 0.42);
-    ctx.lineTo(armLen * 0.26, -armLen * 0.6);
-
-    // Outer delicate chevron branches
-    ctx.moveTo(0, -armLen * 0.72);
-    ctx.lineTo(-armLen * 0.19, -armLen * 0.87);
-    ctx.moveTo(0, -armLen * 0.72);
-    ctx.lineTo(armLen * 0.19, -armLen * 0.87);
-    ctx.stroke();
-
-    ctx.restore();
+    ctx.arc(cx, cy, lobe.r, 0, Math.PI * 2);
+    ctx.fill();
   }
-
-  // Luminous snow-powder core
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.94)';
-  ctx.beginPath();
-  ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
-  ctx.fill();
 
   return off;
 }
 
-/**
- * Pre-renders a second organic snowflake crystal variety (6-petal stellar plate crystal)
- * so falling snowflakes feel genuinely natural rather than cloned stamps.
- */
-function buildStarSnowflakeSprite(
-  strokeRgb: [number, number, number],
-  glowRgb: [number, number, number],
-  isDark: boolean
+/** Pre-renders a tiny crisp distant background snow speck. */
+function buildFarSpeckSprite(
+  coreRgb: [number, number, number],
+  outerRgb: [number, number, number]
+): HTMLCanvasElement {
+  const size = 20;
+  const half = size / 2;
+  const off = document.createElement('canvas');
+  off.width = size;
+  off.height = size;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, rgbStr(coreRgb, 0.95));
+  grad.addColorStop(0.38, rgbStr(coreRgb, 0.64));
+  grad.addColorStop(0.74, rgbStr(outerRgb, 0.16));
+  grad.addColorStop(1, rgbStr(outerRgb, 0));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return off;
+}
+
+/** Pre-renders a dreamy, out-of-focus foreground snow bokeh puff (film depth of field). */
+function buildBokehSnowSprite(
+  coreRgb: [number, number, number],
+  outerRgb: [number, number, number]
 ): HTMLCanvasElement {
   const size = 64;
   const half = size / 2;
@@ -132,114 +114,61 @@ function buildStarSnowflakeSprite(
   const ctx = off.getContext('2d');
   if (!ctx) return off;
 
-  const halo = ctx.createRadialGradient(half, half, 0, half, half, half * 0.88);
-  halo.addColorStop(0, rgbStr(isDark ? [255, 255, 255] : glowRgb, isDark ? 0.4 : 0.28));
-  halo.addColorStop(0.5, rgbStr(glowRgb, isDark ? 0.12 : 0.1));
-  halo.addColorStop(1, rgbStr(glowRgb, 0));
-  ctx.fillStyle = halo;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, rgbStr(coreRgb, 0.62));
+  grad.addColorStop(0.35, rgbStr(coreRgb, 0.34));
+  grad.addColorStop(0.68, rgbStr(outerRgb, 0.11));
+  grad.addColorStop(1, rgbStr(outerRgb, 0));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return off;
+}
+
+/** Pre-renders a crisp micro diamond-dust ice glint pinpoint. */
+function buildDiamondDustSprite(
+  coreRgb: [number, number, number],
+  glintRgb: [number, number, number]
+): HTMLCanvasElement {
+  const size = 28;
+  const half = size / 2;
+  const off = document.createElement('canvas');
+  off.width = size;
+  off.height = size;
+  const ctx = off.getContext('2d');
+  if (!ctx) return off;
+
+  // Soft pinpoint cold glow
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half * 0.72);
+  grad.addColorStop(0, rgbStr(coreRgb, 1));
+  grad.addColorStop(0.28, rgbStr(glintRgb, 0.55));
+  grad.addColorStop(1, rgbStr(glintRgb, 0));
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  ctx.translate(half, half);
-  ctx.shadowColor = rgbStr(isDark ? [230, 244, 255] : glowRgb, isDark ? 0.6 : 0.4);
-  ctx.shadowBlur = 3.5;
-  ctx.strokeStyle = rgbStr(strokeRgb, isDark ? 0.9 : 0.74);
-  ctx.fillStyle = rgbStr(isDark ? [255, 255, 255] : strokeRgb, isDark ? 0.34 : 0.22);
+  // Ultra-delicate micro-specular cross (sub-pixel thin so it reads as cold ice dust, not a star)
+  ctx.strokeStyle = rgbStr(coreRgb, 0.65);
+  ctx.lineWidth = 0.85;
   ctx.lineCap = 'round';
-
-  const armLen = half * 0.64;
-
-  // Delicate hexagonal core ring
-  ctx.lineWidth = 1.25;
   ctx.beginPath();
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i * Math.PI) / 3;
-    const px = Math.cos(a) * (armLen * 0.35);
-    const py = Math.sin(a) * (armLen * 0.35);
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
+  ctx.moveTo(half - 5.5, half);
+  ctx.lineTo(half + 5.5, half);
+  ctx.moveTo(half, half - 5.5);
+  ctx.lineTo(half, half + 5.5);
   ctx.stroke();
 
-  // 6 fine tapered crystal rays with crystalline tips
-  for (let i = 0; i < 6; i += 1) {
-    ctx.save();
-    ctx.rotate((i * Math.PI) / 3);
-    ctx.lineWidth = 1.45;
-    ctx.beginPath();
-    ctx.moveTo(0, -armLen * 0.3);
-    ctx.lineTo(0, -armLen);
-    ctx.stroke();
-
-    // Small diamond crystal tip
-    ctx.beginPath();
-    ctx.moveTo(0, -armLen * 0.64);
-    ctx.lineTo(-armLen * 0.15, -armLen * 0.78);
-    ctx.moveTo(0, -armLen * 0.64);
-    ctx.lineTo(armLen * 0.15, -armLen * 0.78);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  return off;
-}
-
-/** Pre-renders a crisp distant snow flurry grain. */
-function buildFlurrySprite(
-  coreRgb: [number, number, number],
-  outerRgb: [number, number, number]
-): HTMLCanvasElement {
-  const size = 24;
-  const half = size / 2;
-  const off = document.createElement('canvas');
-  off.width = size;
-  off.height = size;
-  const ctx = off.getContext('2d');
-  if (!ctx) return off;
-
-  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-  grad.addColorStop(0, rgbStr(coreRgb, 1));
-  grad.addColorStop(0.4, rgbStr(coreRgb, 0.75));
-  grad.addColorStop(0.72, rgbStr(outerRgb, 0.24));
-  grad.addColorStop(1, rgbStr(outerRgb, 0));
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  return off;
-}
-
-/** Pre-renders a soft, dreamy out-of-focus foreground snow bokeh puff. */
-function buildSoftSnowBokehSprite(
-  coreRgb: [number, number, number],
-  outerRgb: [number, number, number]
-): HTMLCanvasElement {
-  const size = 56;
-  const half = size / 2;
-  const off = document.createElement('canvas');
-  off.width = size;
-  off.height = size;
-  const ctx = off.getContext('2d');
-  if (!ctx) return off;
-
-  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-  grad.addColorStop(0, rgbStr(coreRgb, 0.78));
-  grad.addColorStop(0.38, rgbStr(outerRgb, 0.36));
-  grad.addColorStop(0.72, rgbStr(outerRgb, 0.11));
-  grad.addColorStop(1, rgbStr(outerRgb, 0));
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
   return off;
 }
 
 /**
- * Realistic multi-layer winter snowfall canvas:
- * - Far drifting snow flurry grains
- * - Mid-depth 6-pointed dendritic & stellar ice crystals that gently tumble on a breathing winter breeze
- * - Foreground soft out-of-focus snow puffs with depth parallax
- * - Interactive cursor air-wake swirl & soft frost glint
+ * Cinematic depth-of-field winter snowfall canvas:
+ * - Far pinpoint snow specks drifting gently in the distance
+ * - Soft-edged natural organic mid-ground snowflakes riding a diagonal winter breeze
+ * - Subtle asynchronous diamond-dust ice motes catching cold light
+ * - Dreamy out-of-focus foreground snow bokeh puffs
+ * - Invisible cursor & single-finger winter air-wake (zero cursor glow blob or drawn trail)
  */
 export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
-  particleCount = 96,
+  particleCount = 112,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -270,35 +199,54 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
         isDark ? [146, 198, 240] : [176, 214, 242]
       );
 
-      // In dark mode: moonlit snow white; in light mode: crisp glacial ice-blue blended with theme ink
-      const crystalStrokeRgb: [number, number, number] = isDark
+      // Dark mode: pure moonlit winter white; Light mode: crisp cool glacier-slate so snow reads naturally on pale skies
+      const flakeCoreRgb: [number, number, number] = isDark
         ? [244, 249, 255]
         : [
-            Math.round(inkRgb[0] * 0.55 + 112 * 0.45),
-            Math.round(inkRgb[1] * 0.55 + 158 * 0.45),
-            Math.round(inkRgb[2] * 0.55 + 196 * 0.45),
+            Math.round(inkRgb[0] * 0.44 + 148 * 0.56),
+            Math.round(inkRgb[1] * 0.44 + 180 * 0.56),
+            Math.round(inkRgb[2] * 0.44 + 210 * 0.56),
           ];
 
-      const flurryCoreRgb: [number, number, number] = isDark
-        ? [246, 250, 255]
+      const flakeRimRgb: [number, number, number] = isDark
+        ? [194, 224, 250]
         : [
-            Math.round(inkRgb[0] * 0.48 + 135 * 0.52),
-            Math.round(inkRgb[1] * 0.48 + 174 * 0.52),
-            Math.round(inkRgb[2] * 0.48 + 208 * 0.52),
+            Math.round(accentRgb[0] * 0.72 + 120 * 0.28),
+            Math.round(accentRgb[1] * 0.72 + 165 * 0.28),
+            Math.round(accentRgb[2] * 0.72 + 205 * 0.28),
           ];
 
       const bokehCoreRgb: [number, number, number] = isDark
-        ? [235, 245, 255]
-        : [255, 255, 255];
+        ? [232, 244, 255]
+        : [
+            Math.round(inkRgb[0] * 0.26 + 188 * 0.74),
+            Math.round(inkRgb[1] * 0.26 + 212 * 0.74),
+            Math.round(inkRgb[2] * 0.26 + 234 * 0.74),
+          ];
+
+      const dustCoreRgb: [number, number, number] = isDark
+        ? [255, 255, 255]
+        : [
+            Math.round(inkRgb[0] * 0.62 + 125 * 0.38),
+            Math.round(inkRgb[1] * 0.62 + 170 * 0.38),
+            Math.round(inkRgb[2] * 0.62 + 212 * 0.38),
+          ];
 
       return {
         isDark,
-        inkRgb,
-        accentRgb,
-        crystalASprite: buildDendriticSnowflakeSprite(crystalStrokeRgb, accentRgb, isDark),
-        crystalBSprite: buildStarSnowflakeSprite(crystalStrokeRgb, accentRgb, isDark),
-        flurrySprite: buildFlurrySprite(flurryCoreRgb, accentRgb),
-        bokehSprite: buildSoftSnowBokehSprite(bokehCoreRgb, accentRgb),
+        farSprite: buildFarSpeckSprite(flakeCoreRgb, flakeRimRgb),
+        flakeASprite: buildOrganicFlakeSprite(flakeCoreRgb, flakeRimRgb, [
+          { dx: -2.1, dy: -1.4, r: 10.5, a: 0.88 },
+          { dx: 2.6, dy: 0.8, r: 9.2, a: 0.82 },
+          { dx: -0.6, dy: 2.8, r: 8.6, a: 0.74 },
+        ]),
+        flakeBSprite: buildOrganicFlakeSprite(flakeCoreRgb, flakeRimRgb, [
+          { dx: 1.8, dy: -2.0, r: 9.8, a: 0.86 },
+          { dx: -2.4, dy: 1.2, r: 9.4, a: 0.8 },
+          { dx: 1.6, dy: 2.4, r: 7.8, a: 0.7 },
+        ]),
+        bokehSprite: buildBokehSnowSprite(bokehCoreRgb, flakeRimRgb),
+        dustSprite: buildDiamondDustSprite(dustCoreRgb, accentRgb),
       };
     };
 
@@ -311,7 +259,7 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       attributeFilter: ['class', 'style'],
     });
 
-    const getTargetCount = (w: number) => (w < 640 ? Math.min(44, particleCount) : particleCount);
+    const getTargetCount = (w: number) => (w < 640 ? Math.min(54, particleCount) : particleCount);
     let particles: AmbientParticle[] = createAmbientParticles(getTargetCount(width), width, height);
 
     const resize = () => {
@@ -402,48 +350,48 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
           height,
           pointerSmooth,
           dt,
-          185,
+          175,
           elapsedSec,
           pointerVel
         );
-        // Smoothly damp instantaneous pointer velocity between mousemove events
         const velDecay = Math.exp(-dt * 10);
         pointerVel.vx *= velDecay;
         pointerVel.vy *= velDecay;
       }
 
       ctx.clearRect(0, 0, width, height);
-      const {
-        isDark,
-        crystalASprite,
-        crystalBSprite,
-        flurrySprite,
-        bokehSprite,
-      } = visuals;
+      const { isDark, farSprite, flakeASprite, flakeBSprite, bokehSprite, dustSprite } = visuals;
 
-      // Draw multi-layer snowfall with pre-rendered rotating crystal & bokeh sprites
-      // (Zero background fog blob behind the cursor — only crisp air-wake swirl & crystal glint)
       for (let i = 0; i < particles.length; i += 1) {
         const p = particles[i];
-        // Delicate crystalline facet twinkle, subtly crisper right next to the pointer
-        const twinkle = 0.78 + 0.22 * Math.sin(p.glintPhase);
-        const alpha = Math.min(0.96, p.baseAlpha * twinkle + p.glow * 0.44);
 
-        if (p.kind === 'flurry') {
-          const drawR = (p.baseRadius + p.glow * 0.95) * 2.1;
-          ctx.globalAlpha = alpha * (isDark ? 0.9 : 0.78);
-          ctx.drawImage(flurrySprite, p.x - drawR, p.y - drawR, drawR * 2, drawR * 2);
+        if (p.kind === 'far') {
+          const twinkle = 0.84 + 0.16 * Math.sin(p.glintPhase);
+          const alpha = Math.min(0.86, p.baseAlpha * twinkle + p.glow * 0.32);
+          const drawR = (p.baseRadius + p.glow * 0.6) * 2.15;
+          ctx.globalAlpha = alpha * (isDark ? 0.88 : 0.74);
+          ctx.drawImage(farSprite, p.x - drawR, p.y - drawR, drawR * 2, drawR * 2);
         } else if (p.kind === 'bokeh') {
-          const drawR = (p.baseRadius + p.glow * 1.35) * 2.1;
-          ctx.globalAlpha = alpha * (isDark ? 0.78 : 0.72);
+          const alpha = Math.min(0.42, p.baseAlpha + p.glow * 0.12);
+          const drawR = (p.baseRadius + p.glow * 1.1) * 2.1;
+          ctx.globalAlpha = alpha * (isDark ? 0.82 : 0.68);
           ctx.drawImage(bokehSprite, p.x - drawR, p.y - drawR, drawR * 2, drawR * 2);
+        } else if (p.kind === 'dust') {
+          // Subtle intermittent diamond-dust glint (only a few tiny motes catch light at once)
+          const pulse = Math.pow(Math.max(0, Math.sin(p.glintPhase * 0.85)), 5);
+          const alpha = Math.min(0.95, p.baseAlpha * (0.28 + pulse * 1.35) + p.glow * 0.52);
+          const drawR = (p.baseRadius * (2.6 + pulse * 1.9) + p.glow * 1.4);
+          ctx.globalAlpha = alpha * (isDark ? 0.92 : 0.72);
+          ctx.drawImage(dustSprite, p.x - drawR, p.y - drawR, drawR * 2, drawR * 2);
         } else {
-          const sprite = p.kind === 'crystalA' ? crystalASprite : crystalBSprite;
-          const drawR = (p.baseRadius + p.glow * 1.65) * 1.75;
+          const sprite = p.kind === 'flakeA' ? flakeASprite : flakeBSprite;
+          const twinkle = 0.86 + 0.14 * Math.sin(p.glintPhase);
+          const alpha = Math.min(0.92, p.baseAlpha * twinkle + p.glow * 0.36);
+          const drawR = (p.baseRadius + p.glow * 0.9) * 2.15;
           ctx.save();
           ctx.translate(p.x, p.y);
           ctx.rotate(p.rotation);
-          ctx.globalAlpha = alpha * (isDark ? 0.94 : 0.8);
+          ctx.globalAlpha = alpha * (isDark ? 0.92 : 0.78);
           ctx.drawImage(sprite, -drawR, -drawR, drawR * 2, drawR * 2);
           ctx.restore();
         }

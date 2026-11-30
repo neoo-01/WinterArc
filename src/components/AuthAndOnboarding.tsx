@@ -175,10 +175,10 @@ export const SignInScreen: React.FC = () => {
       data-welcome-landing="true"
       className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)] overflow-hidden"
     >
-      {/* Multi-Layer Realistic Winter Snowfall Canvas */}
-      <WelcomeAmbientCanvas particleCount={98} />
+      {/* Cinematic Depth-of-Field Winter Snowfall Canvas */}
+      <WelcomeAmbientCanvas particleCount={112} />
 
-      {/* Parallax Atmospheric Winter Sky Horizon Glow (clean open-air depth, zero corner blobs) */}
+      {/* Quiet Cold Winter Sky Wash (subtle atmospheric depth in both dark moonlit night & crisp light morning) */}
       <div
         ref={bgOrbRef}
         aria-hidden="true"
@@ -186,17 +186,24 @@ export const SignInScreen: React.FC = () => {
         className="pointer-events-none fixed inset-[-40px] z-[1]"
       >
         <div
-          className="absolute inset-0"
+          className="wa-sky-breathe absolute inset-0"
           style={{
             background:
-              'radial-gradient(88% 46% at 50% -4%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, color-mix(in srgb, var(--accent-ink) 8%, transparent) 44%, transparent 76%)',
+              'radial-gradient(95% 54% at 50% -8%, color-mix(in srgb, var(--accent) 28%, transparent) 0%, color-mix(in srgb, var(--accent-ink) 10%, transparent) 46%, transparent 78%)',
           }}
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(to top, color-mix(in srgb, var(--accent) 11%, transparent) 0%, transparent 24%)',
+              'radial-gradient(60% 34% at 84% 12%, color-mix(in srgb, var(--accent) 12%, transparent) 0%, transparent 70%)',
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(to top, color-mix(in srgb, var(--accent) 10%, transparent) 0%, transparent 24%)',
           }}
         />
       </div>
@@ -257,9 +264,10 @@ export const SignInScreen: React.FC = () => {
           >
             <InteractiveTiltCard
               size="compact"
-              className="surface-card rounded-2xl bg-[var(--surface)]/84 backdrop-blur-xl border border-[var(--border)]/95 shadow-[0_20px_50px_-28px_rgba(16,24,36,0.22),inset_0_1px_0_rgba(255,255,255,0.68)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.12)] p-6 sm:p-8"
+              frostOnHover
+              className="wa-frost-card surface-card rounded-2xl bg-[var(--surface)]/84 backdrop-blur-xl border border-[var(--border)]/95 shadow-[0_20px_50px_-28px_rgba(16,24,36,0.22),inset_0_1px_0_rgba(255,255,255,0.68)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.12)] p-6 sm:p-8"
             >
-              {/* Architectural Internal Hoarfrost Corners & Chilled Rim */}
+              {/* Soft Settled Snow Dusting Along Top Rim */}
               <WinterFrostCap variant="signin" />
 
               <div className="relative z-10 space-y-6">

@@ -406,6 +406,7 @@ const MagneticVisualTile: React.FC<{
   const cardRef = useRef<HTMLDivElement | null>(null);
   const visualBoxRef = useRef<HTMLDivElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
+  const frostVeilRef = useRef<HTMLDivElement | null>(null);
   const rimRef = useRef<HTMLDivElement | null>(null);
   const touchHoveringRef = useRef(false);
   const appliedRateRef = useRef(1);
@@ -423,6 +424,7 @@ const MagneticVisualTile: React.FC<{
       const wrap = wrapRef.current;
       const card = cardRef.current;
       const sheen = sheenRef.current;
+      const frostVeil = frostVeilRef.current;
       const rim = rimRef.current;
       if (!wrap || !card) return;
       const rect = wrap.getBoundingClientRect();
@@ -431,18 +433,25 @@ const MagneticVisualTile: React.FC<{
       const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
       const pull = computeMagneticOffset(nx, ny, 4.5);
-      card.style.transition = 'transform 110ms ease-out, border-color 180ms ease';
+      card.style.transition = 'transform 110ms ease-out, border-color 200ms ease';
       card.style.transform = `translate3d(${pull.x}px, ${pull.y - 2}px, 0)`;
+      card.setAttribute('data-frost-active', 'true');
 
       const px = (((nx + 1) * 0.5) * 100).toFixed(1);
       const py = (((ny + 1) * 0.5) * 100).toFixed(1);
       if (sheen) {
         sheen.style.opacity = '1';
-        sheen.style.background = `radial-gradient(180px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 14%, transparent), transparent 72%)`;
+        sheen.style.background = `radial-gradient(200px circle at ${px}% ${py}%, rgba(236, 248, 255, 0.22) 0%, color-mix(in srgb, ${item.accentTint} 18%, transparent) 42%, transparent 74%)`;
+      }
+      if (frostVeil) {
+        const frostMask = `radial-gradient(195px circle at ${px}% ${py}%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.48) 46%, transparent 78%)`;
+        frostVeil.style.opacity = '1';
+        frostVeil.style.webkitMaskImage = frostMask;
+        frostVeil.style.maskImage = frostMask;
       }
       if (rim) {
         rim.style.opacity = '1';
-        rim.style.background = `radial-gradient(190px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 78%, white 22%), transparent 66%)`;
+        rim.style.background = `radial-gradient(210px circle at ${px}% ${py}%, rgba(255, 255, 255, 0.92) 0%, color-mix(in srgb, ${item.accentTint} 82%, white 18%) 40%, transparent 68%)`;
       }
 
       syncRate(1.85);
@@ -453,13 +462,16 @@ const MagneticVisualTile: React.FC<{
   const resetHover = useCallback(() => {
     const card = cardRef.current;
     const sheen = sheenRef.current;
+    const frostVeil = frostVeilRef.current;
     const rim = rimRef.current;
     if (card) {
       card.style.transition =
-        'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease';
+        'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), border-color 240ms ease';
       card.style.transform = 'translate3d(0px, 0px, 0)';
+      card.removeAttribute('data-frost-active');
     }
     if (sheen) sheen.style.opacity = '0';
+    if (frostVeil) frostVeil.style.opacity = '0';
     if (rim) rim.style.opacity = '0';
     syncRate(1);
   }, [syncRate]);
@@ -540,23 +552,28 @@ const MagneticVisualTile: React.FC<{
           data-magnetic-tile={item.id}
           data-touch-hover={tileActive ? 'true' : undefined}
           style={{ willChange: 'transform' }}
-          className={`group relative overflow-hidden rounded-2xl border border-[var(--border)]/90 bg-[var(--surface)]/80 backdrop-blur-md hover:border-[var(--accent-ink)]/45 shadow-[0_4px_16px_-10px_rgba(16,24,36,0.08),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_10px_24px_-14px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.09)] px-3 py-3 sm:px-4 sm:py-4 flex items-center gap-2.5 sm:gap-4 cursor-default select-none transition-colors ${tileActive ? 'wa-tile-active border-[var(--accent-ink)]/45' : ''}`}
+          className={`group wa-frost-card relative overflow-hidden rounded-2xl border border-[var(--border)]/90 bg-[var(--surface)]/80 backdrop-blur-md hover:border-[var(--accent-ink)]/45 shadow-[0_4px_16px_-10px_rgba(16,24,36,0.08),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_10px_24px_-14px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.09)] px-3 py-3 sm:px-4 sm:py-4 flex items-center gap-2.5 sm:gap-4 cursor-default select-none transition-colors ${tileActive ? 'wa-tile-active border-[var(--accent-ink)]/45' : ''}`}
         >
-          {/* Clipped interior sheen + razor-thin 1px precision cursor border light */}
+          {/* Clipped interior frost sheen + localized frozen condensation veil + razor-thin icy rim */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
           >
             <div
               ref={sheenRef}
-              style={{ opacity: 0, transition: 'opacity 220ms ease' }}
+              style={{ opacity: 0, transition: 'opacity 260ms ease' }}
               className="absolute inset-0"
+            />
+            <div
+              ref={frostVeilRef}
+              style={{ opacity: 0, transition: 'opacity 340ms ease' }}
+              className="wa-frost-condensation absolute inset-0 rounded-[inherit]"
             />
             <div
               ref={rimRef}
               style={{
                 opacity: 0,
-                transition: 'opacity 200ms ease',
+                transition: 'opacity 220ms ease',
                 padding: '1px',
                 WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
                 WebkitMaskComposite: 'xor',
@@ -567,7 +584,7 @@ const MagneticVisualTile: React.FC<{
             />
           </div>
 
-          {/* Architectural Internal Hoarfrost Corner & Chilled Rim */}
+          {/* Soft Settled Snow Dusting Along Top Rim */}
           <WinterFrostCap variant={item.id} />
 
           <div
