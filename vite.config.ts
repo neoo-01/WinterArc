@@ -11,8 +11,10 @@ function computeIconVersionHash(): string {
   const iconFiles = [
     'public/pwa-192x192.png',
     'public/pwa-512x512.png',
+    'public/pwa-maskable-192x192.png',
     'public/pwa-maskable-512x512.png',
     'public/apple-touch-icon.png',
+    'public/favicon.ico',
     'public/icon.svg',
   ];
   for (const relPath of iconFiles) {
@@ -27,7 +29,6 @@ function computeIconVersionHash(): string {
 
 export default defineConfig(() => {
   const iconVersion = computeIconVersionHash();
-  const vQuery = `?v=${iconVersion}`;
 
   return {
     define: {
@@ -38,7 +39,8 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['apple-touch-icon.png', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        useCredentials: true,
+        includeAssets: [],
         manifest: {
           id: '/',
           name: 'WinterArc',
@@ -47,23 +49,30 @@ export default defineConfig(() => {
           theme_color: '#1D1A17',
           background_color: '#141210',
           display: 'standalone',
+          orientation: 'portrait',
           start_url: '/',
           scope: '/',
           icons: [
             {
-              src: `/pwa-192x192.png${vQuery}`,
+              src: '/pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: `/pwa-512x512.png${vQuery}`,
+              src: '/pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: `/pwa-maskable-512x512.png${vQuery}`,
+              src: '/pwa-maskable-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -80,23 +89,11 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
+          type: 'module',
+          suppressWarnings: true,
         },
       }),
-      {
-        name: 'version-pwa-icon-links',
-        transformIndexHtml: {
-          order: 'post',
-          handler(html: string) {
-            return html
-              .replace(/href="\/apple-touch-icon\.png"/g, `href="/apple-touch-icon.png${vQuery}"`)
-              .replace(/href="\/pwa-192x192\.png"/g, `href="/pwa-192x192.png${vQuery}"`)
-              .replace(/href="\/pwa-512x512\.png"/g, `href="/pwa-512x512.png${vQuery}"`)
-              .replace(/href="\/icon\.svg"/g, `href="/icon.svg${vQuery}"`)
-              .replace(/href="\/manifest\.webmanifest"/g, `href="/manifest.webmanifest${vQuery}"`);
-          },
-        },
-      },
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
