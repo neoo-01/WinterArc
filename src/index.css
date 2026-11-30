@@ -276,12 +276,14 @@
   box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--ui-glow) 44%, transparent);
 }
 
-.interactive-card:hover {
+.interactive-card:hover,
+.interactive-card[data-touch-hover="true"] {
   transform: translate3d(0, -4px, 0);
   border-color: var(--ui-glow);
 }
 
-.interactive-card:hover::after {
+.interactive-card:hover::after,
+.interactive-card[data-touch-hover="true"]::after {
   opacity: 1;
 }
 
@@ -301,15 +303,18 @@
   box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--ui-glow) 44%, transparent);
 }
 
-.nav-tab-btn:hover {
+.nav-tab-btn:hover,
+.nav-tab-btn[data-touch-hover="true"] {
   transform: translate3d(0, -2.5px, 0);
 }
 
-.nav-tab-btn:not(.accent-fill):hover {
+.nav-tab-btn:not(.accent-fill):hover,
+.nav-tab-btn:not(.accent-fill)[data-touch-hover="true"] {
   background-color: color-mix(in srgb, var(--ui-glow) 11%, var(--bg));
 }
 
-.nav-tab-btn:hover::after {
+.nav-tab-btn:hover::after,
+.nav-tab-btn[data-touch-hover="true"]::after {
   opacity: 1;
 }
 
@@ -340,12 +345,14 @@
   box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--ui-glow) 42%, transparent);
 }
 
-.glow-btn:hover {
+.glow-btn:hover,
+.glow-btn[data-touch-hover="true"] {
   transform: translate3d(0, -2px, 0);
   border-color: color-mix(in srgb, var(--ui-glow) 75%, var(--border));
 }
 
-.glow-btn:hover::after {
+.glow-btn:hover::after,
+.glow-btn[data-touch-hover="true"]::after {
   opacity: 1;
 }
 
@@ -364,12 +371,14 @@
   box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--ui-glow) 52%, transparent);
 }
 
-.glow-btn-primary:hover {
+.glow-btn-primary:hover,
+.glow-btn-primary[data-touch-hover="true"] {
   transform: translate3d(0, -2.5px, 0);
   filter: brightness(1.04);
 }
 
-.glow-btn-primary:hover::after {
+.glow-btn-primary:hover::after,
+.glow-btn-primary[data-touch-hover="true"]::after {
   opacity: 1;
 }
 
@@ -389,12 +398,14 @@
   box-shadow: 0 8px 16px -8px color-mix(in srgb, var(--ui-glow) 44%, transparent);
 }
 
-.glow-tile:hover {
+.glow-tile:hover,
+.glow-tile[data-touch-hover="true"] {
   transform: translate3d(0, -3px, 0);
   border-color: var(--ui-glow);
 }
 
-.glow-tile:hover::after {
+.glow-tile:hover::after,
+.glow-tile[data-touch-hover="true"]::after {
   opacity: 1;
 }
 
@@ -415,13 +426,15 @@
   box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--ui-glow) 40%, transparent);
 }
 
-.glow-btn-subtle:hover {
+.glow-btn-subtle:hover,
+.glow-btn-subtle[data-touch-hover="true"] {
   transform: translate3d(0, -1.5px, 0);
   background-color: color-mix(in srgb, var(--ui-glow) 12%, transparent);
   border-color: color-mix(in srgb, var(--ui-glow) 45%, transparent);
 }
 
-.glow-btn-subtle:hover::after {
+.glow-btn-subtle:hover::after,
+.glow-btn-subtle[data-touch-hover="true"]::after {
   opacity: 1;
 }
 
@@ -728,44 +741,21 @@ html[data-ambient-motion="off"] .wa-reveal-sheen {
   animation: wa-plate-spin 26s linear infinite;
 }
 
-/* Live hover/tap reactions on the 4 login feature tiles */
-.wa-tile-active .wa-dumbbell-lift,
-.group:hover .wa-dumbbell-lift {
-  animation-duration: 1.55s;
-}
-
-.wa-tile-active .wa-dumbbell-shadow,
-.group:hover .wa-dumbbell-shadow {
-  animation-duration: 1.55s;
-}
-
-.wa-tile-active .wa-mini-wave-front,
-.group:hover .wa-mini-wave-front {
-  animation-duration: 1.65s;
-}
-
-.wa-tile-active .wa-mini-wave-back,
-.group:hover .wa-mini-wave-back {
-  animation-duration: 2.35s;
-}
-
-.wa-tile-active .wa-plate-spin,
-.group:hover .wa-plate-spin {
-  animation-duration: 11s;
-}
-
-.wa-tile-active .wa-mala-orbit,
-.group:hover .wa-mala-orbit {
-  animation-duration: 12s;
-}
-
+/* Smooth non-resetting hover/touch-hover polish on login feature tiles
+ * (Animation speed is smoothly adjusted via Web Animations API updatePlaybackRate
+ * so phase NEVER jumps or stutters when hovering or leaving.) */
 .wa-tile-active .nj-aura-soft,
 .group:hover .nj-aura-soft {
   opacity: 1;
-  filter: brightness(1.14);
+  filter: brightness(1.12);
 }
 
-/* Sleek specular shine sweep across the primary Google CTA button on hover */
+.wa-tile-active .wa-tile-icon-box,
+.group:hover .wa-tile-icon-box {
+  transform: scale(1.06);
+}
+
+/* Sleek specular shine sweep across the primary Google CTA button on hover or single-finger touch */
 .wa-cta-shine {
   position: relative;
   overflow: hidden;
@@ -788,7 +778,8 @@ html[data-ambient-motion="off"] .wa-reveal-sheen {
   transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
 }
 
-.wa-cta-shine:hover::before {
+.wa-cta-shine:hover::before,
+.wa-cta-shine[data-touch-hover="true"]::before {
   transform: translate3d(340%, 0, 0) skewX(-18deg);
   opacity: 1;
 }

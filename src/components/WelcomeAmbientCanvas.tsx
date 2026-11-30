@@ -6,6 +6,7 @@ import {
   type PointerVec2,
   type PointerVelocity,
 } from '../utils/pointerMotion';
+import { subscribeTouchPointer } from '../utils/touchPointer';
 
 interface WelcomeAmbientCanvasProps {
   /** Number of multi-layer winter snowflakes (auto-scaled on mobile) */
@@ -334,28 +335,32 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     const pointerVel: PointerVelocity = { vx: 0, vy: 0 };
     let lastPointerTime = performance.now();
 
-    const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
+    const feedPointerCoords = (clientX: number, clientY: number) => {
       const now = performance.now();
       const dt = Math.max(0.008, (now - lastPointerTime) / 1000);
       lastPointerTime = now;
 
       if (pointerTarget.active) {
-        const instVx = (e.clientX - pointerTarget.x) / dt;
-        const instVy = (e.clientY - pointerTarget.y) / dt;
+        const instVx = (clientX - pointerTarget.x) / dt;
+        const instVy = (clientY - pointerTarget.y) / dt;
         pointerVel.vx = pointerVel.vx * 0.55 + instVx * 0.45;
         pointerVel.vy = pointerVel.vy * 0.55 + instVy * 0.45;
       } else {
-        pointerSmooth.x = e.clientX;
-        pointerSmooth.y = e.clientY;
+        pointerSmooth.x = clientX;
+        pointerSmooth.y = clientY;
         pointerVel.vx = 0;
         pointerVel.vy = 0;
       }
 
-      pointerTarget.x = e.clientX;
-      pointerTarget.y = e.clientY;
+      pointerTarget.x = clientX;
+      pointerTarget.y = clientY;
       pointerTarget.active = true;
       pointerSmooth.active = true;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      feedPointerCoords(e.clientX, e.clientY);
     };
 
     const onPointerLeave = () => {
@@ -364,6 +369,14 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       pointerVel.vx = 0;
       pointerVel.vy = 0;
     };
+
+    const unsubscribeTouch = subscribeTouchPointer((ev) => {
+      if (ev.active) {
+        feedPointerCoords(ev.x, ev.y);
+      } else {
+        onPointerLeave();
+      }
+    });
 
     window.addEventListener('resize', resize, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -456,6 +469,7 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       themeObs.disconnect();
+      unsubscribeTouch();
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onPointerLeave);

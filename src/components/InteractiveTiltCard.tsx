@@ -1,10 +1,11 @@
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { hasAmbientMotionChoice } from '../utils/ambientMotion';
 import {
   computeTiltTransform,
   getCalibratedTiltMaxDeg,
   type TiltCardSize,
 } from '../utils/pointerMotion';
+import { isPointInsideRect, subscribeTouchPointer } from '../utils/touchPointer';
 
 export interface InteractiveTiltCardProps {
   /** Calibrates tilt strength by footprint: compact (4.4°), medium (2.2°), large (1.35°) */
@@ -17,11 +18,11 @@ export interface InteractiveTiltCardProps {
   className?: string;
   /** Inline style applied to the inner surface card */
   style?: React.CSSProperties;
-  /** Disable tilt explicitly (also auto-disabled on touch, reduced motion, and explicit Low-GPU mode) */
+  /** Disable tilt explicitly (also auto-disabled on reduced motion and explicit Low-GPU mode) */
   disabled?: boolean;
   /** Optional sheen tint color (defaults to theme --accent) */
   sheenColor?: string;
-  /** Allow outer decorative accents (like hanging frost icicles) to extend past card bounds while keeping sheen clipped */
+  /** Allow outer decorative accents to extend past card bounds while keeping sheen clipped */
   overflowVisible?: boolean;
   role?: React.AriaRole;
   'aria-modal'?: boolean | 'true' | 'false';
@@ -59,6 +60,7 @@ function isTiltSuppressed(): boolean {
  * - The OUTER wrapper never transforms, so `getBoundingClientRect()` stays 100% stable
  *   near both the top and bottom edges (zero edge jitter or clipped bottom hover).
  * - Precision 1px edge highlight traces the card rim closest to the pointer without muddy fog.
+ * - Supports both desktop mouse pointers and single-finger mobile touch-as-hover glides.
  */
 export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   size = 'compact',
@@ -83,40 +85,44 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   const surfaceRef = useRef<HTMLElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
   const rimRef = useRef<HTMLDivElement | null>(null);
+  const touchHoveringRef = useRef(false);
 
   const maxDeg = getCalibratedTiltMaxDeg(size);
   const sheenSize = size === 'large' ? 320 : size === 'medium' ? 260 : 210;
   const sheenStrength = size === 'large' ? '10%' : size === 'medium' ? '12%' : '14%';
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (disabled || e.pointerType === 'touch' || isTiltSuppressed()) return;
-    const wrapper = wrapperRef.current;
-    const surface = surfaceRef.current;
-    const sheen = sheenRef.current;
-    const rim = rimRef.current;
-    if (!wrapper || !surface) return;
+  const applyTiltAtClientPoint = useCallback(
+    (clientX: number, clientY: number) => {
+      if (disabled || isTiltSuppressed()) return;
+      const wrapper = wrapperRef.current;
+      const surface = surfaceRef.current;
+      const sheen = sheenRef.current;
+      const rim = rimRef.current;
+      if (!wrapper || !surface) return;
 
-    // Measure the FIXED outer wrapper so top & bottom edges behave symmetrically
-    const rect = wrapper.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-    const tilt = computeTiltTransform(nx, ny, maxDeg);
+      // Measure the FIXED outer wrapper so top & bottom edges behave symmetrically
+      const rect = wrapper.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
+      const tilt = computeTiltTransform(nx, ny, maxDeg);
 
-    surface.style.transition = 'transform 110ms ease-out';
-    surface.style.transform = `perspective(1200px) rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) translate3d(0, -1px, 0)`;
+      surface.style.transition = 'transform 110ms ease-out';
+      surface.style.transform = `perspective(1200px) rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) translate3d(0, -1px, 0)`;
 
-    if (sheen) {
-      sheen.style.opacity = '1';
-      sheen.style.background = `radial-gradient(${sheenSize}px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} ${sheenStrength}, white 6%), transparent 68%)`;
-    }
-    if (rim) {
-      rim.style.opacity = '1';
-      rim.style.background = `radial-gradient(240px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} 72%, white 28%), transparent 65%)`;
-    }
-  };
+      if (sheen) {
+        sheen.style.opacity = '1';
+        sheen.style.background = `radial-gradient(${sheenSize}px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} ${sheenStrength}, white 6%), transparent 68%)`;
+      }
+      if (rim) {
+        rim.style.opacity = '1';
+        rim.style.background = `radial-gradient(240px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} 72%, white 28%), transparent 65%)`;
+      }
+    },
+    [disabled, maxDeg, sheenColor, sheenSize, sheenStrength]
+  );
 
-  const handlePointerLeave = () => {
+  const resetTilt = useCallback(() => {
     const surface = surfaceRef.current;
     const sheen = sheenRef.current;
     const rim = rimRef.current;
@@ -127,6 +133,36 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
     }
     if (sheen) sheen.style.opacity = '0';
     if (rim) rim.style.opacity = '0';
+  }, []);
+
+  useEffect(() => {
+    if (disabled) return;
+    return subscribeTouchPointer((ev) => {
+      const wrapper = wrapperRef.current;
+      if (!wrapper) return;
+      if (ev.active && !isTiltSuppressed()) {
+        const rect = wrapper.getBoundingClientRect();
+        if (isPointInsideRect(ev.x, ev.y, rect)) {
+          touchHoveringRef.current = true;
+          applyTiltAtClientPoint(ev.x, ev.y);
+          return;
+        }
+      }
+      if (touchHoveringRef.current) {
+        touchHoveringRef.current = false;
+        resetTilt();
+      }
+    });
+  }, [applyTiltAtClientPoint, disabled, resetTilt]);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    applyTiltAtClientPoint(e.clientX, e.clientY);
+  };
+
+  const handlePointerLeave = () => {
+    touchHoveringRef.current = false;
+    resetTilt();
   };
 
   const sharedSurfaceProps = {

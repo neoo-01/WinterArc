@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { computeMagneticOffset } from '../utils/pointerMotion';
+import { isPointInsideRect, subscribeTouchPointer } from '../utils/touchPointer';
 import { WinterFrostCap, type FrostVariant } from './WinterFrostCap';
 
 interface FeatureVisualItem {
@@ -377,57 +378,148 @@ const FEATURE_VISUALS: FeatureVisualItem[] = [
   },
 ];
 
+function setSubtreeAnimationRate(container: HTMLElement | null, rate: number) {
+  if (!container || typeof container.getAnimations !== 'function') return;
+  const animations = container.getAnimations({ subtree: true });
+  for (let i = 0; i < animations.length; i += 1) {
+    const anim = animations[i];
+    // Only adjust continuous CSS keyframe animations (never CSS transitions)
+    if (typeof CSSAnimation !== 'undefined' && !(anim instanceof CSSAnimation)) continue;
+    if (Math.abs(anim.playbackRate - rate) < 0.01) continue;
+    try {
+      if (typeof anim.updatePlaybackRate === 'function') {
+        anim.updatePlaybackRate(rate);
+      } else {
+        anim.playbackRate = rate;
+      }
+    } catch {
+      // Ignore animations in unsupported states
+    }
+  }
+}
+
 const MagneticVisualTile: React.FC<{
   item: FeatureVisualItem;
   delay: number;
 }> = ({ item, delay }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const visualBoxRef = useRef<HTMLDivElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
   const rimRef = useRef<HTMLDivElement | null>(null);
-  const [tapActive, setTapActive] = useState(false);
+  const touchHoveringRef = useRef(false);
+  const appliedRateRef = useRef(1);
+  const tapTimerRef = useRef<number | null>(null);
+  const [tileActive, setTileActive] = useState(false);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch') return;
-    const wrap = wrapRef.current;
-    const card = cardRef.current;
-    const sheen = sheenRef.current;
-    const rim = rimRef.current;
-    if (!wrap || !card) return;
-    const rect = wrap.getBoundingClientRect();
-    const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    const pull = computeMagneticOffset(nx, ny, 4.5);
-    card.style.transition = 'transform 110ms ease-out, border-color 180ms ease';
-    card.style.transform = `translate3d(${pull.x}px, ${pull.y - 2}px, 0)`;
+  const syncRate = useCallback((rate: number) => {
+    if (appliedRateRef.current === rate) return;
+    appliedRateRef.current = rate;
+    setSubtreeAnimationRate(visualBoxRef.current, rate);
+  }, []);
 
-    const px = (((nx + 1) * 0.5) * 100).toFixed(1);
-    const py = (((ny + 1) * 0.5) * 100).toFixed(1);
-    if (sheen) {
-      sheen.style.opacity = '1';
-      sheen.style.background = `radial-gradient(180px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 14%, transparent), transparent 72%)`;
-    }
-    if (rim) {
-      rim.style.opacity = '1';
-      rim.style.background = `radial-gradient(190px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 78%, white 22%), transparent 66%)`;
-    }
-  };
+  const applyHoverAtPoint = useCallback(
+    (clientX: number, clientY: number) => {
+      const wrap = wrapRef.current;
+      const card = cardRef.current;
+      const sheen = sheenRef.current;
+      const rim = rimRef.current;
+      if (!wrap || !card) return;
+      const rect = wrap.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
 
-  const handlePointerLeave = () => {
+      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
+      const pull = computeMagneticOffset(nx, ny, 4.5);
+      card.style.transition = 'transform 110ms ease-out, border-color 180ms ease';
+      card.style.transform = `translate3d(${pull.x}px, ${pull.y - 2}px, 0)`;
+
+      const px = (((nx + 1) * 0.5) * 100).toFixed(1);
+      const py = (((ny + 1) * 0.5) * 100).toFixed(1);
+      if (sheen) {
+        sheen.style.opacity = '1';
+        sheen.style.background = `radial-gradient(180px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 14%, transparent), transparent 72%)`;
+      }
+      if (rim) {
+        rim.style.opacity = '1';
+        rim.style.background = `radial-gradient(190px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 78%, white 22%), transparent 66%)`;
+      }
+
+      syncRate(1.85);
+    },
+    [item.accentTint, syncRate]
+  );
+
+  const resetHover = useCallback(() => {
     const card = cardRef.current;
     const sheen = sheenRef.current;
     const rim = rimRef.current;
     if (card) {
-      card.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease';
+      card.style.transition =
+        'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease';
       card.style.transform = 'translate3d(0px, 0px, 0)';
     }
     if (sheen) sheen.style.opacity = '0';
     if (rim) rim.style.opacity = '0';
+    syncRate(1);
+  }, [syncRate]);
+
+  useEffect(() => {
+    return subscribeTouchPointer((ev) => {
+      const wrap = wrapRef.current;
+      if (!wrap) return;
+      if (ev.active && isPointInsideRect(ev.x, ev.y, wrap.getBoundingClientRect())) {
+        if (!touchHoveringRef.current) {
+          touchHoveringRef.current = true;
+          setTileActive(true);
+        }
+        applyHoverAtPoint(ev.x, ev.y);
+        return;
+      }
+      if (touchHoveringRef.current) {
+        touchHoveringRef.current = false;
+        setTileActive(false);
+        resetHover();
+      }
+    });
+  }, [applyHoverAtPoint, resetHover]);
+
+  useEffect(() => {
+    return () => {
+      if (tapTimerRef.current !== null) {
+        window.clearTimeout(tapTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handlePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    syncRate(1.85);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    applyHoverAtPoint(e.clientX, e.clientY);
+  };
+
+  const handlePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    resetHover();
   };
 
   const handleTap = () => {
-    setTapActive(true);
-    window.setTimeout(() => setTapActive(false), 1200);
+    if (tapTimerRef.current !== null) {
+      window.clearTimeout(tapTimerRef.current);
+    }
+    setTileActive(true);
+    syncRate(1.85);
+    tapTimerRef.current = window.setTimeout(() => {
+      tapTimerRef.current = null;
+      if (!touchHoveringRef.current) {
+        setTileActive(false);
+        syncRate(1);
+      }
+    }, 950);
   };
 
   return (
@@ -438,6 +530,7 @@ const MagneticVisualTile: React.FC<{
     >
       <div
         ref={wrapRef}
+        onPointerEnter={handlePointerEnter}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onClick={handleTap}
@@ -445,8 +538,9 @@ const MagneticVisualTile: React.FC<{
         <div
           ref={cardRef}
           data-magnetic-tile={item.id}
+          data-touch-hover={tileActive ? 'true' : undefined}
           style={{ willChange: 'transform' }}
-          className={`group relative overflow-visible rounded-2xl border border-[var(--border)]/90 bg-[var(--surface)]/80 backdrop-blur-md hover:border-[var(--accent-ink)]/45 shadow-[0_4px_16px_-10px_rgba(16,24,36,0.08),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_10px_24px_-14px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.09)] px-2.5 pt-3.5 pb-2.5 sm:px-4 sm:pt-4.5 sm:pb-4 flex items-center gap-2.5 sm:gap-4 cursor-default select-none transition-colors ${tapActive ? 'wa-tile-active' : ''}`}
+          className={`group relative overflow-hidden rounded-2xl border border-[var(--border)]/90 bg-[var(--surface)]/80 backdrop-blur-md hover:border-[var(--accent-ink)]/45 shadow-[0_4px_16px_-10px_rgba(16,24,36,0.08),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_10px_24px_-14px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.09)] px-3 py-3 sm:px-4 sm:py-4 flex items-center gap-2.5 sm:gap-4 cursor-default select-none transition-colors ${tileActive ? 'wa-tile-active border-[var(--accent-ink)]/45' : ''}`}
         >
           {/* Clipped interior sheen + razor-thin 1px precision cursor border light */}
           <div
@@ -473,10 +567,13 @@ const MagneticVisualTile: React.FC<{
             />
           </div>
 
-          {/* Sculpted Winter Snow Shelf & Slim Translucent Glass Icicles */}
+          {/* Architectural Internal Hoarfrost Corner & Chilled Rim */}
           <WinterFrostCap variant={item.id} />
 
-          <div className="relative z-10 h-12 w-12 sm:h-16 sm:w-16 rounded-xl bg-[var(--bg)]/85 border border-[var(--border)]/80 shadow-[inset_0_1px_3px_rgba(16,24,36,0.04)] dark:shadow-[inset_0_1px_4px_rgba(0,0,0,0.35)] flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-[1.06]">
+          <div
+            ref={visualBoxRef}
+            className="wa-tile-icon-box relative z-10 h-12 w-12 sm:h-16 sm:w-16 rounded-xl bg-[var(--bg)]/85 border border-[var(--border)]/80 shadow-[inset_0_1px_3px_rgba(16,24,36,0.04)] dark:shadow-[inset_0_1px_4px_rgba(0,0,0,0.35)] flex items-center justify-center shrink-0 transition-transform duration-300"
+          >
             {item.visual}
           </div>
           <div className="relative z-10 min-w-0">
@@ -497,7 +594,7 @@ export const WelcomeFeatureShowcase: React.FC = () => {
   return (
     <div
       data-welcome-showcase="true"
-      className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4 sm:gap-y-5"
+      className="grid grid-cols-2 gap-3 sm:gap-4"
     >
       {FEATURE_VISUALS.map((item, idx) => (
         <MagneticVisualTile key={item.id} item={item} delay={0.12 + idx * 0.07} />

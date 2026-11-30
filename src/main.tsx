@@ -10,6 +10,9 @@ import {
   shouldCheckUpdateOnResume,
   shouldTriggerIntroUpdateReload,
 } from './utils/pwaAutoUpdate';
+import { initTouchHoverBridge } from './utils/touchPointer';
+
+initTouchHoverBridge();
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.PROD) {

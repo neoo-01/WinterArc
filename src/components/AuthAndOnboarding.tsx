@@ -13,6 +13,7 @@ import {
 } from '../utils/calculations';
 import { validateOnboardingDraft } from '../utils/naamJap';
 import { computeMagneticOffset } from '../utils/pointerMotion';
+import { isPointInsideRect, subscribeTouchPointer } from '../utils/touchPointer';
 import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { WelcomeAmbientCanvas } from './WelcomeAmbientCanvas';
 import { WelcomeFeatureShowcase } from './WelcomeFeatureShowcase';
@@ -72,11 +73,14 @@ export const SignInScreen: React.FC = () => {
       if (!rafId) rafId = window.requestAnimationFrame(tick);
     };
 
+    const applyViewportPoint = (clientX: number, clientY: number) => {
+      targetX = (clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      targetY = (clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      schedule();
+    };
     const onMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
-      targetX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-      targetY = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
-      schedule();
+      applyViewportPoint(e.clientX, e.clientY);
     };
     const onLeave = () => {
       targetX = 0;
@@ -84,34 +88,66 @@ export const SignInScreen: React.FC = () => {
       schedule();
     };
 
+    const unsubscribeTouch = subscribeTouchPointer((ev) => {
+      if (ev.active) {
+        applyViewportPoint(ev.x, ev.y);
+      } else {
+        onLeave();
+      }
+    });
+
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerleave', onLeave, { passive: true });
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      unsubscribeTouch();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerleave', onLeave);
     };
   }, []);
 
-  const handleCtaPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch') return;
+  const applyCtaMagnetAt = (clientX: number, clientY: number) => {
     const wrap = ctaWrapRef.current;
     const btn = ctaRef.current;
     if (!wrap || !btn) return;
     const rect = wrap.getBoundingClientRect();
-    const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+    const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const ny = ((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
     const pull = computeMagneticOffset(nx, ny, 5.5);
     btn.style.transition = 'transform 90ms ease-out';
     btn.style.transform = `translate3d(${pull.x}px, ${pull.y}px, 0)`;
   };
 
-  const handleCtaPointerLeave = () => {
+  const resetCtaMagnet = () => {
     const btn = ctaRef.current;
     if (!btn) return;
     btn.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)';
     btn.style.transform = 'translate3d(0px, 0px, 0)';
+  };
+
+  useEffect(() => {
+    let wasOverCta = false;
+    return subscribeTouchPointer((ev) => {
+      const wrap = ctaWrapRef.current;
+      if (!wrap) return;
+      if (ev.active && isPointInsideRect(ev.x, ev.y, wrap.getBoundingClientRect())) {
+        wasOverCta = true;
+        applyCtaMagnetAt(ev.x, ev.y);
+      } else if (wasOverCta) {
+        wasOverCta = false;
+        resetCtaMagnet();
+      }
+    });
+  }, []);
+
+  const handleCtaPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return;
+    applyCtaMagnetAt(e.clientX, e.clientY);
+  };
+
+  const handleCtaPointerLeave = () => {
+    resetCtaMagnet();
   };
 
   const handleToggleLightDark = () => {
@@ -212,7 +248,7 @@ export const SignInScreen: React.FC = () => {
             <WelcomeFeatureShowcase />
           </motion.section>
 
-          {/* Right: Frosted Winter Glass 3D Tilt + Hanging Icicles Sign-In Card */}
+          {/* Right: Frosted Winter Glass 3D Tilt Sign-In Card */}
           <motion.section
             initial={{ opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -221,10 +257,9 @@ export const SignInScreen: React.FC = () => {
           >
             <InteractiveTiltCard
               size="compact"
-              overflowVisible
-              className="surface-card rounded-2xl bg-[var(--surface)]/84 backdrop-blur-xl border border-[var(--border)]/95 shadow-[0_20px_50px_-28px_rgba(16,24,36,0.22),inset_0_1px_0_rgba(255,255,255,0.68)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.12)] px-6 pt-8 pb-6 sm:px-8 sm:pt-9 sm:pb-8"
+              className="surface-card rounded-2xl bg-[var(--surface)]/84 backdrop-blur-xl border border-[var(--border)]/95 shadow-[0_20px_50px_-28px_rgba(16,24,36,0.22),inset_0_1px_0_rgba(255,255,255,0.68)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.12)] p-6 sm:p-8"
             >
-              {/* Sculpted Snow Shelf & Delicate Translucent Glass Icicles */}
+              {/* Architectural Internal Hoarfrost Corners & Chilled Rim */}
               <WinterFrostCap variant="signin" />
 
               <div className="relative z-10 space-y-6">
