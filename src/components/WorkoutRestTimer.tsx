@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { MODAL_CARD_STYLE, POPOVER_MOTION } from '../utils/modalMotion';
+import { InteractiveTiltCard } from './InteractiveTiltCard';
 import {
   Check,
   Pause,
@@ -335,10 +336,15 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
           <motion.div
             {...POPOVER_MOTION}
             style={MODAL_CARD_STYLE}
-            role="dialog"
-            aria-label="Quick rest timer controls"
-            className="mb-2 w-56 rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-lg p-3 space-y-2.5"
+            className="mb-2 w-56"
           >
+            <InteractiveTiltCard
+              size="compact"
+              role="dialog"
+              aria-label="Quick rest timer controls"
+              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-lg p-3"
+            >
+              <div className="relative z-10 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-baseline gap-1.5 tabular-nums">
                 <span
@@ -438,6 +444,8 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
                 Stop
               </button>
             </div>
+              </div>
+            </InteractiveTiltCard>
           </motion.div>
         )}
       </AnimatePresence>

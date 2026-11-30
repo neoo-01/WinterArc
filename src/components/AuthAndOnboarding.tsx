@@ -12,101 +12,10 @@ import {
   toLocalDateKey,
 } from '../utils/calculations';
 import { validateOnboardingDraft } from '../utils/naamJap';
-import { computeMagneticOffset, computeTiltTransform } from '../utils/pointerMotion';
+import { computeMagneticOffset } from '../utils/pointerMotion';
+import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { WelcomeAmbientCanvas } from './WelcomeAmbientCanvas';
-
-const INTRO_CAPABILITIES = [
-  {
-    num: '01.',
-    title: 'Workouts & PRs',
-    desc: 'Daily splits, multi-session logging, rest timer, and automatic milestones.',
-  },
-  {
-    num: '02.',
-    title: 'Food & Hydration',
-    desc: 'Live calorie, protein, and water pacing tuned to your daily targets.',
-  },
-  {
-    num: '03.',
-    title: 'Body & Consistency',
-    desc: 'Weight trends, sleep logs, and streak heatmaps at a glance.',
-  },
-  {
-    num: '04.',
-    title: 'Optional Naam Jap',
-    desc: 'A quiet mala sanctuary when you want it, completely hidden when you do not.',
-  },
-] as const;
-
-/** Apple-style subtle magnetic tile with pointer-tracking surface spotlight */
-const InteractiveCapabilityTile: React.FC<{
-  num: string;
-  title: string;
-  desc: string;
-  delay: number;
-}> = ({ num, title, desc, delay }) => {
-  const tileRef = useRef<HTMLDivElement | null>(null);
-  const sheenRef = useRef<HTMLDivElement | null>(null);
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch') return;
-    const el = tileRef.current;
-    const sheen = sheenRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    const pull = computeMagneticOffset(nx, ny, 4);
-    el.style.transform = `translate3d(${pull.x}px, ${pull.y - 2}px, 0)`;
-    if (sheen) {
-      const px = (((nx + 1) * 0.5) * 100).toFixed(1);
-      const py = (((ny + 1) * 0.5) * 100).toFixed(1);
-      sheen.style.opacity = '1';
-      sheen.style.background = `radial-gradient(220px circle at ${px}% ${py}%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%)`;
-    }
-  };
-
-  const handlePointerLeave = () => {
-    const el = tileRef.current;
-    const sheen = sheenRef.current;
-    if (el) el.style.transform = 'translate3d(0px, 0px, 0)';
-    if (sheen) sheen.style.opacity = '0';
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.42, delay, ease: [0.22, 1, 0.36, 1] }}
-    >
-      <div
-        ref={tileRef}
-        data-magnetic-tile={num}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
-        style={{
-          transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease',
-          willChange: 'transform',
-        }}
-        className="relative overflow-hidden rounded-xl border border-transparent hover:border-[var(--border)] bg-transparent hover:bg-[var(--surface)]/75 p-3 -m-3 space-y-1 cursor-default"
-      >
-        <div
-          ref={sheenRef}
-          aria-hidden="true"
-          style={{ opacity: 0, transition: 'opacity 220ms ease' }}
-          className="pointer-events-none absolute inset-0"
-        />
-        <div className="relative z-10 text-sm font-semibold tracking-tight text-[var(--text)]">
-          <span className="text-[var(--accent-ink)] tabular-nums mr-1.5">{num}</span>
-          {title}
-        </div>
-        <p className="relative z-10 text-xs sm:text-[13px] text-[var(--muted)] leading-relaxed">
-          {desc}
-        </p>
-      </div>
-    </motion.div>
-  );
-};
+import { WelcomeFeatureShowcase } from './WelcomeFeatureShowcase';
 
 export const SignInScreen: React.FC = () => {
   const { signIn, authError } = useGymData();
@@ -115,12 +24,10 @@ export const SignInScreen: React.FC = () => {
     () => typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
   );
 
-  // Direct DOM refs for 120fps pointer parallax, 3D tilt, specular sheen, & magnetic CTA (zero React re-renders)
+  // Direct DOM refs for 120fps pointer parallax & magnetic CTA (zero React re-renders)
   const bgOrbRef = useRef<HTMLDivElement | null>(null);
-  const ringsRef = useRef<HTMLDivElement | null>(null);
   const heroRef = useRef<HTMLDivElement | null>(null);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const cardSheenRef = useRef<HTMLDivElement | null>(null);
+  const ctaWrapRef = useRef<HTMLDivElement | null>(null);
   const ctaRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -131,7 +38,7 @@ export const SignInScreen: React.FC = () => {
     return () => obs.disconnect();
   }, []);
 
-  // Multi-layer viewport pointer parallax (spring-lerped in RAF, pauses when hidden or reduced motion)
+  // On-demand viewport pointer parallax (springs smoothly on move, stops RAF when settled)
   useEffect(() => {
     const reduced =
       typeof window !== 'undefined' &&
@@ -145,34 +52,39 @@ export const SignInScreen: React.FC = () => {
     let curY = 0;
     let rafId = 0;
 
-    const onMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
-      targetX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-      targetY = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
-    };
-    const onLeave = () => {
-      targetX = 0;
-      targetY = 0;
-    };
-
     const tick = () => {
-      curX += (targetX - curX) * 0.08;
-      curY += (targetY - curY) * 0.08;
+      rafId = 0;
+      curX += (targetX - curX) * 0.1;
+      curY += (targetY - curY) * 0.1;
       if (bgOrbRef.current) {
         bgOrbRef.current.style.transform = `translate3d(${(-curX * 26).toFixed(2)}px, ${(-curY * 20).toFixed(2)}px, 0)`;
-      }
-      if (ringsRef.current) {
-        ringsRef.current.style.transform = `translate3d(${(curX * 18).toFixed(2)}px, ${(curY * 14).toFixed(2)}px, 0)`;
       }
       if (heroRef.current) {
         heroRef.current.style.transform = `translate3d(${(curX * 6).toFixed(2)}px, ${(curY * 4).toFixed(2)}px, 0)`;
       }
-      rafId = window.requestAnimationFrame(tick);
+      if (Math.abs(targetX - curX) > 0.002 || Math.abs(targetY - curY) > 0.002) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const schedule = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(tick);
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      targetX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      targetY = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      schedule();
+    };
+    const onLeave = () => {
+      targetX = 0;
+      targetY = 0;
+      schedule();
     };
 
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerleave', onLeave, { passive: true });
-    rafId = window.requestAnimationFrame(tick);
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
@@ -181,44 +93,16 @@ export const SignInScreen: React.FC = () => {
     };
   }, []);
 
-  const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handleCtaPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'touch') return;
-    const card = cardRef.current;
-    const sheen = cardSheenRef.current;
-    if (!card) return;
-    const rect = card.getBoundingClientRect();
-    const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    const tilt = computeTiltTransform(nx, ny, 5.2);
-    card.style.transition = 'transform 90ms ease-out';
-    card.style.transform = `perspective(1100px) rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) translate3d(0, -2px, 0)`;
-    if (sheen) {
-      sheen.style.opacity = '1';
-      sheen.style.background = `radial-gradient(320px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, var(--accent) 26%, white 10%), transparent 68%)`;
-    }
-  };
-
-  const handleCardPointerLeave = () => {
-    const card = cardRef.current;
-    const sheen = cardSheenRef.current;
-    if (card) {
-      card.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
-      card.style.transform = 'perspective(1100px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0)';
-    }
-    if (sheen) {
-      sheen.style.opacity = '0';
-    }
-  };
-
-  const handleCtaPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.pointerType === 'touch') return;
+    const wrap = ctaWrapRef.current;
     const btn = ctaRef.current;
-    if (!btn) return;
-    const rect = btn.getBoundingClientRect();
+    if (!wrap || !btn) return;
+    const rect = wrap.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    const pull = computeMagneticOffset(nx, ny, 6.5);
-    btn.style.transition = 'transform 80ms ease-out';
+    const pull = computeMagneticOffset(nx, ny, 5.5);
+    btn.style.transition = 'transform 90ms ease-out';
     btn.style.transform = `translate3d(${pull.x}px, ${pull.y}px, 0)`;
   };
 
@@ -254,8 +138,8 @@ export const SignInScreen: React.FC = () => {
       data-welcome-landing="true"
       className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)] overflow-hidden"
     >
-      {/* Interactive High-DPI Pointer-Reactive Particle Field */}
-      <WelcomeAmbientCanvas particleCount={60} />
+      {/* Pure Organic Winter Snow & Soft Bokeh Dust Field (zero geometry) */}
+      <WelcomeAmbientCanvas particleCount={64} />
 
       {/* Parallax Atmospheric Light Orbs */}
       <div
@@ -280,52 +164,6 @@ export const SignInScreen: React.FC = () => {
         />
       </div>
 
-      {/* Subtle Spatial Orbital Rings behind the Sign-In Zone (Pointer Parallax) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none hidden lg:flex fixed right-[7%] inset-y-0 my-auto h-[540px] w-[540px] z-[1] items-center justify-center"
-      >
-        <div
-          ref={ringsRef}
-          style={{ willChange: 'transform' }}
-          className="w-full h-full flex items-center justify-center"
-        >
-          <svg viewBox="0 0 560 560" className="w-[540px] h-[540px] opacity-70" fill="none">
-            <circle
-              cx="280"
-              cy="280"
-              r="268"
-              stroke="var(--border)"
-              strokeWidth="1.15"
-              strokeDasharray="3 8"
-              className="nj-orbit-cw"
-              style={{ transformOrigin: '280px 280px' }}
-            />
-            <circle
-              cx="280"
-              cy="280"
-              r="212"
-              stroke="var(--accent-ink)"
-              strokeOpacity="0.28"
-              strokeWidth="1.15"
-              strokeDasharray="2 10"
-              className="nj-orbit-ccw"
-              style={{ transformOrigin: '280px 280px' }}
-            />
-            <circle
-              cx="280"
-              cy="280"
-              r="156"
-              stroke="var(--accent)"
-              strokeOpacity="0.32"
-              strokeWidth="1"
-              className="nj-orbit-cw"
-              style={{ transformOrigin: '280px 280px' }}
-            />
-          </svg>
-        </div>
-      </div>
-
       {/* Minimal Top Bar */}
       <header className="relative z-10 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-6">
         <span className="text-base sm:text-lg font-semibold tracking-tight whitespace-nowrap shrink-0">
@@ -336,130 +174,97 @@ export const SignInScreen: React.FC = () => {
           type="button"
           onClick={handleToggleLightDark}
           aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="glow-btn h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)]/90 text-xs font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          className="glow-btn h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)]/90 text-xs font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
           {isDark ? <Sun className="w-3.5 h-3.5" strokeWidth={1.7} /> : <Moon className="w-3.5 h-3.5" strokeWidth={1.7} />}
           <span>{isDark ? 'Light' : 'Dark'}</span>
         </button>
       </header>
 
-      {/* Single-Viewport Architectural Hero + 3D Pointer-Reactive Sign-In Card */}
+      {/* Single-Viewport Visual Hero + Fixed-Wrapper 3D Tilt Sign-In Card */}
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-6 sm:py-8 flex items-center">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
-          {/* Left: Concise WinterArc Story */}
+          {/* Left: Concise Headline + 4 Live Animated Visual Tiles */}
           <motion.section
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
-            className="lg:col-span-7 space-y-6 sm:space-y-8"
+            className="lg:col-span-7 space-y-6 sm:space-y-7"
           >
-            <div ref={heroRef} style={{ willChange: 'transform' }} className="space-y-3.5">
-              <p className="text-xs sm:text-sm font-medium text-[var(--accent-ink)]">
-                Personal training, nutrition &amp; daily discipline
-              </p>
+            <div ref={heroRef} style={{ willChange: 'transform' }} className="space-y-3">
               <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-balance">
-                One quiet place for your entire WinterArc.
+                Built for your WinterArc.
               </h1>
-              <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed max-w-xl">
-                Track workouts, calories, protein, water, sleep, and daily habits in a space tailored to your colors — private to your account and ready offline.
+              <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed max-w-md">
+                Workouts, hydration, nutrition, and daily habits — tailored to your theme.
               </p>
             </div>
 
-            {/* Clean 2x2 Interactive Editorial Capability Grid (Apple-style magnetic cursor sheen) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 pt-5 border-t border-[var(--border)]">
-              {INTRO_CAPABILITIES.map((item, idx) => (
-                <InteractiveCapabilityTile
-                  key={item.num}
-                  num={item.num}
-                  title={item.title}
-                  desc={item.desc}
-                  delay={0.14 + idx * 0.07}
-                />
-              ))}
-            </div>
+            <WelcomeFeatureShowcase />
           </motion.section>
 
-          {/* Right: Apple-Style 3D Tilt + Specular Highlight Sign-In Card */}
+          {/* Right: Fixed-Wrapper Apple-Style 3D Tilt + Specular Sheen Sign-In Card */}
           <motion.section
             initial={{ opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.56, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
             className="lg:col-span-5"
           >
-            <div
-              ref={cardRef}
-              data-tilt-card="true"
-              onPointerMove={handleCardPointerMove}
-              onPointerLeave={handleCardPointerLeave}
-              style={{ willChange: 'transform', transformStyle: 'preserve-3d' }}
-              className="relative overflow-hidden surface-card border border-[var(--border)] p-6 sm:p-8 space-y-6"
+            <InteractiveTiltCard
+              size="compact"
+              className="surface-card border border-[var(--border)] p-6 sm:p-8"
             >
-              {/* Live Specular Cursor Sheen inside the Card */}
-              <div
-                ref={cardSheenRef}
-                aria-hidden="true"
-                style={{ opacity: 0, transition: 'opacity 260ms ease' }}
-                className="pointer-events-none absolute inset-0 z-0"
-              />
-
-              <div className="relative z-10 space-y-1.5">
-                <h2 className="text-xl font-semibold tracking-tight text-[var(--text)]">
-                  Sign in or create account
-                </h2>
-                <p className="text-sm text-[var(--muted)] leading-relaxed">
-                  Continue with Google to open your log — new accounts walk through a quick 1-minute setup.
-                </p>
-              </div>
-
-              {authError && (
-                <div
-                  role="alert"
-                  className="relative z-10 rounded-xl border border-[#B5523B]/40 bg-[#B5523B]/5 p-3 text-xs text-[#B5523B]"
-                >
-                  {authError}
+              <div className="relative z-10 space-y-6">
+                <div className="space-y-1.5">
+                  <h2 className="text-xl font-semibold tracking-tight text-[var(--text)]">
+                    Sign in to start
+                  </h2>
+                  <p className="text-sm text-[var(--muted)] leading-relaxed">
+                    Private to your Google account and synced across phone and laptop.
+                  </p>
                 </div>
-              )}
 
-              <div className="relative z-10">
-                <button
-                  ref={ctaRef}
-                  type="button"
-                  onClick={handleSignIn}
+                {authError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-[#B5523B]/40 bg-[#B5523B]/5 p-3 text-xs text-[#B5523B]"
+                  >
+                    {authError}
+                  </div>
+                )}
+
+                <div
+                  ref={ctaWrapRef}
                   onPointerMove={handleCtaPointerMove}
                   onPointerLeave={handleCtaPointerLeave}
-                  disabled={signingIn}
-                  style={{ willChange: 'transform' }}
-                  className="glow-btn-primary w-full h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-medium inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
                 >
-                  <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
-                    <path
-                      fill="currentColor"
-                      d="M21.35 11.1H12v2.98h5.35c-.24 1.38-1.46 4.04-5.35 4.04-3.22 0-5.85-2.66-5.85-5.94S8.78 6.24 12 6.24c1.83 0 3.06.78 3.76 1.45l2.56-2.47C16.68 3.69 14.55 2.75 12 2.75 6.89 2.75 2.75 6.89 2.75 12S6.89 21.25 12 21.25c6.93 0 9.25-4.86 9.25-7.38 0-.5-.05-.88-.13-1.26Z"
-                    />
-                  </svg>
-                  <span>{signingIn ? 'Signing in…' : 'Continue with Google'}</span>
-                </button>
-              </div>
-
-              <div className="relative z-10 pt-4 border-t border-[var(--border)] space-y-2">
-                <div className="text-xs font-medium text-[var(--text)]">
-                  First-time setup takes under a minute
+                  <button
+                    ref={ctaRef}
+                    type="button"
+                    onClick={handleSignIn}
+                    disabled={signingIn}
+                    style={{ willChange: 'transform' }}
+                    className="glow-btn-primary w-full h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-medium inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+                      <path
+                        fill="currentColor"
+                        d="M21.35 11.1H12v2.98h5.35c-.24 1.38-1.46 4.04-5.35 4.04-3.22 0-5.85-2.66-5.85-5.94S8.78 6.24 12 6.24c1.83 0 3.06.78 3.76 1.45l2.56-2.47C16.68 3.69 14.55 2.75 12 2.75 6.89 2.75 2.75 6.89 2.75 12S6.89 21.25 12 21.25c6.93 0 9.25-4.86 9.25-7.38 0-.5-.05-.88-.13-1.26Z"
+                      />
+                    </svg>
+                    <span>{signingIn ? 'Signing in…' : 'Continue with Google'}</span>
+                  </button>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
-                  <span>Profile</span>
+
+                <div className="pt-4 border-t border-[var(--border)] flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]">
+                  <span>1-min setup</span>
                   <span aria-hidden="true">·</span>
-                  <span>Naam Jap</span>
+                  <span>Private</span>
                   <span aria-hidden="true">·</span>
-                  <span>Theme &amp; colors</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Visuals</span>
+                  <span>Works offline</span>
                 </div>
               </div>
-
-              <p className="relative z-10 text-xs text-[var(--muted)] leading-relaxed">
-                Private under your Google account · Syncs across phone and laptop · Works offline
-              </p>
-            </div>
+            </InteractiveTiltCard>
           </motion.section>
         </div>
       </main>
@@ -579,14 +384,20 @@ export const OnboardingScreen: React.FC = () => {
 
   return (
     <div className="min-h-[100dvh] flex items-center justify-center p-4 sm:p-6 bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)]">
-      <motion.form
+      <motion.div
         initial={{ opacity: 0, y: 16, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-        onSubmit={handleSubmit}
-        noValidate
-        className="w-full max-w-xl surface-card border border-[var(--border)] p-6 sm:p-8 space-y-6"
+        className="w-full max-w-xl"
       >
+        <InteractiveTiltCard
+          as="form"
+          size="medium"
+          onSubmit={handleSubmit}
+          noValidate
+          className="surface-card border border-[var(--border)] p-6 sm:p-8"
+        >
+        <div className="relative z-10 space-y-6">
         <div className="space-y-1">
           <div className="text-xs font-medium text-[var(--accent-ink)]">Step 1 of 4 · Profile</div>
           <h1 className="text-2xl font-semibold tracking-tight">Set up your profile</h1>
@@ -862,7 +673,9 @@ export const OnboardingScreen: React.FC = () => {
         >
           {saving ? 'Saving...' : 'Continue'}
         </button>
-      </motion.form>
+        </div>
+        </InteractiveTiltCard>
+      </motion.div>
     </div>
   );
 };

@@ -8,6 +8,7 @@ import {
   MODAL_CARD_MOTION,
   MODAL_CARD_STYLE,
 } from '../utils/modalMotion';
+import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
 
 interface PWAInstallButtonProps {
@@ -78,12 +79,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 's
             <motion.div
               {...MODAL_CARD_MOTION}
               style={MODAL_CARD_STYLE}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Install WinterArc to Home Screen"
-              className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 text-[var(--text)]"
+              className="w-full max-w-sm"
               onClick={(e) => e.stopPropagation()}
             >
+              <InteractiveTiltCard
+                size="compact"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Install WinterArc to Home Screen"
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--text)] shadow-xl"
+              >
+                <div className="relative z-10 space-y-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-0.5">
                       <h3 className="text-base font-semibold tracking-tight">
@@ -200,6 +206,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 's
                   >
                     Got it
                   </button>
+                </div>
+              </InteractiveTiltCard>
             </motion.div>
           </motion.div>
         )}

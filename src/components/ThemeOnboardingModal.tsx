@@ -17,6 +17,7 @@ import {
   MODAL_CARD_MOTION,
   MODAL_CARD_STYLE,
 } from '../utils/modalMotion';
+import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
 
 interface ThemeOnboardingModalProps {
@@ -83,15 +84,19 @@ export const ThemeOnboardingModal: React.FC<ThemeOnboardingModalProps> = ({
           >
             <motion.div
               {...MODAL_CARD_MOTION}
-              style={{
-                ...MODAL_CARD_STYLE,
-                borderRadius: `${Math.max(14, currentRadius + 4)}px`,
-              }}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="theme-onboarding-title"
-              className="w-full max-w-xl max-h-[88vh] flex flex-col border border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)] shadow-2xl overflow-hidden"
+              style={MODAL_CARD_STYLE}
+              className="w-full max-w-xl"
             >
+              <InteractiveTiltCard
+                size="large"
+                style={{
+                  borderRadius: `${Math.max(14, currentRadius + 4)}px`,
+                }}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="theme-onboarding-title"
+                className="max-h-[88vh] flex flex-col border border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)] shadow-2xl"
+              >
               {/* Sticky Header */}
               <div className="px-5 pt-4 pb-3.5 border-b border-[var(--border)] flex items-start justify-between gap-3 shrink-0">
                 <div className="flex items-start gap-3 min-w-0">
@@ -372,6 +377,7 @@ export const ThemeOnboardingModal: React.FC<ThemeOnboardingModalProps> = ({
                   <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
                 </button>
               </div>
+              </InteractiveTiltCard>
             </motion.div>
           </motion.div>
         )}

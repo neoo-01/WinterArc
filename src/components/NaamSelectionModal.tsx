@@ -9,6 +9,7 @@ import {
   SACRED_MODAL_CARD_MOTION,
   resolveModalRevealDelayMs,
 } from '../utils/modalMotion';
+import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
 
 interface NaamSelectionModalProps {
@@ -98,13 +99,18 @@ export const NaamSelectionModal: React.FC<NaamSelectionModalProps> = ({
             <motion.div
               {...SACRED_MODAL_CARD_MOTION}
               style={MODAL_CARD_STYLE}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="naam-selection-title"
-              aria-describedby="naam-selection-desc"
-              className="nj-stage-contain relative w-full max-w-md rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-6 py-7 sm:px-8 sm:py-8 shadow-2xl overflow-hidden"
+              className="w-full max-w-md"
               onClick={(e) => e.stopPropagation()}
             >
+              <InteractiveTiltCard
+                size="medium"
+                sheenColor="var(--nj-ember-bg, #D98B32)"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="naam-selection-title"
+                aria-describedby="naam-selection-desc"
+                className="nj-stage-contain rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-6 py-7 sm:px-8 sm:py-8 shadow-2xl"
+              >
               {/* Soft breathing sanctuary aura */}
               <div
                 aria-hidden="true"
@@ -310,6 +316,7 @@ export const NaamSelectionModal: React.FC<NaamSelectionModalProps> = ({
                   )}
                 </form>
               </div>
+              </InteractiveTiltCard>
             </motion.div>
           </motion.div>
         )}

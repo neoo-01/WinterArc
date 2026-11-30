@@ -16,6 +16,8 @@ export interface MagneticOffset {
   y: number;
 }
 
+export type TiltCardSize = 'compact' | 'medium' | 'large';
+
 export interface AmbientParticle {
   x: number;
   y: number;
@@ -24,13 +26,29 @@ export interface AmbientParticle {
   baseRadius: number;
   baseAlpha: number;
   phase: number;
-  depth: number; // 0.4..1.0 parallax layer weight
-  glow: number; // 0..1 proximity boost
+  swayAmp: number;
+  depth: number; // 0.35..1.0 (far bokeh -> crisp near snow)
+  glow: number; // 0..1 proximity illumination
 }
 
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.max(min, Math.min(max, value));
+}
+
+/**
+ * Returns a calibrated max 3D tilt angle (degrees) based on modal/card footprint
+ * so compact cards feel lively while larger form/scrollable modals stay steady and easy to click.
+ */
+export function getCalibratedTiltMaxDeg(size: TiltCardSize): number {
+  switch (size) {
+    case 'compact':
+      return 4.4;
+    case 'medium':
+      return 2.2;
+    case 'large':
+      return 1.35;
+  }
 }
 
 /**
@@ -40,7 +58,7 @@ function clamp(value: number, min: number, max: number): number {
 export function computeTiltTransform(
   nx: number,
   ny: number,
-  maxDeg = 5.5
+  maxDeg = 4.4
 ): CardTiltResult {
   const cx = clamp(nx, -1, 1);
   const cy = clamp(ny, -1, 1);
@@ -71,7 +89,9 @@ export function computeMagneticOffset(
 }
 
 /**
- * Deterministically seeds a layered ambient particle field across `[0..width, 0..height]`.
+ * Deterministically seeds a layered organic winter snow & bokeh dust field
+ * across `[0..width, 0..height]`. Far particles float softly as larger blurred bokeh orbs;
+ * near particles drift slightly faster as crisp winter snow motes.
  */
 export function createAmbientParticles(
   count: number,
@@ -91,17 +111,25 @@ export function createAmbientParticles(
   };
 
   for (let i = 0; i < safeCount; i += 1) {
-    const depth = 0.42 + nextRand() * 0.58;
-    const speed = (6 + nextRand() * 14) * depth;
-    const angle = nextRand() * Math.PI * 2;
+    const depth = 0.35 + nextRand() * 0.65;
+    // Far bokeh orbs are larger & softer; near snow specks are crisp & compact
+    const isFarBokeh = depth < 0.56;
+    const baseRadius = isFarBokeh
+      ? 2.8 + nextRand() * 3.4
+      : 1.05 + nextRand() * 1.9 * depth;
+    const baseAlpha = isFarBokeh
+      ? 0.12 + nextRand() * 0.16
+      : 0.24 + nextRand() * 0.42;
+
     out.push({
       x: nextRand() * w,
       y: nextRand() * h,
-      vx: Math.cos(angle) * speed * 0.65,
-      vy: -Math.abs(Math.sin(angle) * speed) - 4 * depth, // gentle upward winter-light drift
-      baseRadius: 1.1 + nextRand() * 2.1 * depth,
-      baseAlpha: 0.16 + nextRand() * 0.34,
+      vx: (nextRand() - 0.45) * 6.5 * depth, // gentle winter breeze drift
+      vy: (7 + nextRand() * 17) * depth, // natural calm downward winter snowfall
+      baseRadius,
+      baseAlpha,
       phase: nextRand() * Math.PI * 2,
+      swayAmp: 6 + nextRand() * 12 * depth,
       depth,
       glow: 0,
     });
@@ -110,8 +138,8 @@ export function createAmbientParticles(
 }
 
 /**
- * Advances particle positions in-place with soft cursor repulsion and proximity illumination.
- * Mutates `particles` cleanly for zero per-frame garbage collection in RAF loops.
+ * Advances organic winter snow & bokeh dust positions in-place with soft cursor
+ * parting/swirl and proximity glow. Zero per-frame allocations for locked 60–120fps.
  */
 export function stepAmbientParticles(
   particles: AmbientParticle[],
@@ -119,7 +147,7 @@ export function stepAmbientParticles(
   height: number,
   pointer: PointerVec2,
   dtSec: number,
-  influenceRadius = 155
+  influenceRadius = 165
 ): void {
   const dt = clamp(dtSec, 0, 0.05);
   const w = Math.max(1, width);
@@ -129,11 +157,11 @@ export function stepAmbientParticles(
 
   for (let i = 0; i < particles.length; i += 1) {
     const p = particles[i];
-    p.phase += dt * 1.4;
+    p.phase += dt * (0.9 + p.depth * 0.7);
 
-    // Gentle organic sway + upward drift
-    let stepVx = p.vx + Math.sin(p.phase) * 4.5 * p.depth;
-    let stepVy = p.vy;
+    // Calm winter snowfall with organic lateral flutter
+    let stepVx = p.vx + Math.sin(p.phase) * p.swayAmp;
+    let stepVy = p.vy + Math.cos(p.phase * 0.7) * 2.2 * p.depth;
     let targetGlow = 0;
 
     if (pointer.active) {
@@ -144,25 +172,25 @@ export function stepAmbientParticles(
         const dist = Math.sqrt(distSq);
         const proximity = 1 - dist / rMax; // 0..1
         targetGlow = proximity;
-        // Soft radial push + delicate tangential swirl for fluid Apple-like feel
-        const push = proximity * proximity * 92 * p.depth;
+        // Soft organic parting + subtle curl around the pointer like winter air
+        const push = proximity * proximity * 96 * p.depth;
         const nx = dx / dist;
         const ny = dy / dist;
-        stepVx += (nx * push) + (-ny * push * 0.28);
-        stepVy += (ny * push) + (nx * push * 0.28);
+        stepVx += (nx * push) + (-ny * push * 0.32);
+        stepVy += (ny * push) + (nx * push * 0.32);
       }
     }
 
     p.x += stepVx * dt;
     p.y += stepVy * dt;
-    p.glow += (targetGlow - p.glow) * Math.min(1, dt * 8.5);
+    p.glow += (targetGlow - p.glow) * Math.min(1, dt * 8);
 
-    // Seamless wrap-around with 16px margin
-    const pad = 16;
+    // Seamless wrap-around with generous margin so bokeh orbs never pop in/out
+    const pad = 20;
     if (p.x < -pad) p.x = w + pad;
     else if (p.x > w + pad) p.x = -pad;
 
-    if (p.y < -pad) p.y = h + pad;
-    else if (p.y > h + pad) p.y = -pad;
+    if (p.y > h + pad) p.y = -pad;
+    else if (p.y < -pad) p.y = h + pad;
   }
 }

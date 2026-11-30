@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useGymData } from '../context/GymDataContext';
+import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
 import {
   INLINE_ALERT_MOTION,
@@ -2154,12 +2155,17 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               <motion.div
                 {...MODAL_CARD_MOTION}
                 style={MODAL_CARD_STYLE}
-                role="dialog"
-                aria-modal="true"
-                aria-label="Add exercise to workout"
-                className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[85vh] flex flex-col"
+                className="w-full max-w-md"
                 onClick={(e) => e.stopPropagation()}
               >
+                <InteractiveTiltCard
+                  size="medium"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Add exercise to workout"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 max-h-[85vh] flex flex-col shadow-xl"
+                >
+                  <div className="relative z-10 flex flex-col min-h-0 flex-1 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-semibold">Add exercise</h3>
               <div className="flex items-center gap-1.5">
@@ -2236,6 +2242,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                 })
               )}
             </div>
+                  </div>
+                </InteractiveTiltCard>
               </motion.div>
             </motion.div>
           )}
@@ -2252,16 +2260,22 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
               onClick={() => setCreateExOpen(false)}
             >
-              <motion.form
+              <motion.div
                 {...MODAL_CARD_MOTION}
                 style={MODAL_CARD_STYLE}
-                role="dialog"
-                aria-modal="true"
-                aria-label="Create custom exercise"
-                onSubmit={handleSaveCustomExercise}
-                className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+                className="w-full max-w-md"
                 onClick={(e) => e.stopPropagation()}
               >
+                <InteractiveTiltCard
+                  as="form"
+                  size="medium"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Create custom exercise"
+                  onSubmit={handleSaveCustomExercise}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] max-h-[90vh] flex flex-col shadow-xl"
+                >
+                  <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold">Create custom exercise</h3>
                 <button
@@ -2408,7 +2422,9 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                   Save exercise
                 </button>
               </div>
-              </motion.form>
+                  </div>
+                </InteractiveTiltCard>
+              </motion.div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -2427,12 +2443,17 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               <motion.div
                 {...MODAL_CARD_MOTION}
                 style={MODAL_CARD_STYLE}
-                role="dialog"
-                aria-modal="true"
-                aria-label="Add another workout session"
-                className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4 max-h-[88vh] overflow-y-auto overscroll-contain"
+                className="w-full max-w-md"
                 onClick={(e) => e.stopPropagation()}
               >
+                <InteractiveTiltCard
+                  size="medium"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Add another workout session"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] max-h-[88vh] flex flex-col shadow-xl"
+                >
+                  <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-semibold">
@@ -2549,6 +2570,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                   </div>
                 </div>
               )}
+                  </div>
+                </InteractiveTiltCard>
               </motion.div>
             </motion.div>
           )}

@@ -18,6 +18,7 @@ import {
 } from '../utils/foodDefaults';
 import { DateBar } from './DateBar';
 import { DayTransitionStage } from './DayTransitionStage';
+import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
 import type { DayDirection } from '../utils/dayTransition';
 import {
@@ -705,20 +706,26 @@ export const FoodTab: React.FC<FoodTabProps> = ({
               className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
               onClick={() => setLogModalOpen(false)}
             >
-              <motion.form
+              <motion.div
                 {...MODAL_CARD_MOTION}
                 style={MODAL_CARD_STYLE}
-                role="dialog"
-                aria-modal="true"
-                aria-label={
-                  editingEntry
-                    ? `Edit ${activeLogFood?.name ?? editingEntry.name}`
-                    : `Log ${activeLogFood?.name || 'food'}`
-                }
-                onSubmit={handleConfirmLog}
-                className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
+                className="w-full max-w-sm"
                 onClick={(e) => e.stopPropagation()}
               >
+                <InteractiveTiltCard
+                  as="form"
+                  size="compact"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={
+                    editingEntry
+                      ? `Edit ${activeLogFood?.name ?? editingEntry.name}`
+                      : `Log ${activeLogFood?.name || 'food'}`
+                  }
+                  onSubmit={handleConfirmLog}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
+                >
+                  <div className="relative z-10 space-y-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium text-[var(--muted)]">
@@ -979,8 +986,10 @@ export const FoodTab: React.FC<FoodTabProps> = ({
                   </button>
                 </div>
               )}
-            </motion.form>
-          </motion.div>
+                  </div>
+                </InteractiveTiltCard>
+              </motion.div>
+            </motion.div>
           )}
         </AnimatePresence>
       </ModalPortal>
@@ -995,16 +1004,22 @@ export const FoodTab: React.FC<FoodTabProps> = ({
               className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
               onClick={() => setFoodFormOpen(false)}
             >
-              <motion.form
+              <motion.div
                 {...MODAL_CARD_MOTION}
                 style={MODAL_CARD_STYLE}
-                role="dialog"
-                aria-modal="true"
-                aria-label={editingFood ? 'Edit food item' : 'Add custom food'}
-                onSubmit={handleSaveFoodItem}
-                className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
+                className="w-full max-w-sm"
                 onClick={(e) => e.stopPropagation()}
               >
+                <InteractiveTiltCard
+                  as="form"
+                  size="compact"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={editingFood ? 'Edit food item' : 'Add custom food'}
+                  onSubmit={handleSaveFoodItem}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xl"
+                >
+                  <div className="relative z-10 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-semibold">
                   {editingFood ? 'Edit food' : 'Add custom food'}
@@ -1117,7 +1132,9 @@ export const FoodTab: React.FC<FoodTabProps> = ({
                   Save food
                 </button>
               </div>
-              </motion.form>
+                  </div>
+                </InteractiveTiltCard>
+              </motion.div>
             </motion.div>
           )}
         </AnimatePresence>

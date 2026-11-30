@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, Check, Download, LogOut, Plus, RotateCcw, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import { PWAInstallButton } from './PWAInstallButton';
+import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
 import {
   MODAL_BACKDROP_MOTION,
@@ -359,12 +360,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
             <motion.div
               {...MODAL_CARD_MOTION}
               style={MODAL_CARD_STYLE}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Settings"
-              className="w-full max-w-2xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-6 max-h-[90vh] overflow-y-auto"
+              className="w-full max-w-2xl"
               onClick={(e) => e.stopPropagation()}
             >
+              <InteractiveTiltCard
+                size="large"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Settings"
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] max-h-[90vh] flex flex-col shadow-2xl"
+              >
+                <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-6">
         <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
           <div>
             <h2 className="text-lg font-semibold">Settings</h2>
@@ -1084,7 +1090,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
             </button>
           </div>
         </section>
-          </motion.div>
+                </div>
+              </InteractiveTiltCard>
+            </motion.div>
 
           {/* Multi-step Account Deletion Safety Confirmation */}
           <AnimatePresence>
@@ -1101,13 +1109,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
                 <motion.div
                   {...MODAL_CARD_MOTION}
                   style={MODAL_CARD_STYLE}
-                  role="alertdialog"
-                  aria-modal="true"
-                  aria-labelledby="delete-account-title"
-                  aria-describedby="delete-account-desc"
-                  className="w-full max-w-md rounded-2xl border border-[#B5523B]/45 bg-[var(--surface)] p-5 sm:p-6 space-y-4 shadow-2xl"
+                  className="w-full max-w-md"
                   onClick={(e) => e.stopPropagation()}
                 >
+                  <InteractiveTiltCard
+                    size="compact"
+                    sheenColor="#B5523B"
+                    role="alertdialog"
+                    aria-modal="true"
+                    aria-labelledby="delete-account-title"
+                    aria-describedby="delete-account-desc"
+                    className="rounded-2xl border border-[#B5523B]/45 bg-[var(--surface)] p-5 sm:p-6 shadow-2xl"
+                  >
+                    <div className="relative z-10 space-y-4">
                   <div className="flex items-start gap-3">
                     <div className="h-10 w-10 rounded-xl bg-[#B5523B]/15 border border-[#B5523B]/35 text-[#B5523B] flex items-center justify-center shrink-0">
                       <AlertTriangle className="w-5 h-5" strokeWidth={1.7} />
@@ -1210,6 +1224,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
                       </span>
                     </button>
                   </div>
+                    </div>
+                  </InteractiveTiltCard>
                 </motion.div>
               </motion.div>
             )}
