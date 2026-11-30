@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeMagneticOffset,
   computeTiltTransform,
+  computeWinterWind,
   createAmbientParticles,
   getCalibratedTiltMaxDeg,
   stepAmbientParticles,
@@ -51,31 +52,55 @@ test('computeMagneticOffset produces bounded symmetric offsets', () => {
   assert.deepEqual(clamped, { x: 6, y: -6 });
 });
 
-test('ambient winter snow particles drift gently downward, wrap cleanly, and part around pointer', () => {
-  const particles = createAmbientParticles(28, 1200, 800);
-  assert.equal(particles.length, 28);
+test('winter snowfall seeds varied snowflake layers, drifts on wind, tumbles, and swirls with cursor wake', () => {
+  const particles = createAmbientParticles(64, 1200, 800);
+  assert.equal(particles.length, 64);
   assert.ok(
     particles.every((p) => p.vy > 0),
-    'all winter snow particles should have gentle downward drift'
+    'all winter snowflakes should drift downward'
   );
 
-  // Place one crisp near particle close to the pointer
+  const kinds = new Set(particles.map((p) => p.kind));
+  assert.ok(kinds.has('crystalA'), 'should include dendritic snowflakes');
+  assert.ok(kinds.has('crystalB'), 'should include star crystal snowflakes');
+  assert.ok(kinds.has('flurry'), 'should include distant snow flurry grains');
+  assert.ok(kinds.has('bokeh'), 'should include foreground out-of-focus snow puffs');
+
+  const windA = computeWinterWind(0);
+  const windB = computeWinterWind(4.5);
+  assert.notEqual(windA, windB, 'global winter breeze should swell and subside organically over time');
+
+  // Place one crisp crystal near the active pointer with a rightward swipe wake
   particles[0].x = 420;
   particles[0].y = 300;
   particles[0].vx = 0;
-  particles[0].vy = 10;
-  particles[0].depth = 1;
+  particles[0].vy = 14;
+  particles[0].depth = 0.9;
   particles[0].swayAmp = 0;
+  particles[0].windFactor = 1;
+  particles[0].spinSpeed = 0.5;
+  const initialRotation = particles[0].rotation;
 
   const beforeDist = Math.hypot(particles[0].x - 400, particles[0].y - 300);
-  stepAmbientParticles(particles, 1200, 800, { x: 400, y: 300, active: true }, 0.04, 160);
+  stepAmbientParticles(
+    particles,
+    1200,
+    800,
+    { x: 400, y: 300, active: true },
+    0.04,
+    175,
+    1.2,
+    { vx: 280, vy: -40 }
+  );
   const afterDist = Math.hypot(particles[0].x - 400, particles[0].y - 300);
 
-  assert.ok(afterDist > beforeDist, 'particle should gently part away from active pointer');
-  assert.ok(particles[0].glow > 0, 'particle near pointer should gain proximity glow');
+  assert.ok(afterDist > beforeDist, 'snowflake should part away from active pointer');
+  assert.ok(particles[0].glow > 0, 'snowflake near pointer should gain crystalline illumination');
+  assert.ok(particles[0].wakeVx > 0, 'sweeping cursor should impart horizontal air wake');
+  assert.notEqual(particles[0].rotation, initialRotation, 'snowflake should tumble/rotate in flight');
 
   for (const p of particles) {
-    assert.ok(p.x >= -20 && p.x <= 1220);
-    assert.ok(p.y >= -20 && p.y <= 820);
+    assert.ok(p.x >= -28 && p.x <= 1228);
+    assert.ok(p.y >= -28 && p.y <= 828);
   }
 });

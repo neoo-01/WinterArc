@@ -6,178 +6,342 @@ interface FeatureVisualItem {
   id: string;
   title: string;
   tag: string;
+  accentTint: string;
   visual: React.ReactNode;
 }
 
-/** 1. Animated Dumbbell (Primary gym identity — smooth vertical press rep) */
+/**
+ * 1. Sculpted Athletic Dumbbell Emblem
+ * Chamfered metallic weight plates, knurled steel shaft, angled dynamic press motion,
+ * and subtle kinetic lift halo.
+ */
 const AnimatedDumbbellVisual: React.FC = () => (
-  <svg viewBox="0 0 64 56" className="w-12 h-11 sm:w-14 sm:h-12 overflow-visible" fill="none" aria-hidden="true">
-    {/* Subtle floor anchor shadow that breathes with the lift */}
+  <svg viewBox="0 0 64 64" className="w-12 h-12 sm:w-14 sm:h-14 overflow-visible" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="wa-db-plate" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.96" />
+        <stop offset="55%" stopColor="var(--accent-ink)" stopOpacity="0.82" />
+        <stop offset="100%" stopColor="var(--accent-ink)" stopOpacity="0.98" />
+      </linearGradient>
+      <linearGradient id="wa-db-bar" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stopColor="var(--surface)" />
+        <stop offset="50%" stopColor="var(--accent)" stopOpacity="0.55" />
+        <stop offset="100%" stopColor="var(--accent-ink)" stopOpacity="0.45" />
+      </linearGradient>
+      <radialGradient id="wa-db-glow" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.35" />
+        <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+      </radialGradient>
+    </defs>
+
+    {/* Soft ambient lift aura */}
+    <circle cx="32" cy="30" r="21" fill="url(#wa-db-glow)" />
+
+    {/* Ground shadow breathing opposite the press */}
     <ellipse
       cx="32"
-      cy="48"
-      rx="16"
+      cy="54"
+      rx="16.5"
       ry="2.6"
       fill="var(--accent-ink)"
       className="wa-dumbbell-shadow"
-      style={{ transformOrigin: '32px 48px' }}
+      style={{ transformOrigin: '32px 54px' }}
     />
-    {/* Lifting dumbbell group */}
-    <g className="wa-dumbbell-lift" style={{ transformOrigin: '32px 28px' }}>
-      {/* Outer plates */}
-      <rect x="7" y="19" width="5.5" height="18" rx="2.5" fill="var(--accent)" stroke="var(--accent-ink)" strokeWidth="1.5" />
-      <rect x="51.5" y="19" width="5.5" height="18" rx="2.5" fill="var(--accent)" stroke="var(--accent-ink)" strokeWidth="1.5" />
-      {/* Inner heavy plates */}
-      <rect x="13.5" y="14.5" width="6.5" height="27" rx="2.8" fill="var(--accent)" fillOpacity="0.65" stroke="var(--accent-ink)" strokeWidth="1.6" />
-      <rect x="44" y="14.5" width="6.5" height="27" rx="2.8" fill="var(--accent)" fillOpacity="0.65" stroke="var(--accent-ink)" strokeWidth="1.6" />
-      {/* Knurled center bar */}
-      <rect x="20" y="25.5" width="24" height="5" rx="2.2" fill="var(--surface)" stroke="var(--accent-ink)" strokeWidth="1.6" />
-      <line x1="27" y1="26.5" x2="27" y2="29.5" stroke="var(--accent-ink)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
-      <line x1="32" y1="26.5" x2="32" y2="29.5" stroke="var(--accent-ink)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
-      <line x1="37" y1="26.5" x2="37" y2="29.5" stroke="var(--accent-ink)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
+
+    {/* Angled kinetic dumbbell press */}
+    <g className="wa-dumbbell-lift" style={{ transformOrigin: '32px 30px' }}>
+      <g transform="rotate(-14 32 30)">
+        {/* Outer end caps */}
+        <rect x="6" y="25.5" width="3.6" height="9" rx="1.6" fill="var(--accent-ink)" fillOpacity="0.85" />
+        <rect x="54.4" y="25.5" width="3.6" height="9" rx="1.6" fill="var(--accent-ink)" fillOpacity="0.85" />
+
+        {/* Outer sculpted bumper plates */}
+        <rect x="9.5" y="19.5" width="5.8" height="21" rx="2.4" fill="url(#wa-db-plate)" />
+        <rect x="10.8" y="21.5" width="1.2" height="17" rx="0.6" fill="#FFFFFF" fillOpacity="0.35" />
+        <rect x="48.7" y="19.5" width="5.8" height="21" rx="2.4" fill="url(#wa-db-plate)" />
+        <rect x="50" y="21.5" width="1.2" height="17" rx="0.6" fill="#FFFFFF" fillOpacity="0.35" />
+
+        {/* Inner primary heavy plates */}
+        <rect x="16" y="14.5" width="7.2" height="31" rx="2.8" fill="url(#wa-db-plate)" stroke="var(--surface)" strokeOpacity="0.28" strokeWidth="0.9" />
+        <rect x="17.5" y="17" width="1.5" height="26" rx="0.75" fill="#FFFFFF" fillOpacity="0.4" />
+        <rect x="40.8" y="14.5" width="7.2" height="31" rx="2.8" fill="url(#wa-db-plate)" stroke="var(--surface)" strokeOpacity="0.28" strokeWidth="0.9" />
+        <rect x="42.3" y="17" width="1.5" height="26" rx="0.75" fill="#FFFFFF" fillOpacity="0.4" />
+
+        {/* Precision knurled center handle */}
+        <rect x="23.2" y="27.2" width="17.6" height="5.6" rx="1.4" fill="url(#wa-db-bar)" stroke="var(--accent-ink)" strokeOpacity="0.75" strokeWidth="1.15" />
+        <line x1="28.2" y1="28.4" x2="28.2" y2="31.6" stroke="var(--accent-ink)" strokeOpacity="0.55" strokeWidth="1.1" strokeLinecap="round" />
+        <line x1="30.8" y1="28.4" x2="30.8" y2="31.6" stroke="var(--accent-ink)" strokeOpacity="0.55" strokeWidth="1.1" strokeLinecap="round" />
+        <line x1="33.4" y1="28.4" x2="33.4" y2="31.6" stroke="var(--accent-ink)" strokeOpacity="0.55" strokeWidth="1.1" strokeLinecap="round" />
+        <line x1="36" y1="28.4" x2="36" y2="31.6" stroke="var(--accent-ink)" strokeOpacity="0.55" strokeWidth="1.1" strokeLinecap="round" />
+      </g>
     </g>
   </svg>
 );
 
-/** 2. Animated Flowing Water Bottle (echoes WinterArc's signature live bottle, 100% GPU-composited) */
+/**
+ * 2. Sculpted Frosted Glass Hydration Flask
+ * Curved tapered flask with carry-loop cap, graduated ml ticks, specular glass gloss,
+ * and silky GPU-composited dual flowing waves + effervescent bubbles inside.
+ */
 const AnimatedWaterBottleVisual: React.FC = () => (
-  <div className="relative w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center" aria-hidden="true">
-    {/* Clipped liquid interior using native HTML overflow-hidden (zero SVG clipPath main-thread repaint) */}
+  <div className="relative w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center" aria-hidden="true">
+    {/* Soft ice-cyan backdrop aura */}
+    <div
+      className="pointer-events-none absolute inset-1 rounded-full opacity-40"
+      style={{
+        background: 'radial-gradient(circle, color-mix(in srgb, var(--accent) 42%, transparent) 0%, transparent 72%)',
+      }}
+    />
+
+    {/* Clipped liquid interior conforming cleanly to the tapered glass flask body */}
     <div
       className="absolute overflow-hidden"
       style={{
-        left: '31%',
-        right: '31%',
-        top: '28%',
-        bottom: '11%',
-        borderRadius: '5px 5px 7px 7px',
+        left: '29%',
+        right: '29%',
+        top: '31%',
+        bottom: '12.5%',
+        borderRadius: '7px 7px 9px 9px',
+        background: 'linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, transparent) 0%, color-mix(in srgb, var(--accent) 26%, transparent) 100%)',
       }}
     >
-      {/* Back gentle wave */}
+      {/* Back gentle glacial wave */}
       <svg
-        viewBox="0 0 96 36"
+        viewBox="0 0 96 40"
         preserveAspectRatio="none"
         className="wa-mini-wave-back absolute inset-x-0 bottom-0 w-[200%] h-[78%]"
         style={{ willChange: 'transform' }}
       >
         <path
-          d="M0 9 Q12 4 24 9 T48 9 T72 9 T96 9 L96 36 L0 36 Z"
+          d="M0 10 Q12 4 24 10 T48 10 T72 10 T96 10 L96 40 L0 40 Z"
           fill="var(--accent)"
-          fillOpacity="0.58"
+          fillOpacity="0.72"
         />
       </svg>
-      {/* Front flowing wave */}
+      {/* Front deep aqua wave */}
       <svg
-        viewBox="0 0 96 36"
+        viewBox="0 0 96 40"
         preserveAspectRatio="none"
-        className="wa-mini-wave-front absolute inset-x-0 bottom-0 w-[200%] h-[72%]"
+        className="wa-mini-wave-front absolute inset-x-0 bottom-0 w-[200%] h-[70%]"
         style={{ willChange: 'transform' }}
       >
         <path
-          d="M0 11 Q12 16 24 11 T48 11 T72 11 T96 11 L96 36 L0 36 Z"
+          d="M0 11 Q12 16.5 24 11 T48 11 T72 11 T96 11 L96 40 L0 40 Z"
           fill="var(--accent-ink)"
-          fillOpacity="0.34"
+          fillOpacity="0.42"
         />
       </svg>
       {/* Delicate rising micro-bubbles */}
       <span
-        className="wa-mini-bubble absolute bottom-1.5 left-[28%] w-1 h-1 rounded-full bg-[var(--surface)]/85"
+        className="wa-mini-bubble absolute bottom-1.5 left-[28%] w-1.5 h-1.5 rounded-full bg-white/90"
         style={{ willChange: 'transform, opacity' }}
       />
       <span
-        className="wa-mini-bubble-delay absolute bottom-1 right-[26%] w-[3px] h-[3px] rounded-full bg-[var(--surface)]/75"
+        className="wa-mini-bubble-delay absolute bottom-1 right-[24%] w-1 h-1 rounded-full bg-white/80"
         style={{ willChange: 'transform, opacity' }}
       />
     </div>
 
-    {/* Crisp static bottle contour overlay */}
-    <svg viewBox="0 0 56 56" className="relative z-10 w-full h-full" fill="none">
-      <rect x="22.5" y="5.5" width="11" height="5.5" rx="2" fill="var(--accent)" stroke="var(--accent-ink)" strokeWidth="1.5" />
-      <line x1="21.5" y1="12.5" x2="34.5" y2="12.5" stroke="var(--accent-ink)" strokeWidth="1.5" strokeLinecap="round" />
+    {/* Crisp sculpted glass flask silhouette + cap loop + graduated ml ticks */}
+    <svg viewBox="0 0 64 64" className="relative z-10 w-full h-full" fill="none">
+      <defs>
+        <linearGradient id="wa-flask-cap" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="var(--accent)" />
+          <stop offset="100%" stopColor="var(--accent-ink)" stopOpacity="0.88" />
+        </linearGradient>
+      </defs>
+      {/* Minimalist carry-ring loop */}
       <path
-        d="M22 12.5 L22 14.5 C22 16.5 16.5 18.5 16.5 23 L16.5 45 C16.5 48.2 19 50.5 22 50.5 L34 50.5 C37 50.5 39.5 48.2 39.5 45 L39.5 23 C39.5 18.5 34 16.5 34 14.5 L34 12.5"
+        d="M27.5 8.5 C27.5 6.2 29.4 5 32 5 C34.6 5 36.5 6.2 36.5 8.5"
         stroke="var(--accent-ink)"
-        strokeWidth="1.65"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      {/* Sculpted cap */}
+      <rect x="24.5" y="8.5" width="15" height="6.2" rx="2.4" fill="url(#wa-flask-cap)" />
+      <line x1="27" y1="10.8" x2="37" y2="10.8" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1" strokeLinecap="round" />
+
+      {/* Curved tapered glass flask body */}
+      <path
+        d="M25.2 15.2 L25.2 17.5 C25.2 19.6 18.2 21.8 18.2 27.2 L18.2 49.5 C18.2 53.3 21.2 56.2 25 56.2 L39 56.2 C42.8 56.2 45.8 53.3 45.8 49.5 L45.8 27.2 C45.8 21.8 38.8 19.6 38.8 17.5 L38.8 15.2"
+        stroke="var(--accent-ink)"
+        strokeWidth="1.7"
         strokeLinejoin="round"
       />
-      <path d="M20 24 L20 35" stroke="var(--surface)" strokeOpacity="0.78" strokeWidth="1.4" strokeLinecap="round" />
+
+      {/* Left vertical glass specular highlight */}
+      <path d="M21.8 27.5 L21.8 47.5" stroke="#FFFFFF" strokeOpacity="0.72" strokeWidth="1.6" strokeLinecap="round" />
+
+      {/* Right graduated volume ticks */}
+      <line x1="40.5" y1="31" x2="43.2" y2="31" stroke="var(--accent-ink)" strokeOpacity="0.55" strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="39.2" y1="38" x2="43.2" y2="38" stroke="var(--accent-ink)" strokeOpacity="0.55" strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="40.5" y1="45" x2="43.2" y2="45" stroke="var(--accent-ink)" strokeOpacity="0.55" strokeWidth="1.2" strokeLinecap="round" />
     </svg>
   </div>
 );
 
-/** 3. Animated Rotating Food Plate (clean top-down macro plate) */
+/**
+ * 3. Sculpted Ceramic Meal Bowl (Real Plated Macros — Not a Pie Chart)
+ * Architectural overhead ceramic bowl with balanced plated protein slices,
+ * fresh botanical greens, and artisan grain mound rotating gently on a turntable.
+ */
 const AnimatedFoodPlateVisual: React.FC = () => (
-  <svg viewBox="0 0 56 56" className="w-11 h-11 sm:w-12 sm:h-12" fill="none" aria-hidden="true">
-    {/* Outer ceramic rim */}
-    <circle cx="28" cy="28" r="20.5" fill="var(--surface)" stroke="var(--accent-ink)" strokeWidth="1.6" />
-    <circle cx="28" cy="28" r="15.5" stroke="var(--border)" strokeWidth="1.1" />
+  <svg viewBox="0 0 64 64" className="w-12 h-12 sm:w-14 sm:h-14 overflow-visible" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="wa-bowl-rim" x1="15%" y1="10%" x2="85%" y2="90%">
+        <stop offset="0%" stopColor="var(--surface)" />
+        <stop offset="100%" stopColor="var(--border)" />
+      </linearGradient>
+      <linearGradient id="wa-protein-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#D67A5B" />
+        <stop offset="100%" stopColor="#A94F37" />
+      </linearGradient>
+      <linearGradient id="wa-greens-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#8AA86B" />
+        <stop offset="100%" stopColor="#5D7743" />
+      </linearGradient>
+      <linearGradient id="wa-grain-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.92" />
+        <stop offset="100%" stopColor="var(--accent-ink)" stopOpacity="0.55" />
+      </linearGradient>
+    </defs>
 
-    {/* Smoothly rotating macro portions inside the plate */}
-    <g className="wa-plate-spin" style={{ transformOrigin: '28px 28px' }}>
-      {/* Protein arc */}
+    {/* Subtle ceramic plate base shadow */}
+    <circle cx="32" cy="34.5" r="22.5" fill="var(--accent-ink)" fillOpacity="0.09" />
+
+    {/* Outer porcelain rim */}
+    <circle cx="32" cy="32" r="22.5" fill="url(#wa-bowl-rim)" stroke="var(--accent-ink)" strokeOpacity="0.6" strokeWidth="1.4" />
+    <circle cx="32" cy="32" r="18.2" fill="var(--bg)" stroke="var(--border)" strokeWidth="1" />
+
+    {/* Gently rotating composed performance bowl */}
+    <g className="wa-plate-spin" style={{ transformOrigin: '32px 32px' }}>
+      {/* Section 1: Sliced seared protein medallions (top-right arc) */}
+      <g transform="rotate(14 32 32)">
+        <rect x="31.5" y="17.2" width="12.5" height="4.8" rx="2.4" fill="url(#wa-protein-fill)" />
+        <rect x="33" y="23.2" width="13.2" height="4.8" rx="2.4" fill="url(#wa-protein-fill)" fillOpacity="0.9" />
+        <rect x="32.2" y="29.2" width="11.2" height="4.4" rx="2.2" fill="url(#wa-protein-fill)" fillOpacity="0.82" />
+        {/* Delicate sear highlights */}
+        <line x1="34.5" y1="19.6" x2="40.5" y2="19.6" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="1" strokeLinecap="round" />
+        <line x1="36" y1="25.6" x2="42.5" y2="25.6" stroke="#FFFFFF" strokeOpacity="0.32" strokeWidth="1" strokeLinecap="round" />
+      </g>
+
+      {/* Section 2: Fresh botanical greens / avocado leaves (bottom-left) */}
       <path
-        d="M28 14 A14 14 0 0 1 41.3 23.8 L28 28 Z"
-        fill="var(--accent)"
-        fillOpacity="0.85"
+        d="M17.5 34.5 C19.5 28 26.8 27.2 30.8 32.5 C27.2 38.2 20.5 39.2 17.5 34.5 Z"
+        fill="url(#wa-greens-fill)"
       />
-      {/* Balanced carbs arc */}
       <path
-        d="M41.3 23.8 A14 14 0 0 1 24.4 41.5 L28 28 Z"
-        fill="#6B7F4E"
-        fillOpacity="0.45"
+        d="M21 43.2 C22.5 37.8 28.8 36.8 33.4 40.5 C31.4 45.8 25 47.2 21 43.2 Z"
+        fill="url(#wa-greens-fill)"
+        fillOpacity="0.86"
       />
-      {/* Micronutrients / greens arc */}
-      <path
-        d="M24.4 41.5 A14 14 0 0 1 28 14 L28 28 Z"
-        fill="var(--accent-ink)"
-        fillOpacity="0.22"
-      />
-      {/* Clean hairline dividers */}
-      <line x1="28" y1="28" x2="28" y2="14" stroke="var(--surface)" strokeWidth="1.5" />
-      <line x1="28" y1="28" x2="41.3" y2="23.8" stroke="var(--surface)" strokeWidth="1.5" />
-      <line x1="28" y1="28" x2="24.4" y2="41.5" stroke="var(--surface)" strokeWidth="1.5" />
-      <circle cx="28" cy="28" r="2.6" fill="var(--surface)" stroke="var(--accent-ink)" strokeWidth="1.2" />
+      <path d="M20.5 34.4 Q24.5 32.8 28.4 33.1" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1" strokeLinecap="round" />
+      <path d="M23.8 42.4 Q27.5 40.8 30.8 41.2" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="1" strokeLinecap="round" />
+
+      {/* Section 3: Artisan whole-grain dome with sesame specks (top-left) */}
+      <circle cx="24.2" cy="23.6" r="6.4" fill="url(#wa-grain-fill)" />
+      <circle cx="22.4" cy="22.1" r="0.9" fill="#FFFFFF" fillOpacity="0.8" />
+      <circle cx="25.8" cy="21.8" r="0.85" fill="#FFFFFF" fillOpacity="0.72" />
+      <circle cx="24.2" cy="25.2" r="0.85" fill="#FFFFFF" fillOpacity="0.76" />
+      <circle cx="26.5" cy="24.6" r="0.75" fill="#FFFFFF" fillOpacity="0.65" />
     </g>
+
+    {/* Crisp porcelain specular crescent along top-left rim */}
+    <path
+      d="M15.8 21.8 A20.5 20.5 0 0 1 26.8 12.2"
+      stroke="#FFFFFF"
+      strokeOpacity="0.65"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
   </svg>
 );
 
-/** 4. Animated Naam Jap Mala Ring (orbiting beads + warm luminous core) */
+const MALA_BEAD_COUNT = 16;
+const MALA_BEADS = Array.from({ length: MALA_BEAD_COUNT }, (_, idx) => {
+  // Start at 12 o'clock (-PI/2) and step around the sacred circle
+  const angle = -Math.PI / 2 + (idx / MALA_BEAD_COUNT) * Math.PI * 2;
+  const r = 18.2;
+  return {
+    idx,
+    cx: Number((32 + Math.cos(angle) * r).toFixed(2)),
+    cy: Number((32 + Math.sin(angle) * r).toFixed(2)),
+    isSumeru: idx === 0,
+  };
+});
+
+/**
+ * 4. Sculpted Sacred Mala Ring (16 Individual 3D-Shaded Sandalwood Beads + Sumeru Crown)
+ * Orbits serenely around a warm golden meditative diya core with soft concentric radiance.
+ */
 const AnimatedMalaVisual: React.FC = () => (
-  <svg viewBox="0 0 56 56" className="w-11 h-11 sm:w-12 sm:h-12" fill="none" aria-hidden="true">
+  <svg viewBox="0 0 64 64" className="w-12 h-12 sm:w-14 sm:h-14 overflow-visible" fill="none" aria-hidden="true">
     <defs>
-      <radialGradient id="wa-intro-mala-glow" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stopColor="#E8A85A" stopOpacity="0.42" />
-        <stop offset="70%" stopColor="#C2762E" stopOpacity="0.12" />
-        <stop offset="100%" stopColor="#C2762E" stopOpacity="0" />
+      <radialGradient id="wa-mala-sanctuary" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stopColor="#F2B463" stopOpacity="0.48" />
+        <stop offset="55%" stopColor="#C97828" stopOpacity="0.16" />
+        <stop offset="100%" stopColor="#C97828" stopOpacity="0" />
       </radialGradient>
+      <radialGradient id="wa-bead-wood" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stopColor="#F4BE76" />
+        <stop offset="55%" stopColor="#C8752A" />
+        <stop offset="100%" stopColor="#7C4115" />
+      </radialGradient>
+      <radialGradient id="wa-bead-sumeru" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stopColor="#FFE1A6" />
+        <stop offset="55%" stopColor="#DF8F32" />
+        <stop offset="100%" stopColor="#8F4D16" />
+      </radialGradient>
+      <linearGradient id="wa-diya-flame" x1="50%" y1="0%" x2="50%" y2="100%">
+        <stop offset="0%" stopColor="#FFF0C2" />
+        <stop offset="55%" stopColor="#F0A545" />
+        <stop offset="100%" stopColor="#C86D20" />
+      </linearGradient>
     </defs>
 
-    {/* Breathing sanctuary glow */}
-    <circle cx="28" cy="28" r="21" fill="url(#wa-intro-mala-glow)" className="nj-aura-soft" />
+    {/* Breathing golden meditative sanctuary aura */}
+    <circle cx="32" cy="32" r="24" fill="url(#wa-mala-sanctuary)" className="nj-aura-soft" />
 
-    {/* Slowly orbiting mala beads */}
-    <g className="wa-mala-orbit" style={{ transformOrigin: '28px 28px' }}>
-      <circle
-        cx="28"
-        cy="28"
-        r="15.5"
-        stroke="#C2762E"
-        strokeOpacity="0.9"
-        strokeWidth="2.4"
-        strokeDasharray="1.4 5.1"
-        strokeLinecap="round"
-      />
-      {/* Sumeru crown bead */}
-      <circle cx="28" cy="12.5" r="3.2" fill="#D98B32" stroke="var(--surface)" strokeWidth="1.1" />
+    {/* Delicate inner concentric sacred ring */}
+    <circle cx="32" cy="32" r="11.5" stroke="#D98B32" strokeOpacity="0.28" strokeWidth="1" />
+
+    {/* Slowly orbiting 3D-shaded sandalwood mala beads */}
+    <g className="wa-mala-orbit" style={{ transformOrigin: '32px 32px' }}>
+      {/* Silk thread connecting every bead */}
+      <circle cx="32" cy="32" r="18.2" stroke="#C8752A" strokeOpacity="0.42" strokeWidth="1.2" />
+
+      {MALA_BEADS.map((bead) =>
+        bead.isSumeru ? (
+          <g key={bead.idx}>
+            {/* Twin delicate silk crown tassels */}
+            <path d="M32 10 L30.2 6.8" stroke="#DF8F32" strokeWidth="1.2" strokeLinecap="round" />
+            <path d="M32 10 L33.8 6.8" stroke="#DF8F32" strokeWidth="1.2" strokeLinecap="round" />
+            {/* Sumeru guru crown bead */}
+            <circle cx={bead.cx} cy={bead.cy} r="3.6" fill="url(#wa-bead-sumeru)" stroke="var(--surface)" strokeWidth="0.9" />
+          </g>
+        ) : (
+          <circle
+            key={bead.idx}
+            cx={bead.cx}
+            cy={bead.cy}
+            r="2.45"
+            fill="url(#wa-bead-wood)"
+          />
+        )
+      )}
     </g>
 
-    {/* Center lotus / diya spark */}
+    {/* Serene central lotus / diya spark */}
     <path
-      d="M28 21.5 C30.4 24.8 30.4 28.4 28 31.4 C25.6 28.4 25.6 24.8 28 21.5 Z"
-      fill="#D98B32"
+      d="M32 23.6 C35 27.6 35 32.1 32 35.6 C29 32.1 29 27.6 32 23.6 Z"
+      fill="url(#wa-diya-flame)"
+    />
+    <path
+      d="M32 27.2 C33.3 29.2 33.3 31.4 32 33.2 C30.7 31.4 30.7 29.2 32 27.2 Z"
+      fill="#FFF8DF"
       fillOpacity="0.85"
     />
-    <circle cx="28" cy="34.2" r="1.4" fill="#D98B32" fillOpacity="0.65" />
+    <ellipse cx="32" cy="38.2" rx="4.2" ry="1.35" fill="#C8752A" fillOpacity="0.65" />
   </svg>
 );
 
@@ -186,24 +350,28 @@ const FEATURE_VISUALS: FeatureVisualItem[] = [
     id: 'workouts',
     title: 'Workouts',
     tag: 'Splits & PRs',
+    accentTint: 'var(--accent)',
     visual: <AnimatedDumbbellVisual />,
   },
   {
     id: 'hydration',
     title: 'Hydration',
-    tag: 'Live bottle',
+    tag: 'Daily water',
+    accentTint: 'var(--accent)',
     visual: <AnimatedWaterBottleVisual />,
   },
   {
     id: 'nutrition',
     title: 'Nutrition',
-    tag: 'Macros & log',
+    tag: 'Daily macros',
+    accentTint: '#8AA86B',
     visual: <AnimatedFoodPlateVisual />,
   },
   {
     id: 'naam-jap',
     title: 'Naam Jap',
-    tag: 'Optional mala',
+    tag: 'Daily mala',
+    accentTint: '#E0953F',
     visual: <AnimatedMalaVisual />,
   },
 ];
@@ -225,14 +393,14 @@ const MagneticVisualTile: React.FC<{
     const rect = wrap.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    const pull = computeMagneticOffset(nx, ny, 4.5);
+    const pull = computeMagneticOffset(nx, ny, 4.8);
     card.style.transition = 'transform 110ms ease-out, border-color 180ms ease';
     card.style.transform = `translate3d(${pull.x}px, ${pull.y - 2}px, 0)`;
     if (sheen) {
       const px = (((nx + 1) * 0.5) * 100).toFixed(1);
       const py = (((ny + 1) * 0.5) * 100).toFixed(1);
       sheen.style.opacity = '1';
-      sheen.style.background = `radial-gradient(190px circle at ${px}% ${py}%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%)`;
+      sheen.style.background = `radial-gradient(210px circle at ${px}% ${py}%, color-mix(in srgb, ${item.accentTint} 24%, transparent), transparent 72%)`;
     }
   };
 
@@ -261,7 +429,7 @@ const MagneticVisualTile: React.FC<{
           ref={cardRef}
           data-magnetic-tile={item.id}
           style={{ willChange: 'transform' }}
-          className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 hover:border-[var(--accent-ink)]/45 p-3.5 sm:p-4 flex items-center gap-3 sm:gap-3.5 cursor-default select-none transition-colors"
+          className="group relative overflow-hidden rounded-2xl border border-[var(--border)]/90 bg-[var(--surface)]/78 backdrop-blur-md hover:border-[var(--accent-ink)]/45 shadow-[0_1px_2px_rgba(16,24,36,0.03),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_4px_18px_-12px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.07)] p-2.5 sm:p-4 flex items-center gap-2.5 sm:gap-4 cursor-default select-none transition-colors"
         >
           <div
             ref={sheenRef}
@@ -269,11 +437,11 @@ const MagneticVisualTile: React.FC<{
             style={{ opacity: 0, transition: 'opacity 220ms ease' }}
             className="pointer-events-none absolute inset-0 z-0"
           />
-          <div className="relative z-10 h-12 w-12 sm:h-14 sm:w-14 rounded-xl bg-[var(--bg)] border border-[var(--border)]/80 flex items-center justify-center shrink-0">
+          <div className="relative z-10 h-12 w-12 sm:h-16 sm:w-16 rounded-xl bg-[var(--bg)]/85 border border-[var(--border)]/80 shadow-[inset_0_1px_3px_rgba(16,24,36,0.04)] dark:shadow-[inset_0_1px_4px_rgba(0,0,0,0.35)] flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-[1.03]">
             {item.visual}
           </div>
           <div className="relative z-10 min-w-0">
-            <div className="text-sm font-semibold tracking-tight text-[var(--text)] truncate">
+            <div className="text-[13px] sm:text-[15px] font-semibold tracking-tight text-[var(--text)] truncate">
               {item.title}
             </div>
             <div className="text-[11px] sm:text-xs text-[var(--muted)] truncate mt-0.5">

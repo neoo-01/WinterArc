@@ -138,10 +138,10 @@ export const SignInScreen: React.FC = () => {
       data-welcome-landing="true"
       className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)] overflow-hidden"
     >
-      {/* Pure Organic Winter Snow & Soft Bokeh Dust Field (zero geometry) */}
-      <WelcomeAmbientCanvas particleCount={64} />
+      {/* Multi-Layer Realistic Winter Snowfall Canvas */}
+      <WelcomeAmbientCanvas particleCount={98} />
 
-      {/* Parallax Atmospheric Light Orbs */}
+      {/* Parallax Atmospheric Winter Light Orbs */}
       <div
         ref={bgOrbRef}
         aria-hidden="true"
@@ -152,29 +152,36 @@ export const SignInScreen: React.FC = () => {
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(46% 42% at 74% 20%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, transparent 70%)',
+              'radial-gradient(48% 42% at 76% 18%, color-mix(in srgb, var(--accent) 28%, transparent) 0%, transparent 70%)',
           }}
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(42% 38% at 18% 82%, color-mix(in srgb, var(--accent-ink) 14%, transparent) 0%, transparent 72%)',
+              'radial-gradient(44% 38% at 16% 84%, color-mix(in srgb, var(--accent-ink) 14%, transparent) 0%, transparent 72%)',
           }}
         />
       </div>
 
       {/* Minimal Top Bar */}
       <header className="relative z-10 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-6">
-        <span className="text-base sm:text-lg font-semibold tracking-tight whitespace-nowrap shrink-0">
-          WinterArc
-        </span>
+        <div className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
+          <svg viewBox="0 0 24 24" className="w-5 h-5 text-[var(--accent-ink)] shrink-0" fill="none" aria-hidden="true">
+            <path d="M12 2.5V21.5M3.77 7.25L20.23 16.75M20.23 7.25L3.77 16.75" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            <path d="M9.6 5.2L12 7.5L14.4 5.2M9.6 18.8L12 16.5L14.4 18.8" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="12" cy="12" r="2.1" fill="var(--bg)" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+          <span className="text-base sm:text-lg font-semibold tracking-tight text-[var(--text)]">
+            WinterArc
+          </span>
+        </div>
 
         <button
           type="button"
           onClick={handleToggleLightDark}
           aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="glow-btn h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)]/90 text-xs font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          className="glow-btn h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-md text-xs font-medium text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
         >
           {isDark ? <Sun className="w-3.5 h-3.5" strokeWidth={1.7} /> : <Moon className="w-3.5 h-3.5" strokeWidth={1.7} />}
           <span>{isDark ? 'Light' : 'Dark'}</span>
@@ -182,28 +189,29 @@ export const SignInScreen: React.FC = () => {
       </header>
 
       {/* Single-Viewport Visual Hero + Fixed-Wrapper 3D Tilt Sign-In Card */}
-      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-6 sm:py-8 flex items-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
-          {/* Left: Concise Headline + 4 Live Animated Visual Tiles */}
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-5 sm:py-8 flex items-center">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-14 items-center">
+          {/* Left: Concise Headline + 4 Sculpted Live Animated Visual Tiles */}
           <motion.section
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
-            className="lg:col-span-7 space-y-6 sm:space-y-7"
+            className="lg:col-span-7 space-y-6 sm:space-y-8"
           >
             <div ref={heroRef} style={{ willChange: 'transform' }} className="space-y-3">
-              <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-balance">
-                Built for your WinterArc.
+              <h1 className="text-3xl sm:text-[3.35rem] font-semibold tracking-[-0.03em] leading-[1.06] text-balance">
+                Built for your{' '}
+                <span className="text-[var(--accent-ink)]">WinterArc.</span>
               </h1>
-              <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed max-w-md">
-                Workouts, hydration, nutrition, and daily habits — tailored to your theme.
+              <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed max-w-xl text-pretty">
+                Workouts, hydration, nutrition, and daily practice — tailored to your theme.
               </p>
             </div>
 
             <WelcomeFeatureShowcase />
           </motion.section>
 
-          {/* Right: Fixed-Wrapper Apple-Style 3D Tilt + Specular Sheen Sign-In Card */}
+          {/* Right: Fixed-Wrapper Apple-Style Frosted Glass 3D Tilt + Specular Sheen Sign-In Card */}
           <motion.section
             initial={{ opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -212,11 +220,11 @@ export const SignInScreen: React.FC = () => {
           >
             <InteractiveTiltCard
               size="compact"
-              className="surface-card border border-[var(--border)] p-6 sm:p-8"
+              className="surface-card bg-[var(--surface)]/84 backdrop-blur-xl border border-[var(--border)]/95 shadow-[0_20px_50px_-28px_rgba(16,24,36,0.22),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.09)] p-6 sm:p-8"
             >
               <div className="relative z-10 space-y-6">
                 <div className="space-y-1.5">
-                  <h2 className="text-xl font-semibold tracking-tight text-[var(--text)]">
+                  <h2 className="text-xl sm:text-[1.35rem] font-semibold tracking-[-0.02em] text-[var(--text)]">
                     Sign in to start
                   </h2>
                   <p className="text-sm text-[var(--muted)] leading-relaxed">
@@ -244,19 +252,33 @@ export const SignInScreen: React.FC = () => {
                     onClick={handleSignIn}
                     disabled={signingIn}
                     style={{ willChange: 'transform' }}
-                    className="glow-btn-primary w-full h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-medium inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    className="glow-btn-primary w-full h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-semibold tracking-[-0.01em] inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 whitespace-nowrap shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--accent-ink)_55%,transparent),inset_0_1px_0_rgba(255,255,255,0.38)]"
                   >
-                    <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
-                      <path
-                        fill="currentColor"
-                        d="M21.35 11.1H12v2.98h5.35c-.24 1.38-1.46 4.04-5.35 4.04-3.22 0-5.85-2.66-5.85-5.94S8.78 6.24 12 6.24c1.83 0 3.06.78 3.76 1.45l2.56-2.47C16.68 3.69 14.55 2.75 12 2.75 6.89 2.75 2.75 6.89 2.75 12S6.89 21.25 12 21.25c6.93 0 9.25-4.86 9.25-7.38 0-.5-.05-.88-.13-1.26Z"
-                      />
-                    </svg>
+                    <span className="w-6 h-6 rounded-full bg-white flex items-center justify-center shrink-0 shadow-[0_1px_2px_rgba(0,0,0,0.1)]">
+                      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" aria-hidden="true">
+                        <path
+                          fill="#4285F4"
+                          d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                        />
+                      </svg>
+                    </span>
                     <span>{signingIn ? 'Signing in…' : 'Continue with Google'}</span>
                   </button>
                 </div>
 
-                <div className="pt-4 border-t border-[var(--border)] flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]">
+                <div className="pt-4 border-t border-[var(--border)]/80 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]">
                   <span>1-min setup</span>
                   <span aria-hidden="true">·</span>
                   <span>Private</span>
