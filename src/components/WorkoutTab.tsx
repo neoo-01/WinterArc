@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   Award,
   Check,
+  ClipboardList,
   Copy,
   Dumbbell,
   Edit2,
@@ -77,6 +78,7 @@ import { DayTransitionStage } from './DayTransitionStage';
 import { ExerciseImage } from './ExerciseImage';
 import { ExerciseReorderList } from './ExerciseReorderList';
 import { WorkoutRestTimer, type RestTimerTrigger } from './WorkoutRestTimer';
+import { WorkoutSummaryModal } from './WorkoutSummaryModal';
 import type { DayDirection } from '../utils/dayTransition';
 
 function formatPastSessionDate(dateKey: string): string {
@@ -834,6 +836,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   const [sessionToast, setSessionToast] = useState<{
     message: string;
     isPr?: boolean;
+    showSummaryAction?: boolean;
   } | null>(null);
   const [pendingRepFocus, setPendingRepFocus] = useState<{
     exIdx: number;
@@ -841,6 +844,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   } | null>(null);
   const [activeSessionIdx, setActiveSessionIdx] = useState(0);
   const [addSessionModalOpen, setAddSessionModalOpen] = useState(false);
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
   const [newSessionName, setNewSessionName] = useState('');
   const [reorderMode, setReorderMode] = useState(false);
   const [copyingSourceDate, setCopyingSourceDate] = useState<string | null>(null);
@@ -890,6 +894,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setPickerQuery('');
     setCreateExOpen(false);
     setAddSessionModalOpen(false);
+    setSummaryModalOpen(false);
     setNewSessionName('');
     setReorderMode(false);
     setActiveSessionIdx(0);
@@ -904,17 +909,18 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   }, [selectedDate]);
 
   useEffect(() => {
-    if (!pickerOpen && !createExOpen && !addSessionModalOpen) return;
+    if (!pickerOpen && !createExOpen && !addSessionModalOpen && !summaryModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPickerOpen(false);
         setCreateExOpen(false);
         setAddSessionModalOpen(false);
+        setSummaryModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pickerOpen, createExOpen, addSessionModalOpen]);
+  }, [pickerOpen, createExOpen, addSessionModalOpen, summaryModalOpen]);
 
   useEffect(() => {
     if (!pendingRepFocus) return;
@@ -1425,10 +1431,15 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     ).length;
     await persistActiveSession(activeExercises, 'done', activeSession.label);
     const prefix = isMultiSession ? `Session ${safeSessionIdx + 1} saved` : 'Session saved';
-    showSessionToast(
-      prCount > 0 ? `${prefix} · ${prCount} new ${prCount === 1 ? 'PR' : 'PRs'}` : prefix,
-      prCount > 0
-    );
+    const message =
+      prCount > 0 ? `${prefix} · ${prCount} new ${prCount === 1 ? 'PR' : 'PRs'}` : prefix;
+    setSessionToast({
+      message,
+      isPr: prCount > 0,
+      showSummaryAction: activeExercises.length > 0,
+    });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setSessionToast(null), 5000);
   };
 
   const filteredPickerExercises = useMemo(() => {
@@ -1488,22 +1499,37 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               sessionToast.isPr ? 'border-[#6B7F4E] bg-[#6B7F4E]/10' : 'border-[var(--accent-ink)]'
             }`}
           >
-            <div className="flex items-center gap-2 font-medium">
+            <div className="flex items-center gap-2 font-medium min-w-0">
               {sessionToast.isPr ? (
                 <Award className="w-4 h-4 text-[#6B7F4E] shrink-0" strokeWidth={1.8} />
               ) : (
                 <Check className="w-4 h-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.8} />
               )}
-              <span>{sessionToast.message}</span>
+              <span className="truncate">{sessionToast.message}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setSessionToast(null)}
-              aria-label="Dismiss session notification"
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" strokeWidth={1.6} />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {sessionToast.showSummaryAction && activeExercises.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSummaryModalOpen(true);
+                    setSessionToast(null);
+                  }}
+                  className="h-8 px-3 rounded-lg accent-fill text-[var(--accent-fg)] font-medium inline-flex items-center gap-1.5 whitespace-nowrap hover:opacity-90 cursor-pointer"
+                >
+                  <ClipboardList className="w-3.5 h-3.5" strokeWidth={1.8} />
+                  <span>Summary</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSessionToast(null)}
+                aria-label="Dismiss session notification"
+                className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={1.6} />
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1874,11 +1900,31 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                 <Trash2 className="w-3.5 h-3.5" strokeWidth={1.7} />
                 <span>Clear day</span>
               </button>
+              {activeExercises.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSummaryModalOpen(true)}
+                  aria-label="View workout summary"
+                  className={`h-10 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                    activeSession?.status === 'done'
+                      ? 'accent-fill text-[var(--accent-fg)] hover:opacity-90'
+                      : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent-ink)]'
+                  }`}
+                >
+                  <ClipboardList
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      activeSession?.status === 'done' ? '' : 'text-[var(--accent-ink)]'
+                    }`}
+                    strokeWidth={1.8}
+                  />
+                  <span>Summary</span>
+                </button>
+              )}
               {activeSession?.status !== 'done' ? (
                 <button
                   type="button"
                   onClick={finishWorkout}
-                  className="h-10 px-4 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-90 cursor-pointer"
+                  className="h-10 px-4 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap hover:opacity-90 cursor-pointer"
                 >
                   <Check className="w-4 h-4" strokeWidth={1.8} />
                   <span>{isMultiSession ? 'Finish session' : 'Finish workout'}</span>
@@ -1890,7 +1936,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                     activeSession &&
                     persistActiveSession(activeExercises, 'in_progress', activeSession.label)
                   }
-                  className="h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium cursor-pointer"
+                  className="h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium whitespace-nowrap hover:border-[var(--accent-ink)] transition-colors cursor-pointer"
                 >
                   Reopen
                 </button>
@@ -2120,23 +2166,36 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
           )}
 
           {/* Session actions footer */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)]">
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.97 }}
-              onClick={() => markStatus('rest')}
-              className="h-9 px-3 rounded-xl border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)] transition-colors cursor-pointer"
-            >
-              Mark as Rest
-            </motion.button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.97 }}
-              onClick={() => markStatus('skipped')}
-              className="h-9 px-3 rounded-xl border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)] transition-colors cursor-pointer"
-            >
-              Mark as Skipped
-            </motion.button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+            <div className="flex flex-wrap items-center gap-2">
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                onClick={() => markStatus('rest')}
+                className="h-9 px-3 rounded-xl border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)] transition-colors cursor-pointer"
+              >
+                Mark as Rest
+              </motion.button>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                onClick={() => markStatus('skipped')}
+                className="h-9 px-3 rounded-xl border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)] transition-colors cursor-pointer"
+              >
+                Mark as Skipped
+              </motion.button>
+            </div>
+            {activeExercises.length > 0 && (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                onClick={() => setSummaryModalOpen(true)}
+                className="h-9 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-[var(--accent-ink)]" strokeWidth={1.8} />
+                <span>Workout summary</span>
+              </motion.button>
+            )}
           </div>
         </motion.div>
       )}
@@ -2577,6 +2636,25 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
           )}
         </AnimatePresence>
       </ModalPortal>
+
+      {/* Workout Summary Modal */}
+      {currentWorkout && activeSession && (
+        <WorkoutSummaryModal
+          open={summaryModalOpen}
+          onClose={() => setSummaryModalOpen(false)}
+          dateKey={selectedDate}
+          workoutTitle={
+            isMultiSession
+              ? getSessionDisplayName(activeSession, safeSessionIdx)
+              : getWorkoutDisplayName(currentWorkout)
+          }
+          status={activeSession.status}
+          exercises={activeExercises}
+          unit={unit}
+          allSessions={isMultiSession ? daySessions : undefined}
+          activeSessionIndex={safeSessionIdx}
+        />
+      )}
     </div>
   );
 };
