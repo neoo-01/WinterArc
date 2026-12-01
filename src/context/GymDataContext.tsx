@@ -162,10 +162,9 @@ export function applyThemeToDom(
   root.classList.toggle('dark', snap.isDark);
   root.style.colorScheme = chrome.colorScheme;
 
-  const themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta) {
-    themeMeta.setAttribute('content', chrome.themeColor);
-  }
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    meta.setAttribute('content', chrome.themeColor);
+  });
   const schemeMeta = document.querySelector('meta[name="color-scheme"]');
   if (schemeMeta) {
     schemeMeta.setAttribute('content', chrome.colorScheme);

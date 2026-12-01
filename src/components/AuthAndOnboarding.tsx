@@ -180,25 +180,29 @@ export const SignInScreen: React.FC = () => {
       {/* Cinematic Depth-of-Field Winter Snowfall Canvas */}
       <WelcomeAmbientCanvas particleCount={112} />
 
-      {/* Quiet Cold Winter Sky Wash (subtle atmospheric depth in both dark moonlit night & crisp light morning) */}
+      {/* Quiet Cold Winter Sky Wash — feathered cleanly to pure --bg at y=0 so mobile status bar & camera cutout blend seamlessly */}
       <div
         ref={bgOrbRef}
         aria-hidden="true"
-        style={{ willChange: 'transform' }}
+        style={{
+          willChange: 'transform',
+          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 11%, black 100%)',
+          maskImage: 'linear-gradient(to bottom, transparent 0%, black 11%, black 100%)',
+        }}
         className="pointer-events-none fixed inset-[-40px] z-[1]"
       >
         <div
           className="wa-sky-breathe absolute inset-0"
           style={{
             background:
-              'radial-gradient(95% 54% at 50% -8%, color-mix(in srgb, var(--accent) 28%, transparent) 0%, color-mix(in srgb, var(--accent-ink) 10%, transparent) 46%, transparent 78%)',
+              'radial-gradient(95% 54% at 50% 4%, color-mix(in srgb, var(--accent) 26%, transparent) 0%, color-mix(in srgb, var(--accent-ink) 10%, transparent) 46%, transparent 78%)',
           }}
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(60% 34% at 84% 12%, color-mix(in srgb, var(--accent) 12%, transparent) 0%, transparent 70%)',
+              'radial-gradient(60% 34% at 84% 16%, color-mix(in srgb, var(--accent) 12%, transparent) 0%, transparent 70%)',
           }}
         />
         <div
@@ -254,7 +258,11 @@ export const SignInScreen: React.FC = () => {
               </p>
             </div>
 
-            <WelcomeFeatureShowcase />
+            <div className="space-y-3">
+              <WelcomeFeatureShowcase />
+              {/* Sleek mobile-only hover text cue & gliding frost pointer (Sign-In only) */}
+              <SignInTouchHint />
+            </div>
           </motion.section>
 
           {/* Right: Frosted Winter Glass 3D Tilt Sign-In Card */}
@@ -340,8 +348,6 @@ export const SignInScreen: React.FC = () => {
           </motion.section>
         </div>
       </main>
-      {/* Sleek one-shot mobile touch-hover glide cue (Sign-In only) */}
-      <SignInTouchHint />
     </div>
   );
 };

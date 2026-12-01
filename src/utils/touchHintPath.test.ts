@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildTouchHintWaypoints,
+  buildTrailSvgPath,
   sampleTouchHintFrame,
+  sampleTouchHintTrail,
   shouldShowMobileTouchHint,
 } from './touchHintPath';
 import type { RectLike } from './touchPointer';
@@ -17,7 +19,6 @@ const makeRect = (left: number, top: number, width = 160, height = 76): RectLike
 });
 
 test('shouldShowMobileTouchHint enables on mobile coarse pointer and suppresses on desktop mice & reduced motion', () => {
-  // Mobile phone first visit -> show
   assert.equal(
     shouldShowMobileTouchHint({
       isCoarsePointer: true,
@@ -29,7 +30,6 @@ test('shouldShowMobileTouchHint enables on mobile coarse pointer and suppresses 
     true
   );
 
-  // Mobile phone already seen in session -> do not replay
   assert.equal(
     shouldShowMobileTouchHint({
       isCoarsePointer: true,
@@ -41,7 +41,6 @@ test('shouldShowMobileTouchHint enables on mobile coarse pointer and suppresses 
     false
   );
 
-  // Desktop laptop with touch screen + fine mouse at 1440px -> never show
   assert.equal(
     shouldShowMobileTouchHint({
       isCoarsePointer: false,
@@ -53,7 +52,6 @@ test('shouldShowMobileTouchHint enables on mobile coarse pointer and suppresses 
     false
   );
 
-  // Reduced motion -> never show even with forcePreview
   assert.equal(
     shouldShowMobileTouchHint({
       isCoarsePointer: true,
@@ -66,7 +64,6 @@ test('shouldShowMobileTouchHint enables on mobile coarse pointer and suppresses 
     false
   );
 
-  // Explicit preview flag on non-reduced-motion -> show for testing
   assert.equal(
     shouldShowMobileTouchHint({
       isCoarsePointer: false,
@@ -89,13 +86,12 @@ test('buildTouchHintWaypoints orders tiles clockwise across the 2x2 grid', () =>
   });
 
   assert.equal(pts.length, 4);
-  // Workouts (top-left) -> Hydration (top-right) -> Naam Jap (bottom-right) -> Nutrition (bottom-left)
   assert.ok(pts[0].x < pts[1].x, 'moves left to right on top row');
   assert.ok(pts[1].y < pts[2].y, 'drops smoothly from top-right to bottom-right');
   assert.ok(pts[2].x > pts[3].x, 'glides right to left on bottom row');
 });
 
-test('sampleTouchHintFrame produces smooth enter, active glide, and clean exit release', () => {
+test('sampleTouchHintFrame and sampleTouchHintTrail produce smooth enter, live wake trail, and clean exit', () => {
   const pts = buildTouchHintWaypoints({
     workouts: makeRect(20, 260),
     hydration: makeRect(200, 260),
@@ -117,7 +113,13 @@ test('sampleTouchHintFrame produces smooth enter, active glide, and clean exit r
   assert.ok(mid.x >= 20 && mid.x <= 360, 'stays within tile grid bounds horizontally');
   assert.ok(mid.y >= 260 && mid.y <= 430, 'stays within tile grid bounds vertically');
 
+  const trail = sampleTouchHintTrail(pts, 0.5, 10);
+  assert.equal(trail.length, 10);
+  const svgPath = buildTrailSvgPath(trail);
+  assert.ok(svgPath.startsWith('M '), 'generates valid SVG path string');
+  assert.equal(sampleTouchHintTrail(pts, 0).length, 0);
+
   assert.equal(end.opacity, 0);
   assert.equal(end.pointerActive, false);
-  assert.ok(end.scale > 1.04, 'lifts cleanly at exit');
+  assert.ok(end.scale > 1.03, 'lifts cleanly at exit');
 });

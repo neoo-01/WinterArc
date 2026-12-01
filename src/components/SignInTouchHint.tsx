@@ -1,15 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Pointer } from 'lucide-react';
 import {
   buildTouchHintWaypoints,
+  buildTrailSvgPath,
   sampleTouchHintFrame,
+  sampleTouchHintTrail,
   shouldShowMobileTouchHint,
   TOUCH_HINT_SESSION_KEY,
   type Point2D,
 } from '../utils/touchHintPath';
 import { emitSyntheticTouchPointer } from '../utils/touchPointer';
 
-const START_DELAY_MS = 850;
-const GLIDE_DURATION_MS = 2750;
+const START_DELAY_MS = 750;
+const GLIDE_DURATION_MS = 3100;
+const PASS_GAP_MS = 650;
+const TOTAL_PASSES = 2;
 
 function isLocalPreviewForceEnabled(): boolean {
   if (typeof window === 'undefined') return false;
@@ -38,17 +43,24 @@ function readTileWaypoints(): Point2D[] {
 }
 
 /**
- * Sleek, one-shot mobile touch-hover glide cue for the Sign-In screen.
- *
- * - Runs strictly on touch/mobile devices (never desktop mice) and honors prefers-reduced-motion.
- * - Glides a minimal translucent pointing hand + icy contact halo once across the 4 feature tiles,
- *   driving the real frost condensation, icy rim, magnetic lift, and snow wake beneath the fingertip.
- * - Strictly pointer-events-none and vanishes the instant the user touches or scrolls.
+ * Sleek mobile-only Sign-In touch-hover cue:
+ * 1. Displays a quiet, unboxed inline caption beneath the 4 feature tiles
+ *    ("Slide your finger across the cards to hover") with a gently gliding Pointer icon.
+ * 2. Glides a translucent frosted-glass fingertip indicator + fading icy wake ribbon
+ *    across all 4 tiles, driving the real frost condensation, icy rim, magnetic lift,
+ *    and snowfall wake directly beneath the fingertip.
+ * 3. Strictly non-blocking (pointer-events-none) and vanishes immediately on first touch.
  */
 export const SignInTouchHint: React.FC = () => {
-  const [mounted, setMounted] = useState(false);
+  const [eligible, setEligible] = useState(false);
+  const [gliding, setGliding] = useState(false);
+  const [captionVisible, setCaptionVisible] = useState(false);
+
   const cursorRef = useRef<HTMLDivElement | null>(null);
   const haloRef = useRef<HTMLDivElement | null>(null);
+  const trailOuterRef = useRef<SVGPathElement | null>(null);
+  const trailInnerRef = useRef<SVGPathElement | null>(null);
+  const trailGradRef = useRef<SVGLinearGradientElement | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -71,7 +83,7 @@ export const SignInTouchHint: React.FC = () => {
       alreadyShownInSession = false;
     }
 
-    const eligible = shouldShowMobileTouchHint({
+    const canShow = shouldShowMobileTouchHint({
       isCoarsePointer,
       hasTouchPoints,
       viewportWidth: window.innerWidth,
@@ -80,7 +92,9 @@ export const SignInTouchHint: React.FC = () => {
       forcePreview,
     });
 
-    if (!eligible) return;
+    if (!canShow) return;
+
+    setEligible(true);
 
     let cancelled = false;
     let rafId = 0;
@@ -96,22 +110,42 @@ export const SignInTouchHint: React.FC = () => {
       }
     };
 
-    const stopAndClean = (releaseSynthetic = true) => {
-      if (cancelled) return;
-      cancelled = true;
-      if (startTimer) window.clearTimeout(startTimer);
-      if (rafId) window.cancelAnimationFrame(rafId);
+    const clearTrailDom = () => {
+      if (trailOuterRef.current) {
+        trailOuterRef.current.setAttribute('d', '');
+        trailOuterRef.current.style.opacity = '0';
+      }
+      if (trailInnerRef.current) {
+        trailInnerRef.current.setAttribute('d', '');
+        trailInnerRef.current.style.opacity = '0';
+      }
+    };
+
+    const stopGlide = (releaseSynthetic = true, hideCaption = false) => {
+      if (startTimer) {
+        window.clearTimeout(startTimer);
+        startTimer = 0;
+      }
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      clearTrailDom();
       if (releaseSynthetic) {
         emitSyntheticTouchPointer({ active: false, x: 0, y: 0 });
       }
-      setMounted(false);
+      setGliding(false);
+      if (hideCaption) {
+        setCaptionVisible(false);
+      }
     };
 
     const onUserInterrupt = (e: Event) => {
+      if (cancelled) return;
+      cancelled = true;
       markSeen();
-      // If a physical touch is starting, let touchPointer handle its own state without fighting it
       const isPhysicalTouch = e.type === 'touchstart';
-      stopAndClean(!isPhysicalTouch);
+      stopGlide(!isPhysicalTouch, true);
     };
 
     window.addEventListener('touchstart', onUserInterrupt, { passive: true, capture: true });
@@ -124,20 +158,44 @@ export const SignInTouchHint: React.FC = () => {
       if (cancelled) return;
       const waypoints = readTileWaypoints();
       if (waypoints.length < 2) {
-        stopAndClean(false);
+        stopGlide(false, true);
         return;
       }
 
       started = true;
       markSeen();
-      setMounted(true);
+      setCaptionVisible(true);
+      setGliding(true);
 
+      const cycleDuration = GLIDE_DURATION_MS + PASS_GAP_MS;
+      const totalDuration = GLIDE_DURATION_MS * TOTAL_PASSES + PASS_GAP_MS * (TOTAL_PASSES - 1);
       const startTime = performance.now();
 
       const tick = (now: number) => {
         if (cancelled) return;
-        const progress = Math.min(1, (now - startTime) / GLIDE_DURATION_MS);
+        const elapsed = now - startTime;
+
+        if (elapsed >= totalDuration) {
+          // Keep the subtle hover caption visible until the user's first touch while cleanly ending the cursor glide
+          stopGlide(true, false);
+          return;
+        }
+
+        const passIndex = Math.floor(elapsed / cycleDuration);
+        const passElapsed = elapsed - passIndex * cycleDuration;
+
+        // Brief calm pause between passes
+        if (passElapsed > GLIDE_DURATION_MS) {
+          if (cursorRef.current) cursorRef.current.style.opacity = '0';
+          clearTrailDom();
+          emitSyntheticTouchPointer({ active: false, x: 0, y: 0 });
+          rafId = window.requestAnimationFrame(tick);
+          return;
+        }
+
+        const progress = Math.min(1, passElapsed / GLIDE_DURATION_MS);
         const frame = sampleTouchHintFrame(waypoints, progress);
+        const trailPoints = sampleTouchHintTrail(waypoints, progress, 14, 0.14);
 
         const cursorEl = cursorRef.current;
         const haloEl = haloRef.current;
@@ -147,8 +205,31 @@ export const SignInTouchHint: React.FC = () => {
         }
         if (haloEl) {
           const haloScale = 0.78 + frame.contactStrength * 0.28;
-          haloEl.style.opacity = String((frame.contactStrength * 0.92).toFixed(3));
+          haloEl.style.opacity = String((frame.contactStrength * 0.95).toFixed(3));
           haloEl.style.transform = `translate3d(-50%, -50%, 0) scale(${haloScale.toFixed(3)})`;
+        }
+
+        if (trailPoints.length >= 2) {
+          const pathD = buildTrailSvgPath(trailPoints);
+          const head = trailPoints[trailPoints.length - 1];
+          const tail = trailPoints[0];
+          const trailOpacity = Number((frame.opacity * frame.contactStrength * 0.82).toFixed(3));
+          if (trailGradRef.current) {
+            trailGradRef.current.setAttribute('x1', String(tail.x));
+            trailGradRef.current.setAttribute('y1', String(tail.y));
+            trailGradRef.current.setAttribute('x2', String(head.x));
+            trailGradRef.current.setAttribute('y2', String(head.y));
+          }
+          if (trailOuterRef.current) {
+            trailOuterRef.current.setAttribute('d', pathD);
+            trailOuterRef.current.style.opacity = String(trailOpacity);
+          }
+          if (trailInnerRef.current) {
+            trailInnerRef.current.setAttribute('d', pathD);
+            trailInnerRef.current.style.opacity = String(Number((trailOpacity * 0.9).toFixed(3)));
+          }
+        } else {
+          clearTrailDom();
         }
 
         emitSyntheticTouchPointer({
@@ -157,18 +238,14 @@ export const SignInTouchHint: React.FC = () => {
           y: frame.y,
         });
 
-        if (progress < 1) {
-          rafId = window.requestAnimationFrame(tick);
-        } else {
-          stopAndClean(true);
-        }
+        rafId = window.requestAnimationFrame(tick);
       };
 
-      // Kick off on next animation frame so the mounted cursorRef is attached in the DOM
       rafId = window.requestAnimationFrame(tick);
     }, START_DELAY_MS);
 
     return () => {
+      cancelled = true;
       window.removeEventListener('touchstart', onUserInterrupt, true);
       window.removeEventListener('pointerdown', onUserInterrupt, true);
       window.removeEventListener('wheel', onUserInterrupt);
@@ -176,89 +253,125 @@ export const SignInTouchHint: React.FC = () => {
       window.removeEventListener('resize', onUserInterrupt);
       if (startTimer) window.clearTimeout(startTimer);
       if (rafId) window.cancelAnimationFrame(rafId);
-      if (started && !cancelled) {
+      if (started) {
         emitSyntheticTouchPointer({ active: false, x: 0, y: 0 });
       }
     };
   }, []);
 
-  if (!mounted) return null;
+  if (!eligible) return null;
 
   return (
-    <div
-      data-signin-touch-hint="true"
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
-    >
+    <>
+      {/* Quiet, unboxed mobile hover cue directly beneath the 4 feature tiles */}
       <div
-        ref={cursorRef}
-        style={{
-          opacity: 0,
-          willChange: 'transform, opacity',
-          transformOrigin: '0px 0px',
-        }}
-        className="fixed left-0 top-0"
+        data-signin-touch-caption="true"
+        className={`flex items-center justify-center gap-2 pt-0.5 text-xs font-medium text-[var(--muted)] select-none transition-opacity duration-300 ${
+          captionVisible ? 'opacity-95' : 'opacity-0 pointer-events-none'
+        }`}
       >
-        {/* Soft icy frost fingertip contact halo + GPU-composited expanding ripple at (0, 0) */}
-        <div
-          style={{
-            willChange: 'transform, opacity',
-            borderColor: 'color-mix(in srgb, var(--accent-ink) 45%, white 35%)',
-          }}
-          className="wa-touch-contact-ripple absolute left-0 top-0 h-8 w-8 rounded-full border"
-        />
-        <div
-          ref={haloRef}
-          style={{
-            opacity: 0,
-            willChange: 'transform, opacity',
-            background:
-              'radial-gradient(circle, color-mix(in srgb, var(--accent) 52%, white 32%) 0%, color-mix(in srgb, var(--accent) 18%, transparent) 58%, transparent 74%)',
-            borderColor: 'color-mix(in srgb, var(--accent-ink) 42%, white 38%)',
-          }}
-          className="absolute left-0 top-0 h-8 w-8 rounded-full border"
-        />
-
-        {/* Sleek minimalist frosted pointing hand anchored with index fingertip right at (0, 0) */}
-        <svg
-          viewBox="0 0 36 38"
-          width="34"
-          height="36"
-          fill="none"
-          style={{
-            transform: 'translate3d(-14px, -2px, 0)',
-            filter:
-              'drop-shadow(0 6px 14px rgba(16, 24, 36, 0.22)) drop-shadow(0 1px 2px rgba(16, 24, 36, 0.14))',
-          }}
-          className="block"
+        <span
+          aria-hidden="true"
+          className="wa-hint-icon-glide inline-flex items-center justify-center text-[var(--accent-ink)]"
         >
-          <path
-            d="M12.2 4.2C12.2 2.75 13.38 1.6 14.8 1.6C16.22 1.6 17.4 2.75 17.4 4.2V14.35C18.02 13.68 18.88 13.25 19.85 13.25C21.08 13.25 22.14 13.94 22.66 14.95C23.28 14.42 24.08 14.1 24.95 14.1C26.25 14.1 27.36 14.86 27.86 15.96C28.4 15.62 29.04 15.42 29.72 15.42C31.54 15.42 33 16.88 33 18.7V24.1C33 30.18 28.08 35.1 22 35.1H17.9C13.85 35.1 10.22 32.85 8.42 29.22L4.9 22.15C4.24 20.82 4.78 19.2 6.1 18.52C7.34 17.88 8.86 18.3 9.62 19.46L12.2 23.38V4.2Z"
-            fill="var(--surface)"
-            fillOpacity="0.92"
-            stroke="var(--text)"
-            strokeOpacity="0.78"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {/* Subtle inner fingernail & knuckle contour lines for refined minimal polish */}
-          <path
-            d="M13.85 5.2C14.15 4.85 15.45 4.85 15.75 5.2"
-            stroke="var(--accent-ink)"
-            strokeOpacity="0.55"
-            strokeWidth="1.15"
-            strokeLinecap="round"
-          />
-          <path
-            d="M17.4 14.4V18.8M22.65 15V19.1M27.85 16V19.6"
-            stroke="var(--text)"
-            strokeOpacity="0.28"
-            strokeWidth="1.2"
-            strokeLinecap="round"
-          />
-        </svg>
+          <Pointer className="w-3.5 h-3.5" strokeWidth={1.85} />
+        </span>
+        <span>Slide your finger across the cards to hover</span>
       </div>
-    </div>
+
+      {/* Live non-blocking frosted pointer & fading icy wake ribbon sweeping across the tiles */}
+      {gliding && (
+        <div
+          data-signin-touch-hint="true"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
+        >
+          {/* Silky icy frosted wake ribbon trailing right behind the fingertip */}
+          <svg className="fixed inset-0 h-full w-full overflow-visible" fill="none">
+            <defs>
+              <linearGradient
+                ref={trailGradRef}
+                id="wa-touch-trail-grad"
+                gradientUnits="userSpaceOnUse"
+                x1="0"
+                y1="0"
+                x2="1"
+                y2="1"
+              >
+                <stop offset="0%" stopColor="var(--accent)" stopOpacity="0" />
+                <stop offset="55%" stopColor="var(--accent)" stopOpacity="0.45" />
+                <stop offset="100%" stopColor="var(--accent-ink)" stopOpacity="0.72" />
+              </linearGradient>
+            </defs>
+            <path
+              ref={trailOuterRef}
+              d=""
+              stroke="url(#wa-touch-trail-grad)"
+              strokeWidth="9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ opacity: 0, filter: 'blur(3px)' }}
+            />
+            <path
+              ref={trailInnerRef}
+              d=""
+              stroke="url(#wa-touch-trail-grad)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ opacity: 0 }}
+            />
+          </svg>
+
+          {/* Sleek translucent frosted glass touch badge anchored right at the fingertip contact point */}
+          <div
+            ref={cursorRef}
+            style={{
+              opacity: 0,
+              willChange: 'transform, opacity',
+              transformOrigin: '0px 0px',
+            }}
+            className="fixed left-0 top-0"
+          >
+            {/* Expanding icy contact ripple right at (0, 0) */}
+            <div
+              style={{
+                willChange: 'transform, opacity',
+                borderColor: 'color-mix(in srgb, var(--accent-ink) 50%, white 32%)',
+              }}
+              className="wa-touch-contact-ripple absolute left-0 top-0 h-8 w-8 rounded-full border"
+            />
+            {/* Glowing frosted contact pinpoint right at (0, 0) */}
+            <div
+              ref={haloRef}
+              style={{
+                opacity: 0,
+                willChange: 'transform, opacity',
+                background:
+                  'radial-gradient(circle, color-mix(in srgb, var(--accent) 62%, white 35%) 0%, color-mix(in srgb, var(--accent) 22%, transparent) 55%, transparent 74%)',
+                borderColor: 'color-mix(in srgb, var(--accent-ink) 45%, white 35%)',
+              }}
+              className="absolute left-0 top-0 h-7 w-7 rounded-full border"
+            />
+            {/* Sleek frosted-glass circular touch pill holding crisp thin-stroke Pointer icon */}
+            <div
+              style={{
+                transform: 'translate3d(4px, 6px, 0)',
+                backgroundColor: 'color-mix(in srgb, var(--surface) 88%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--accent-ink) 40%, var(--border))',
+                boxShadow:
+                  '0 10px 24px -8px rgba(16, 24, 36, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.72)',
+              }}
+              className="h-9 w-9 rounded-full border backdrop-blur-md flex items-center justify-center"
+            >
+              <Pointer
+                className="w-[18px] h-[18px] text-[var(--accent-ink)] -rotate-12"
+                strokeWidth={1.85}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 };

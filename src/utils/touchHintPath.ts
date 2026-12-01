@@ -21,7 +21,7 @@ export interface TouchHintFrame {
   y: number;
   /** Smooth 0..1 visibility envelope (fades in at start, fades out at end) */
   opacity: number;
-  /** Gentle touch-down / lift-up scale (1.12 -> 1.0 -> 1.08) */
+  /** Gentle touch-down / lift-up scale (1.10 -> 1.0 -> 1.06) */
   scale: number;
   /** Subtle wrist rotation (deg) leaning organically into horizontal glide velocity */
   tiltDeg: number;
@@ -34,10 +34,10 @@ export interface TouchHintFrame {
 export const TOUCH_HINT_SESSION_KEY = 'winterarc_signin_touch_hint_seen_v1';
 
 /**
- * Decides whether the sleek one-shot mobile touch-hover hint should play on Sign-In.
+ * Decides whether the sleek mobile touch-hover hint should play on Sign-In.
  * - Never plays when reduced motion is enabled.
  * - Never plays on desktop fine-pointer mice (including touch-enabled laptops at wide desktop widths).
- * - Plays once per session on mobile/coarse-pointer devices (or when explicitly forced in local preview).
+ * - Plays on mobile/coarse-pointer devices (or when explicitly forced in local preview).
  */
 export function shouldShowMobileTouchHint(env: TouchHintEnvironment): boolean {
   if (env.prefersReducedMotion) return false;
@@ -62,25 +62,25 @@ export function buildTouchHintWaypoints(tileRects: {
 
   if (tileRects.workouts && tileRects.workouts.width > 0 && tileRects.workouts.height > 0) {
     ordered.push({
-      x: tileRects.workouts.left + tileRects.workouts.width * 0.26,
-      y: tileRects.workouts.top + tileRects.workouts.height * 0.56,
+      x: tileRects.workouts.left + tileRects.workouts.width * 0.24,
+      y: tileRects.workouts.top + tileRects.workouts.height * 0.54,
     });
   }
   if (tileRects.hydration && tileRects.hydration.width > 0 && tileRects.hydration.height > 0) {
     ordered.push({
-      x: tileRects.hydration.left + tileRects.hydration.width * 0.72,
+      x: tileRects.hydration.left + tileRects.hydration.width * 0.74,
       y: tileRects.hydration.top + tileRects.hydration.height * 0.46,
     });
   }
   if (tileRects.naamJap && tileRects.naamJap.width > 0 && tileRects.naamJap.height > 0) {
     ordered.push({
-      x: tileRects.naamJap.left + tileRects.naamJap.width * 0.72,
+      x: tileRects.naamJap.left + tileRects.naamJap.width * 0.74,
       y: tileRects.naamJap.top + tileRects.naamJap.height * 0.56,
     });
   }
   if (tileRects.nutrition && tileRects.nutrition.width > 0 && tileRects.nutrition.height > 0) {
     ordered.push({
-      x: tileRects.nutrition.left + tileRects.nutrition.width * 0.28,
+      x: tileRects.nutrition.left + tileRects.nutrition.width * 0.26,
       y: tileRects.nutrition.top + tileRects.nutrition.height * 0.52,
     });
   }
@@ -132,12 +132,7 @@ function sampleSplinePoint(waypoints: readonly Point2D[], u: number): Point2D {
 }
 
 /**
- * Samples the complete visual & pointer state for a given normalized animation progress `progress ∈ [0, 1]`.
- *
- * Phases:
- * - [0.00, 0.14]: Graceful fade-in + fingertip touch-down onto the first card
- * - [0.14, 0.86]: Silky Catmull-Rom glide illuminating cards directly beneath the fingertip
- * - [0.86, 1.00]: Gentle fingertip lift-off + clean fade-out (releases synthetic pointer)
+ * Samples the complete visual & pointer state for a given normalized pass progress `progress ∈ [0, 1]`.
  */
 export function sampleTouchHintFrame(
   waypoints: readonly Point2D[],
@@ -170,17 +165,17 @@ export function sampleTouchHintFrame(
   if (p < 0.14) {
     const enterT = easeInOutSine(p / 0.14);
     opacity = enterT;
-    scale = 1.12 - 0.12 * enterT;
+    scale = 1.1 - 0.1 * enterT;
     contactStrength = enterT;
   } else if (p > 0.86) {
     const exitT = easeInOutSine((p - 0.86) / 0.14);
     opacity = 1 - exitT;
-    scale = 1 + 0.08 * exitT;
+    scale = 1 + 0.06 * exitT;
     contactStrength = 1 - exitT;
   }
 
-  // Lean wrist subtly (-7° to +7°) with horizontal travel direction
-  const tiltDeg = Math.max(-7, Math.min(7, dx * 0.55));
+  // Lean pointer subtly (-8° to +8°) into horizontal travel direction
+  const tiltDeg = Math.max(-8, Math.min(8, dx * 0.55));
   const pointerActive = p >= 0.06 && p <= 0.9;
 
   return {
@@ -192,4 +187,43 @@ export function sampleTouchHintFrame(
     contactStrength: Number(contactStrength.toFixed(3)),
     pointerActive,
   };
+}
+
+/**
+ * Samples a trailing ribbon of points immediately behind the fingertip for the icy glide wake.
+ * Returns points ordered from oldest (tail) to newest (fingertip head).
+ */
+export function sampleTouchHintTrail(
+  waypoints: readonly Point2D[],
+  rawProgress: number,
+  segments = 14,
+  span = 0.13
+): Point2D[] {
+  if (waypoints.length < 2) return [];
+  const p = clamp01(rawProgress);
+  if (p <= 0.07 || p >= 0.96) return [];
+
+  const headU = easeInOutSine(clamp01((p - 0.06) / 0.88));
+  const tailU = Math.max(0, headU - span);
+  const count = Math.max(2, segments);
+  const pts: Point2D[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const frac = i / (count - 1);
+    const u = tailU + (headU - tailU) * frac;
+    const pt = sampleSplinePoint(waypoints, u);
+    pts.push({ x: Number(pt.x.toFixed(1)), y: Number(pt.y.toFixed(1)) });
+  }
+  return pts;
+}
+
+/**
+ * Converts a sequence of trail points into a smooth SVG path `d` string.
+ */
+export function buildTrailSvgPath(points: readonly Point2D[]): string {
+  if (points.length < 2) return '';
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length; i += 1) {
+    d += ` L ${points[i].x} ${points[i].y}`;
+  }
+  return d;
 }
