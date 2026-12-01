@@ -75,6 +75,11 @@ import {
 import { clearAmbientMotionPreference } from '../utils/ambientMotion';
 import { sanitizeHiddenTabs } from '../utils/tabPreferences';
 import { clearThemeOnboardingDone } from '../utils/welcomeFlow';
+import {
+  getBrowserLocalPreviewMode,
+  shouldResetLocalPreviewStorage,
+  type LocalPreviewMode,
+} from '../utils/previewAuth';
 
 interface GymDataContextValue {
   user: { uid: string; email: string | null; displayName: string | null } | null;
@@ -257,7 +262,9 @@ function createInitialSeedBundle(uid: string) {
   return { settings, exercises, templates, bottles, foods };
 }
 
-function createDemoPreviewState(showOnboarding: boolean) {
+function createDemoPreviewState(previewMode: Exclude<LocalPreviewMode, 'none'>) {
+  const showOnboarding = previewMode === 'onboarding';
+  const showTabSetup = previewMode === 'tabsetup';
   const uid = 'preview-user';
   const base = createInitialSeedBundle(uid);
   const today = toLocalDateKey();
@@ -304,8 +311,8 @@ function createDemoPreviewState(showOnboarding: boolean) {
           waterTargetMl: demoSuggested.waterMl,
         }
       : {}),
-    naamJapEnabled: !showOnboarding,
-    naamJapPrompted: !showOnboarding,
+    naamJapEnabled: !showOnboarding && !showTabSetup,
+    naamJapPrompted: !showOnboarding && !showTabSetup,
     naamJapTargetMalas: 16,
   };
 
@@ -789,9 +796,10 @@ function sanitizeFood(item: FoodItem): FoodItem {
 }
 
 export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const autostartParam = urlParams?.get('autostart');
-  const isDemoMode = autostartParam === '1' || autostartParam === 'onboarding';
+  const previewMode = getBrowserLocalPreviewMode();
+  const isDemoMode = previewMode !== 'none';
+  const forceFreshPreview =
+    typeof window !== 'undefined' && shouldResetLocalPreviewStorage(window.location.search);
 
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [demoSignedOut, setDemoSignedOut] = useState<boolean>(false);
@@ -872,10 +880,10 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     settings?.uiGlow,
   ]);
 
-  // Demo mode initialization (?autostart=1 or ?autostart=onboarding) for headless verification
+  // Demo mode initialization (?autostart=1, ?autostart=onboarding, or ?autostart=tabsetup) for dev/localhost verification
   useEffect(() => {
-    if (!isDemoMode) return;
-    if (autostartParam !== 'onboarding') {
+    if (previewMode === 'none') return;
+    if (previewMode === 'dashboard' && !forceFreshPreview) {
       try {
         const saved = localStorage.getItem(LOCAL_PREVIEW_STORAGE_KEY);
         if (saved) {
@@ -916,7 +924,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // fall through to fresh demo seed
       }
     }
-    const demo = createDemoPreviewState(autostartParam === 'onboarding');
+    const demo = createDemoPreviewState(previewMode);
     setProfile(demo.profile);
     setSettings(demo.settings);
     setExercises(demo.exercises);
@@ -935,7 +943,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // ignore
     }
     setDataReady(true);
-  }, [isDemoMode, autostartParam]);
+  }, [isDemoMode, previewMode, forceFreshPreview]);
 
   // Persist demo state changes
   const persistDemoState = useCallback(
@@ -1263,7 +1271,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const signIn = useCallback(async () => {
     setAuthError(null);
     if (isDemoMode) {
-      const freshDemo = createDemoPreviewState(true);
+      const freshDemo = createDemoPreviewState('onboarding');
       setProfile(freshDemo.profile);
       setSettings(freshDemo.settings);
       setExercises(freshDemo.exercises);

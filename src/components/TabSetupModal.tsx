@@ -5,9 +5,9 @@ import {
   CalendarCheck2,
   Droplets,
   Flower2,
+  Salad,
   SlidersHorizontal,
   Trophy,
-  Utensils,
 } from 'lucide-react';
 import type { CustomizableTabId } from '../types';
 import {
@@ -27,7 +27,7 @@ const TAB_ICONS: Record<
   CustomizableTabId,
   React.FC<{ className?: string; strokeWidth?: number }>
 > = {
-  food: Utensils,
+  food: Salad,
   water: Droplets,
   body: Activity,
   milestones: Trophy,

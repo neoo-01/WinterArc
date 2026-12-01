@@ -183,79 +183,131 @@ const AnimatedWaterBottleVisual: React.FC = () => (
 );
 
 /**
- * 3. Sculpted Ceramic Meal Bowl (Real Plated Macros — Not a Pie Chart)
- * Architectural overhead ceramic bowl with balanced plated protein slices,
- * fresh botanical greens, and artisan grain mound rotating gently on a turntable.
+ * 3. Sculpted Ceramic Nourish Bowl
+ * Architectural side-profile porcelain bowl harmonized with the winter accent palette,
+ * crisp fresh botanical leaves peeking over the rim, and silky rising steam wisps.
  */
-const AnimatedFoodPlateVisual: React.FC = () => (
+const AnimatedNutritionBowlVisual: React.FC = () => (
   <svg viewBox="0 0 64 64" className="w-12 h-12 sm:w-14 sm:h-14 overflow-visible" fill="none" aria-hidden="true">
     <defs>
-      <linearGradient id="wa-bowl-rim" x1="15%" y1="10%" x2="85%" y2="90%">
-        <stop offset="0%" stopColor="var(--surface)" />
-        <stop offset="100%" stopColor="var(--border)" />
-      </linearGradient>
-      <linearGradient id="wa-protein-fill" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#D67A5B" />
-        <stop offset="100%" stopColor="#A94F37" />
-      </linearGradient>
-      <linearGradient id="wa-greens-fill" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#8AA86B" />
-        <stop offset="100%" stopColor="#5D7743" />
-      </linearGradient>
-      <linearGradient id="wa-grain-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <radialGradient id="wa-bowl-aura" cx="50%" cy="56%" r="50%">
+        <stop offset="0%" stopColor="#6BB082" stopOpacity="0.28" />
+        <stop offset="55%" stopColor="var(--accent)" stopOpacity="0.16" />
+        <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id="wa-bowl-body" x1="12%" y1="0%" x2="88%" y2="100%">
         <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.92" />
-        <stop offset="100%" stopColor="var(--accent-ink)" stopOpacity="0.55" />
+        <stop offset="52%" stopColor="var(--accent-ink)" stopOpacity="0.82" />
+        <stop offset="100%" stopColor="var(--accent-ink)" stopOpacity="0.98" />
+      </linearGradient>
+      <linearGradient id="wa-bowl-rim-top" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="var(--surface)" />
+        <stop offset="50%" stopColor="var(--accent)" stopOpacity="0.4" />
+        <stop offset="100%" stopColor="var(--surface)" />
+      </linearGradient>
+      <linearGradient id="wa-leaf-primary" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#8ED09E" />
+        <stop offset="100%" stopColor="#4D8A62" />
+      </linearGradient>
+      <linearGradient id="wa-leaf-secondary" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#B0E2B9" />
+        <stop offset="100%" stopColor="#66A478" />
       </linearGradient>
     </defs>
 
-    {/* Subtle ceramic plate base shadow */}
-    <circle cx="32" cy="34.5" r="22.5" fill="var(--accent-ink)" fillOpacity="0.09" />
+    {/* Soft ambient aura */}
+    <circle cx="32" cy="36" r="22" fill="url(#wa-bowl-aura)" />
 
-    {/* Outer porcelain rim */}
-    <circle cx="32" cy="32" r="22.5" fill="url(#wa-bowl-rim)" stroke="var(--accent-ink)" strokeOpacity="0.6" strokeWidth="1.4" />
-    <circle cx="32" cy="32" r="18.2" fill="var(--bg)" stroke="var(--border)" strokeWidth="1" />
+    {/* Subtle ground shadow */}
+    <ellipse
+      cx="32"
+      cy="54.5"
+      rx="15"
+      ry="2.4"
+      fill="var(--accent-ink)"
+      fillOpacity="0.18"
+    />
 
-    {/* Gently rotating composed performance bowl */}
-    <g className="wa-plate-spin" style={{ transformOrigin: '32px 32px' }}>
-      {/* Section 1: Sliced seared protein medallions (top-right arc) */}
-      <g transform="rotate(14 32 32)">
-        <rect x="31.5" y="17.2" width="12.5" height="4.8" rx="2.4" fill="url(#wa-protein-fill)" />
-        <rect x="33" y="23.2" width="13.2" height="4.8" rx="2.4" fill="url(#wa-protein-fill)" fillOpacity="0.9" />
-        <rect x="32.2" y="29.2" width="11.2" height="4.4" rx="2.2" fill="url(#wa-protein-fill)" fillOpacity="0.82" />
-        {/* Delicate sear highlights */}
-        <line x1="34.5" y1="19.6" x2="40.5" y2="19.6" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="1" strokeLinecap="round" />
-        <line x1="36" y1="25.6" x2="42.5" y2="25.6" stroke="#FFFFFF" strokeOpacity="0.32" strokeWidth="1" strokeLinecap="round" />
-      </g>
-
-      {/* Section 2: Fresh botanical greens / avocado leaves (bottom-left) */}
+    {/* Silky rising warm steam wisps (pure GPU compositor transforms) */}
+    <g stroke="var(--accent-ink)" strokeOpacity="0.52" strokeWidth="1.5" strokeLinecap="round">
       <path
-        d="M17.5 34.5 C19.5 28 26.8 27.2 30.8 32.5 C27.2 38.2 20.5 39.2 17.5 34.5 Z"
-        fill="url(#wa-greens-fill)"
+        d="M25 22.5 C23.6 19.5 26.4 17.5 25 14.5"
+        className="wa-steam-rise-1"
       />
       <path
-        d="M21 43.2 C22.5 37.8 28.8 36.8 33.4 40.5 C31.4 45.8 25 47.2 21 43.2 Z"
-        fill="url(#wa-greens-fill)"
-        fillOpacity="0.86"
+        d="M32 20.5 C30.4 17 33.6 14.5 32 11"
+        className="wa-steam-rise-2"
       />
-      <path d="M20.5 34.4 Q24.5 32.8 28.4 33.1" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1" strokeLinecap="round" />
-      <path d="M23.8 42.4 Q27.5 40.8 30.8 41.2" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="1" strokeLinecap="round" />
-
-      {/* Section 3: Artisan whole-grain dome with sesame specks (top-left) */}
-      <circle cx="24.2" cy="23.6" r="6.4" fill="url(#wa-grain-fill)" />
-      <circle cx="22.4" cy="22.1" r="0.9" fill="#FFFFFF" fillOpacity="0.8" />
-      <circle cx="25.8" cy="21.8" r="0.85" fill="#FFFFFF" fillOpacity="0.72" />
-      <circle cx="24.2" cy="25.2" r="0.85" fill="#FFFFFF" fillOpacity="0.76" />
-      <circle cx="26.5" cy="24.6" r="0.75" fill="#FFFFFF" fillOpacity="0.65" />
+      <path
+        d="M39 22.5 C37.6 19.5 40.4 17.5 39 14.5"
+        className="wa-steam-rise-3"
+      />
     </g>
 
-    {/* Crisp porcelain specular crescent along top-left rim */}
-    <path
-      d="M15.8 21.8 A20.5 20.5 0 0 1 26.8 12.2"
-      stroke="#FFFFFF"
-      strokeOpacity="0.65"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-    />
+    {/* Gently breathing sculpted bowl + crisp botanical garnish */}
+    <g className="wa-bowl-float" style={{ transformOrigin: '32px 39px' }}>
+      {/* Fresh crisp botanical leaves resting cleanly on the rim */}
+      <path
+        d="M31.5 31.5 C26.5 28.5 22.8 25.2 21.4 20.5 C26.8 20.2 31.2 23.6 32.8 29.8 Z"
+        fill="url(#wa-leaf-primary)"
+      />
+      <path
+        d="M24 22.6 Q27.8 25.4 30.8 29.5"
+        stroke="#FFFFFF"
+        strokeOpacity="0.48"
+        strokeWidth="1"
+        strokeLinecap="round"
+      />
+      <path
+        d="M32.4 31.5 C34.2 25.4 38.4 22 43.2 21.8 C42.2 26.6 38.6 30.2 33.4 31.8 Z"
+        fill="url(#wa-leaf-secondary)"
+      />
+      <path
+        d="M40.6 24.1 Q37.2 26.8 34.1 30.2"
+        stroke="#FFFFFF"
+        strokeOpacity="0.45"
+        strokeWidth="1"
+        strokeLinecap="round"
+      />
+
+      {/* Sculpted ceramic bowl base foot */}
+      <path
+        d="M23.5 48.2 L40.5 48.2 L39.2 51.6 C38.9 52.3 38.2 52.8 37.4 52.8 L26.6 52.8 C25.8 52.8 25.1 52.3 24.8 51.6 Z"
+        fill="var(--accent-ink)"
+        fillOpacity="0.86"
+      />
+
+      {/* Sculpted curved ceramic bowl vessel */}
+      <path
+        d="M11.8 31.8 L52.2 31.8 C51.6 42.6 43.5 49.4 32 49.4 C20.5 49.4 12.4 42.6 11.8 31.8 Z"
+        fill="url(#wa-bowl-body)"
+        stroke="var(--surface)"
+        strokeOpacity="0.28"
+        strokeWidth="0.9"
+      />
+
+      {/* Crisp ceramic top lip */}
+      <rect
+        x="10.2"
+        y="29.4"
+        width="43.6"
+        height="4"
+        rx="2"
+        fill="url(#wa-bowl-rim-top)"
+        stroke="var(--accent-ink)"
+        strokeOpacity="0.72"
+        strokeWidth="1.25"
+      />
+
+      {/* Porcelain specular curved highlight along left flank */}
+      <path
+        d="M16.5 36.2 C17.6 41.2 21.2 44.8 26.2 46.2"
+        stroke="#FFFFFF"
+        strokeOpacity="0.48"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+    </g>
   </svg>
 );
 
@@ -366,8 +418,8 @@ const FEATURE_VISUALS: FeatureVisualItem[] = [
     id: 'nutrition',
     title: 'Nutrition',
     tag: 'Daily macros',
-    accentTint: '#8AA86B',
-    visual: <AnimatedFoodPlateVisual />,
+    accentTint: '#6BB082',
+    visual: <AnimatedNutritionBowlVisual />,
   },
   {
     id: 'naam-jap',

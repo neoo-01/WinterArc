@@ -9,11 +9,11 @@ import {
   LayoutDashboard,
   Moon,
   Palette,
+  Salad,
   Settings,
   Sparkles,
   Sun,
   Trophy,
-  Utensils,
 } from 'lucide-react';
 import {
   AMBIENT_MOTION_EVENT,
@@ -39,6 +39,7 @@ import type { CustomizableTabId, TabId } from './types';
 import { toLocalDateKey } from './utils/calculations';
 import { compareDateDirection, type DayDirection } from './utils/dayTransition';
 import { hasRecentPwaUpdateHandoff } from './utils/pwaAutoUpdate';
+import { getBrowserLocalPreviewMode } from './utils/previewAuth';
 import {
   buildSettingsPatchForEnabledTabs,
   getMobileNavGridColsClass,
@@ -146,7 +147,7 @@ function waitBatchGap(ms: number): Promise<void> {
 function isIntroSkippedViaUrl(): boolean {
   if (typeof window === 'undefined') return true;
   const params = new URLSearchParams(window.location.search);
-  return params.get('skipIntro') === '1' || params.get('autostart') === '1';
+  return params.get('skipIntro') === '1' || getBrowserLocalPreviewMode() !== 'none';
 }
 
 /**
@@ -205,7 +206,7 @@ const BASE_NAV_ITEMS: Array<{
 }> = [
   { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Today', Icon: LayoutDashboard },
   { id: 'workout', label: 'Workout', mobileLabel: 'Workout', Icon: Dumbbell },
-  { id: 'food', label: 'Food', mobileLabel: 'Food', Icon: Utensils },
+  { id: 'food', label: 'Food', mobileLabel: 'Food', Icon: Salad },
   { id: 'water', label: 'Water', mobileLabel: 'Water', Icon: Droplets },
   { id: 'body', label: 'Body', mobileLabel: 'Body', Icon: Activity },
   { id: 'milestones', label: 'Milestones', mobileLabel: 'PRs', Icon: Trophy },
@@ -301,18 +302,21 @@ export const AuthGateAndShell: React.FC = () => {
     }
   };
 
+  const localPreviewMode = getBrowserLocalPreviewMode();
+  const isDirectDashboardPreview = localPreviewMode === 'dashboard';
+
   // Track effective dark state for the header toggle icon
   const [isDarkDom, setIsDarkDom] = useState<boolean>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
   );
   const [ambientMotionOn, setAmbientMotionOn] = useState<boolean>(() =>
-    getAmbientMotionEnabled(user?.uid)
+    isDirectDashboardPreview ? true : getAmbientMotionEnabled(user?.uid)
   );
   const [ambientMotionPrompted, setAmbientMotionPrompted] = useState<boolean>(() =>
-    hasAmbientMotionChoice(user?.uid)
+    isDirectDashboardPreview ? true : hasAmbientMotionChoice(user?.uid)
   );
   const [themeOnboardingDone, setThemeOnboardingDone] = useState<boolean>(() =>
-    hasCompletedThemeOnboarding(user?.uid)
+    isDirectDashboardPreview ? true : hasCompletedThemeOnboarding(user?.uid)
   );
   const [welcomeRevealKey, setWelcomeRevealKey] = useState<number>(0);
   const [welcomeRevealPhase, setWelcomeRevealPhase] = useState<WelcomeRevealPhase>('idle');
@@ -390,22 +394,22 @@ export const AuthGateAndShell: React.FC = () => {
     clearRevealTimers();
     setWelcomeRevealPhase('idle');
     setRevealFromSealed(false);
-    setThemeOnboardingDone(hasCompletedThemeOnboarding(uid));
+    setThemeOnboardingDone(isDirectDashboardPreview ? true : hasCompletedThemeOnboarding(uid));
 
-    const chosen = hasAmbientMotionChoice(uid);
-    const enabled = chosen ? getAmbientMotionEnabled(uid) : false;
+    const chosen = isDirectDashboardPreview ? true : hasAmbientMotionChoice(uid);
+    const enabled = isDirectDashboardPreview ? true : chosen ? getAmbientMotionEnabled(uid) : false;
     setAmbientMotionPrompted(chosen);
     setAmbientMotionOn(enabled);
     applyAmbientMotionToDom(enabled, false, uid);
 
     const onAmbientChange = () => {
-      const nextChosen = hasAmbientMotionChoice(uid);
+      const nextChosen = isDirectDashboardPreview ? true : hasAmbientMotionChoice(uid);
       setAmbientMotionPrompted(nextChosen);
       setAmbientMotionOn(nextChosen ? getAmbientMotionEnabled(uid) : false);
     };
     window.addEventListener(AMBIENT_MOTION_EVENT, onAmbientChange);
     return () => window.removeEventListener(AMBIENT_MOTION_EVENT, onAmbientChange);
-  }, [user?.uid]);
+  }, [user?.uid, isDirectDashboardPreview]);
 
   const toggleAmbientMotion = () => {
     const next = !ambientMotionOn;

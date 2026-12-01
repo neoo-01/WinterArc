@@ -4,6 +4,7 @@ import {
   closeIntroUpdateWindow,
   consumeSkipIntroAfterPwaUpdate,
 } from '../utils/pwaAutoUpdate';
+import { getBrowserLocalPreviewMode } from '../utils/previewAuth';
 
 export type IntroPhase = 'assemble' | 'zoom' | 'done';
 
@@ -23,7 +24,7 @@ export const WinterArcIntro: React.FC<WinterArcIntroProps> = ({
   const isInstantSkipParam = () => {
     if (typeof window === 'undefined') return true;
     const params = new URLSearchParams(window.location.search);
-    return params.get('skipIntro') === '1' || params.get('autostart') === '1';
+    return params.get('skipIntro') === '1' || getBrowserLocalPreviewMode() !== 'none';
   };
 
   const prefersReducedMotion = () => {
