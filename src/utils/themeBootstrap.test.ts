@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildDefaultSignInThemeSnapshot,
   buildThemeCssSnapshot,
   resolveEffectiveThemePreference,
   resolveIsDarkMode,
@@ -62,7 +63,7 @@ test('builds custom uiGlow color and off state cleanly', () => {
   assert.equal(offSnap.uiGlowEnabled, false);
 });
 
-test('resolves seamless standalone PWA system bar chrome for dark and light modes', () => {
+test('resolves edge-to-edge full-screen system bar chrome for dark, light, and sign-in bg modes', () => {
   const darkSnap = buildThemeCssSnapshot('dark', false);
   assert.deepEqual(resolveSystemBarChrome(darkSnap), {
     themeColor: darkSnap.surface,
@@ -74,12 +75,36 @@ test('resolves seamless standalone PWA system bar chrome for dark and light mode
   assert.deepEqual(resolveSystemBarChrome(lightSnap), {
     themeColor: lightSnap.surface,
     colorScheme: 'light',
-    appleStatusBarStyle: 'default',
+    appleStatusBarStyle: 'black-translucent',
+  });
+
+  assert.deepEqual(resolveSystemBarChrome(lightSnap, 'bg'), {
+    themeColor: lightSnap.bg,
+    colorScheme: 'light',
+    appleStatusBarStyle: 'black-translucent',
   });
 
   const darkSky = buildThemeCssSnapshot('dark', true, { gradientPreset: 'sky_white' });
   assert.equal(resolveSystemBarChrome(darkSky).themeColor, darkSky.surface);
-  assert.equal(resolveSystemBarChrome(darkSky).colorScheme, 'dark');
+  assert.equal(resolveSystemBarChrome(darkSky, 'bg').themeColor, darkSky.bg);
+});
+
+test('buildDefaultSignInThemeSnapshot always resets to default WinterArc palette without custom user overrides', () => {
+  const customUserSnap = buildThemeCssSnapshot('dark', true, {
+    accentHex: '#C6DFC0',
+    gradientPreset: 'sky_white',
+    cardRadius: 20,
+    uiGlow: 'gold',
+  });
+  const signInDark = buildDefaultSignInThemeSnapshot('dark', true);
+  const signInLight = buildDefaultSignInThemeSnapshot('light', false);
+
+  assert.notEqual(signInDark.accent, customUserSnap.accent);
+  assert.equal(signInDark.bg, '#141210');
+  assert.equal(signInDark.bgGradient, 'none');
+  assert.equal(signInDark.cardRadius, '12px');
+  assert.equal(signInLight.bg, '#FAF8F5');
+  assert.equal(signInLight.bgGradient, 'none');
 });
 
 

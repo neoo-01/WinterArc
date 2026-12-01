@@ -54,11 +54,13 @@ export const OnboardingStageBackdrop: React.FC<OnboardingStageBackdropProps> = (
         }}
       />
 
-      {/* Quiet studio wordmark anchored at top-left */}
-      <div className="relative z-10 h-14 px-5 sm:px-8 pt-[env(safe-area-inset-top)] flex items-center justify-between">
-        <span className="text-base font-semibold tracking-tight text-[var(--text)] whitespace-nowrap">
-          WinterArc
-        </span>
+      {/* Quiet studio wordmark anchored at top-left, clearing camera notch cleanly */}
+      <div className="relative z-10 pt-[env(safe-area-inset-top)]">
+        <div className="h-14 px-5 sm:px-8 flex items-center justify-between">
+          <span className="text-base font-semibold tracking-tight text-[var(--text)] whitespace-nowrap">
+            WinterArc
+          </span>
+        </div>
       </div>
     </div>
   );

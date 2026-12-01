@@ -263,13 +263,12 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     let particles: AmbientParticle[] = createAmbientParticles(getTargetCount(width), width, height);
 
     const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
+      const rect = canvas.getBoundingClientRect();
+      width = Math.max(1, Math.round(rect.width || window.innerWidth));
+      height = Math.max(1, Math.round(rect.height || window.innerHeight));
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const nextCount = getTargetCount(width);
       if (particles.length !== nextCount) {
@@ -327,6 +326,8 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     });
 
     window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('orientationchange', resize, { passive: true });
+    window.visualViewport?.addEventListener('resize', resize, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerleave', onPointerLeave, { passive: true });
     window.addEventListener('blur', onPointerLeave, { passive: true });
@@ -419,6 +420,8 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       themeObs.disconnect();
       unsubscribeTouch();
       window.removeEventListener('resize', resize);
+      window.removeEventListener('orientationchange', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onPointerLeave);
       window.removeEventListener('blur', onPointerLeave);
@@ -430,7 +433,7 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       ref={canvasRef}
       data-welcome-particles="true"
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0"
+      className="pointer-events-none fixed inset-0 w-full h-full z-0"
     />
   );
 };

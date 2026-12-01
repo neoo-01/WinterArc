@@ -97,21 +97,34 @@ export function buildThemeCssSnapshot(
 export interface SystemBarChrome {
   themeColor: string;
   colorScheme: 'dark' | 'light';
-  appleStatusBarStyle: 'black-translucent' | 'default';
+  appleStatusBarStyle: 'black-translucent';
+}
+
+/**
+ * Builds the pristine default WinterArc theme snapshot used on the Sign-In page
+ * (preserving only Light/Dark mode while stripping any logged-in user's custom
+ * accent, gradient preset, card radius, or UI glow).
+ */
+export function buildDefaultSignInThemeSnapshot(
+  theme: ThemePreference,
+  devicePrefersDark: boolean
+): ThemeCssSnapshot {
+  return buildThemeCssSnapshot(theme, devicePrefersDark, undefined);
 }
 
 /**
  * Computes the mobile standalone PWA system-bar metadata (Android WebAPK
- * status/gesture navigation bar + iOS status bar) so top and bottom bars
- * blend seamlessly into the app surface in both dark and light modes.
+ * status/gesture navigation bar + iOS status bar) so the page extends edge-to-edge
+ * behind the camera cutout / notch in both dark and light modes with zero hard cutoff.
  */
 export function resolveSystemBarChrome(
-  snap: Pick<ThemeCssSnapshot, 'isDark' | 'surface'>
+  snap: Pick<ThemeCssSnapshot, 'isDark' | 'surface' | 'bg'>,
+  chromeSurface: 'surface' | 'bg' = 'surface'
 ): SystemBarChrome {
   return {
-    themeColor: snap.surface,
+    themeColor: chromeSurface === 'bg' ? snap.bg : snap.surface,
     colorScheme: snap.isDark ? 'dark' : 'light',
-    appleStatusBarStyle: snap.isDark ? 'black-translucent' : 'default',
+    appleStatusBarStyle: 'black-translucent',
   };
 }
 

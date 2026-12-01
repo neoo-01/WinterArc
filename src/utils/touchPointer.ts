@@ -160,6 +160,7 @@ const TOUCH_HOVER_SELECTOR = [
 ].join(', ');
 
 let currentState: SingleFingerPointerState = INITIAL_SINGLE_FINGER_STATE;
+let syntheticActive = false;
 const listeners = new Set<TouchPointerListener>();
 let bridgeInitialized = false;
 let currentHoverEl: Element | null = null;
@@ -183,7 +184,7 @@ function clearHoveredElement() {
   }
 }
 
-function syncHoveredElement(state: SingleFingerPointerState) {
+function syncHoveredElement(state: Pick<VirtualTouchPointerEvent, 'active' | 'x' | 'y'>) {
   if (typeof document === 'undefined') return;
   if (!state.active) {
     clearHoveredElement();
@@ -224,11 +225,27 @@ function scheduleBroadcast(immediate = false) {
   }
 }
 
+/**
+ * Emits a synthetic single-finger pointer event (used by the one-shot mobile Sign-In hover hint).
+ * Strictly yields whenever a real physical touch is active so user input always wins immediately.
+ */
+export function emitSyntheticTouchPointer(ev: VirtualTouchPointerEvent): void {
+  if (currentState.active) {
+    syntheticActive = false;
+    return;
+  }
+  if (!ev.active && !syntheticActive) return;
+  syntheticActive = ev.active;
+  syncHoveredElement(ev);
+  listeners.forEach((fn) => fn(ev));
+}
+
 export function initTouchHoverBridge(): void {
   if (bridgeInitialized || typeof window === 'undefined') return;
   bridgeInitialized = true;
 
   const onTouchStart = (e: TouchEvent) => {
+    syntheticActive = false;
     const next = reduceSingleFingerTouch(currentState, 'start', readTouchList(e.touches));
     const becameInactive = currentState.active && !next.active;
     currentState = next;
@@ -237,6 +254,7 @@ export function initTouchHoverBridge(): void {
   };
 
   const onTouchMove = (e: TouchEvent) => {
+    syntheticActive = false;
     const next = reduceSingleFingerTouch(currentState, 'move', readTouchList(e.touches));
     const becameInactive = currentState.active && !next.active;
     currentState = next;
@@ -248,6 +266,7 @@ export function initTouchHoverBridge(): void {
   };
 
   const onTouchEnd = (e: TouchEvent) => {
+    syntheticActive = false;
     const next = reduceSingleFingerTouch(currentState, 'end', readTouchList(e.touches));
     const changed = currentState.active !== next.active;
     currentState = next;
@@ -257,6 +276,7 @@ export function initTouchHoverBridge(): void {
   };
 
   const onTouchCancel = () => {
+    syntheticActive = false;
     currentState = reduceSingleFingerTouch(currentState, 'cancel', []);
     scheduleBroadcast(true);
   };

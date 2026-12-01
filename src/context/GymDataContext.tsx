@@ -152,11 +152,12 @@ export function applyThemeToDom(
     naamJapGlow?: NaamJapGlowPreset;
     uiGlow?: UiGlowPreset;
   },
-  persist = true
+  persist = true,
+  chromeSurface: 'surface' | 'bg' = 'surface'
 ) {
   if (typeof document === 'undefined') return;
   const snap = buildThemeCssSnapshot(theme, getDevicePrefersDark(), customization);
-  const chrome = resolveSystemBarChrome(snap);
+  const chrome = resolveSystemBarChrome(snap, chromeSurface);
   const root = document.documentElement;
   root.classList.toggle('dark', snap.isDark);
   root.style.colorScheme = chrome.colorScheme;
@@ -229,6 +230,31 @@ export function applyThemeToDom(
       // ignore storage errors
     }
   }
+}
+
+/**
+ * Strips any signed-in user's custom accent, gradient, radius, or glow overrides
+ * from both localStorage cache and the live DOM so the Sign-In page always uses
+ * the clean default WinterArc palette (preserving only Light/Dark preference unless cleared).
+ */
+export function resetSignInThemeToDefault(
+  themePref?: ThemePreference,
+  clearThemePref = false
+) {
+  let effectivePref: ThemePreference = themePref ?? 'system';
+  try {
+    localStorage.removeItem(THEME_CACHE_STORAGE_KEY);
+    if (clearThemePref) {
+      localStorage.removeItem(THEME_PREF_STORAGE_KEY);
+      effectivePref = themePref ?? 'system';
+    } else if (!themePref) {
+      const stored = localStorage.getItem(THEME_PREF_STORAGE_KEY);
+      effectivePref = resolveEffectiveThemePreference(undefined, stored);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  applyThemeToDom(effectivePref, undefined, false, 'bg');
 }
 
 function createInitialSeedBundle(uid: string) {
@@ -838,8 +864,31 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  // Sync theme and palette gradient customization to DOM without clobbering saved theme while loading
+  // Sync theme and palette gradient customization to DOM:
+  // - Signed-out users always see the clean default WinterArc palette (never a previous account's custom theme)
+  // - Signed-in users get their full persisted theme once settings load without startup flash
   useEffect(() => {
+    const isSignedIn = isDemoMode ? !demoSignedOut : Boolean(fbUser);
+
+    if (authReady && !isSignedIn) {
+      let storedTheme: string | null = null;
+      try {
+        storedTheme = localStorage.getItem(THEME_PREF_STORAGE_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      const signInPref = resolveEffectiveThemePreference(undefined, storedTheme);
+      resetSignInThemeToDefault(signInPref, false);
+
+      if (signInPref === 'system' && window.matchMedia) {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onChange = () => applyThemeToDom('system', undefined, false, 'bg');
+        mq.addEventListener('change', onChange);
+        return () => mq.removeEventListener('change', onChange);
+      }
+      return;
+    }
+
     let storedTheme: string | null = null;
     try {
       storedTheme = localStorage.getItem(THEME_PREF_STORAGE_KEY);
@@ -849,6 +898,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const themePref = resolveEffectiveThemePreference(settings?.theme, storedTheme);
     const hasLoadedSettings = settings !== null;
+    const chromeSurface = profile?.onboarded ? 'surface' : 'bg';
     const custom = {
       accentHex: settings?.accentHex,
       gradientPreset: settings?.gradientPreset,
@@ -860,16 +910,21 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     // Only apply & persist once settings are loaded (before that, index.html already applied the cached theme)
     if (hasLoadedSettings) {
-      applyThemeToDom(themePref, custom, true);
+      applyThemeToDom(themePref, custom, true, chromeSurface);
     }
 
     if (themePref === 'system' && window.matchMedia) {
       const mq = window.matchMedia('(prefers-color-scheme: dark)');
-      const onChange = () => applyThemeToDom('system', custom, hasLoadedSettings);
+      const onChange = () => applyThemeToDom('system', custom, hasLoadedSettings, chromeSurface);
       mq.addEventListener('change', onChange);
       return () => mq.removeEventListener('change', onChange);
     }
   }, [
+    authReady,
+    isDemoMode,
+    demoSignedOut,
+    fbUser,
+    profile?.onboarded,
     settings,
     settings?.theme,
     settings?.accentHex,
@@ -1302,6 +1357,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [isDemoMode]);
 
   const signOut = useCallback(async () => {
+    resetSignInThemeToDefault('system', true);
     if (isDemoMode) {
       localStorage.removeItem(LOCAL_PREVIEW_STORAGE_KEY);
       window.location.href = '/';
@@ -1318,11 +1374,10 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const clearLocalAccountState = () => {
       try {
         localStorage.removeItem(LOCAL_PREVIEW_STORAGE_KEY);
-        localStorage.removeItem(THEME_PREF_STORAGE_KEY);
-        localStorage.removeItem(THEME_CACHE_STORAGE_KEY);
       } catch {
         // ignore storage errors
       }
+      resetSignInThemeToDefault('system', true);
       clearAmbientMotionPreference(uid);
       clearThemeOnboardingDone(uid);
       setProfile(null);

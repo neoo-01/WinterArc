@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Moon, Sun } from 'lucide-react';
-import { applyThemeToDom, useGymData } from '../context/GymDataContext';
+import { applyThemeToDom, resetSignInThemeToDefault, useGymData } from '../context/GymDataContext';
 import type { Goal, Sex } from '../types';
 import {
   calculateSuggestedTargets,
@@ -15,6 +15,7 @@ import { validateOnboardingDraft } from '../utils/naamJap';
 import { computeMagneticOffset } from '../utils/pointerMotion';
 import { isPointInsideRect, subscribeTouchPointer } from '../utils/touchPointer';
 import { InteractiveTiltCard } from './InteractiveTiltCard';
+import { SignInTouchHint } from './SignInTouchHint';
 import { WelcomeAmbientCanvas } from './WelcomeAmbientCanvas';
 import { WelcomeFeatureShowcase } from './WelcomeFeatureShowcase';
 import { WinterFrostCap } from './WinterFrostCap';
@@ -33,6 +34,7 @@ export const SignInScreen: React.FC = () => {
   const ctaRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    resetSignInThemeToDefault(undefined, false);
     const sync = () => setIsDark(document.documentElement.classList.contains('dark'));
     sync();
     const obs = new MutationObserver(sync);
@@ -152,7 +154,7 @@ export const SignInScreen: React.FC = () => {
 
   const handleToggleLightDark = () => {
     const next = isDark ? 'light' : 'dark';
-    applyThemeToDom(next);
+    applyThemeToDom(next, undefined, false, 'bg');
     try {
       window.localStorage.setItem('gymlog_theme', next);
     } catch {
@@ -173,7 +175,7 @@ export const SignInScreen: React.FC = () => {
   return (
     <div
       data-welcome-landing="true"
-      className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)] overflow-hidden"
+      className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)] overflow-x-clip pb-[env(safe-area-inset-bottom)]"
     >
       {/* Cinematic Depth-of-Field Winter Snowfall Canvas */}
       <WelcomeAmbientCanvas particleCount={112} />
@@ -209,7 +211,7 @@ export const SignInScreen: React.FC = () => {
       </div>
 
       {/* Minimal Top Bar */}
-      <header className="relative z-10 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-6">
+      <header className="relative z-10 w-full max-w-6xl mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-8 pt-[calc(0.9rem+env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-6">
         <div className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <svg viewBox="0 0 24 24" className="w-5 h-5 text-[var(--accent-ink)] shrink-0" fill="none" aria-hidden="true">
             <path d="M12 2.5V21.5M3.77 7.25L20.23 16.75M20.23 7.25L3.77 16.75" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
@@ -233,7 +235,7 @@ export const SignInScreen: React.FC = () => {
       </header>
 
       {/* Single-Viewport Visual Hero + Frosted 3D Tilt Sign-In Card */}
-      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-5 sm:py-8 flex items-center">
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-8 py-5 sm:py-8 flex items-center">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 items-center">
           {/* Left: Concise Headline + 4 Frosted Live Animated Visual Tiles */}
           <motion.section
@@ -338,6 +340,8 @@ export const SignInScreen: React.FC = () => {
           </motion.section>
         </div>
       </main>
+      {/* Sleek one-shot mobile touch-hover glide cue (Sign-In only) */}
+      <SignInTouchHint />
     </div>
   );
 };
@@ -453,7 +457,7 @@ export const OnboardingScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] flex items-center justify-center p-4 sm:p-6 bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)]">
+    <div className="min-h-[100dvh] flex items-center justify-center px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)]">
       <motion.div
         initial={{ opacity: 0, y: 16, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
