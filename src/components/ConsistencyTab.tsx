@@ -26,7 +26,7 @@ import {
 
 interface ConsistencyTabProps {
   onOpenWorkoutDate: (dateKey: string) => void;
-  onOpenFoodDate: (dateKey: string) => void;
+  onOpenFoodDate?: (dateKey: string) => void;
   onOpenNaamJapDate?: (dateKey: string) => void;
 }
 
@@ -777,14 +777,16 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => onOpenFoodDate(inspectedDate)}
-                className="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                <span>Food</span>
-                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.7} />
-              </button>
+              {onOpenFoodDate && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFoodDate(inspectedDate)}
+                  className="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <span>Food</span>
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.7} />
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -73,6 +73,7 @@ import {
   THEME_PREF_STORAGE_KEY,
 } from '../utils/themeBootstrap';
 import { clearAmbientMotionPreference } from '../utils/ambientMotion';
+import { sanitizeHiddenTabs } from '../utils/tabPreferences';
 import { clearThemeOnboardingDone } from '../utils/welcomeFlow';
 
 interface GymDataContextValue {
@@ -1506,6 +1507,9 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (docData.uiGlow !== undefined) {
         docData.uiGlow = resolveUiGlow(docData.uiGlow).id;
       }
+      if (docData.hiddenTabs !== undefined) {
+        docData.hiddenTabs = sanitizeHiddenTabs(docData.hiddenTabs);
+      }
       settingsRef.current = docData;
       setSettings(docData);
       if (isDemoMode) {
@@ -2008,6 +2012,9 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
               : {}),
             ...(data.settings.brahmaMuhuratMinutes !== undefined
               ? { brahmaMuhuratMinutes: normalizeBrahmaMuhuratMinutes(data.settings.brahmaMuhuratMinutes) }
+              : {}),
+            ...(data.settings.hiddenTabs !== undefined
+              ? { hiddenTabs: sanitizeHiddenTabs(data.settings.hiddenTabs) }
               : {}),
             updatedAt: nowIso,
           }

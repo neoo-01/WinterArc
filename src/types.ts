@@ -58,6 +58,9 @@ export type TabId =
   | 'naamjap'
   | 'customize';
 
+export type HideableCoreTabId = 'food' | 'water' | 'body' | 'milestones' | 'consistency';
+export type CustomizableTabId = HideableCoreTabId | 'naamjap';
+
 export interface UserProfile {
   uid: string;
   heightCm: number;
@@ -90,6 +93,7 @@ export interface UserSettings {
   brahmaMuhuratEnabled?: boolean;
   brahmaMuhuratMinutes?: number;
   uiGlow?: UiGlowPreset;
+  hiddenTabs?: HideableCoreTabId[];
   updatedAt: string;
 }
 

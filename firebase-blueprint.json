@@ -41,6 +41,7 @@
         "brahmaMuhuratEnabled": { "type": "boolean" },
         "brahmaMuhuratMinutes": { "type": "number" },
         "uiGlow": { "type": "string", "enum": ["theme", "sky", "gold", "emerald", "rose", "violet", "pearl", "off"] },
+        "hiddenTabs": { "type": "array", "description": "Optional allowlisted array of hidden core tab IDs (food, water, body, milestones, consistency; max 5)." },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["uid", "unit", "theme", "calorieTarget", "proteinTarget", "waterTargetMl", "updatedAt"]

@@ -40,6 +40,7 @@ import {
   getTileRevealMotion,
   getWeekDayRevealDelay,
 } from '../utils/welcomeFlow';
+import { getDashboardKpiGridColsClass, isTabVisible } from '../utils/tabPreferences';
 
 interface DashboardTabProps {
   selectedDate: string;
@@ -86,7 +87,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const calTarget = settings?.calorieTarget ?? 2700;
   const protTarget = settings?.proteinTarget ?? 104;
   const waterTarget = settings?.waterTargetMl ?? 3000;
-  const naamJapEnabled = Boolean(settings?.naamJapEnabled);
+  const foodEnabled = isTabVisible(settings, 'food');
+  const waterEnabled = isTabVisible(settings, 'water');
+  const bodyEnabled = isTabVisible(settings, 'body');
+  const naamJapEnabled = isTabVisible(settings, 'naamjap');
   const naamJapTarget = normalizeTargetMalas(settings?.naamJapTargetMalas);
   const hasNaamJapMantra = hasChosenMantra(settings?.naamJapMantra);
   const naamJapMantra = normalizeMantra(settings?.naamJapMantra);
@@ -225,6 +229,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     ? ({ willChange: 'transform, opacity' } as React.CSSProperties)
     : undefined;
 
+  const visibleKpiKeys: Array<'calories' | 'protein' | 'water' | 'sleep'> = [];
+  if (foodEnabled) {
+    visibleKpiKeys.push('calories', 'protein');
+  }
+  if (waterEnabled) {
+    visibleKpiKeys.push('water');
+  }
+  if (bodyEnabled) {
+    visibleKpiKeys.push('sleep');
+  }
+  const kpiIndexOf = (key: 'calories' | 'protein' | 'water' | 'sleep') =>
+    Math.max(0, visibleKpiKeys.indexOf(key));
+
   return (
     <div key={welcomeRevealKey} className="space-y-6">
       <motion.div
@@ -292,194 +309,224 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </button>
         </motion.section>
 
-        {/* Four Compact Cards: Calories, Protein, Water, Sleep */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Calories */}
-          <motion.button
-            {...getTileRevealMotion(welcomeRevealActive, getKpiRevealDelay(0), lowGpuMotion)}
-            style={tileWillChange}
-            type="button"
-            onClick={() => onNavigate('food')}
-            className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-              <span>Calories</span>
-              <span className="tabular-nums">{calPct}%</span>
-            </div>
-            <div className="text-2xl font-semibold tabular-nums">
-              {foodTotals.calories} <span className="text-sm font-normal text-[var(--muted)]">/ {calTarget}</span>
-            </div>
-            <div className="text-xs text-[var(--muted)] tabular-nums">
-              {Math.max(0, calTarget - foodTotals.calories)} kcal remaining
-            </div>
-            <div
-              className={`text-xs font-medium tabular-nums ${
-                calPace.status === 'ahead'
-                  ? 'text-[#6B7F4E]'
-                  : calPace.status === 'behind'
-                  ? 'text-[#B5523B]'
-                  : 'text-[var(--muted)]'
-              }`}
-            >
-              {calPace.text}
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden pt-0">
-              <motion.div
-                initial={welcomeRevealActive ? { scaleX: 0 } : false}
-                animate={{ scaleX: calPct / 100 }}
-                transition={
-                  welcomeRevealActive
-                    ? {
-                        duration: 0.65,
-                        delay: getKpiRevealDelay(0) + 0.16,
-                        ease: [0.16, 1, 0.3, 1],
-                      }
-                    : { duration: 0.3, ease: 'easeOut' }
-                }
-                className="h-full w-full accent-fill rounded-full origin-left"
-              />
-            </div>
-          </motion.button>
+        {/* Compact KPI Cards: only shown for enabled trackers */}
+        {visibleKpiKeys.length > 0 && (
+          <section className={`grid ${getDashboardKpiGridColsClass(visibleKpiKeys.length)} gap-4`}>
+            {/* Calories */}
+            {foodEnabled && (
+              <motion.button
+                {...getTileRevealMotion(
+                  welcomeRevealActive,
+                  getKpiRevealDelay(kpiIndexOf('calories')),
+                  lowGpuMotion
+                )}
+                style={tileWillChange}
+                type="button"
+                onClick={() => onNavigate('food')}
+                className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                  <span>Calories</span>
+                  <span className="tabular-nums">{calPct}%</span>
+                </div>
+                <div className="text-2xl font-semibold tabular-nums">
+                  {foodTotals.calories}{' '}
+                  <span className="text-sm font-normal text-[var(--muted)]">/ {calTarget}</span>
+                </div>
+                <div className="text-xs text-[var(--muted)] tabular-nums">
+                  {Math.max(0, calTarget - foodTotals.calories)} kcal remaining
+                </div>
+                <div
+                  className={`text-xs font-medium tabular-nums ${
+                    calPace.status === 'ahead'
+                      ? 'text-[#6B7F4E]'
+                      : calPace.status === 'behind'
+                      ? 'text-[#B5523B]'
+                      : 'text-[var(--muted)]'
+                  }`}
+                >
+                  {calPace.text}
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden pt-0">
+                  <motion.div
+                    initial={welcomeRevealActive ? { scaleX: 0 } : false}
+                    animate={{ scaleX: calPct / 100 }}
+                    transition={
+                      welcomeRevealActive
+                        ? {
+                            duration: 0.65,
+                            delay: getKpiRevealDelay(kpiIndexOf('calories')) + 0.16,
+                            ease: [0.16, 1, 0.3, 1],
+                          }
+                        : { duration: 0.3, ease: 'easeOut' }
+                    }
+                    className="h-full w-full accent-fill rounded-full origin-left"
+                  />
+                </div>
+              </motion.button>
+            )}
 
-          {/* Protein */}
-          <motion.button
-            {...getTileRevealMotion(welcomeRevealActive, getKpiRevealDelay(1), lowGpuMotion)}
-            style={tileWillChange}
-            type="button"
-            onClick={() => onNavigate('food')}
-            className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-              <span>Protein</span>
-              <span className="tabular-nums">{protPct}%</span>
-            </div>
-            <div className="text-2xl font-semibold tabular-nums">
-              {foodTotals.protein} g <span className="text-sm font-normal text-[var(--muted)]">/ {protTarget} g</span>
-            </div>
-            <div className="text-xs text-[var(--muted)] tabular-nums">
-              {Math.max(0, Math.round((protTarget - foodTotals.protein) * 10) / 10)} g remaining
-            </div>
-            <div
-              className={`text-xs font-medium tabular-nums ${
-                protPace.status === 'ahead'
-                  ? 'text-[#6B7F4E]'
-                  : protPace.status === 'behind'
-                  ? 'text-[#B5523B]'
-                  : 'text-[var(--muted)]'
-              }`}
-            >
-              {protPace.text}
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
-              <motion.div
-                initial={welcomeRevealActive ? { scaleX: 0 } : false}
-                animate={{ scaleX: protPct / 100 }}
-                transition={
-                  welcomeRevealActive
-                    ? {
-                        duration: 0.65,
-                        delay: getKpiRevealDelay(1) + 0.16,
-                        ease: [0.16, 1, 0.3, 1],
-                      }
-                    : { duration: 0.3, ease: 'easeOut' }
-                }
-                className="h-full w-full bg-[#6B7F4E] rounded-full origin-left"
-              />
-            </div>
-          </motion.button>
+            {/* Protein */}
+            {foodEnabled && (
+              <motion.button
+                {...getTileRevealMotion(
+                  welcomeRevealActive,
+                  getKpiRevealDelay(kpiIndexOf('protein')),
+                  lowGpuMotion
+                )}
+                style={tileWillChange}
+                type="button"
+                onClick={() => onNavigate('food')}
+                className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                  <span>Protein</span>
+                  <span className="tabular-nums">{protPct}%</span>
+                </div>
+                <div className="text-2xl font-semibold tabular-nums">
+                  {foodTotals.protein} g{' '}
+                  <span className="text-sm font-normal text-[var(--muted)]">/ {protTarget} g</span>
+                </div>
+                <div className="text-xs text-[var(--muted)] tabular-nums">
+                  {Math.max(0, Math.round((protTarget - foodTotals.protein) * 10) / 10)} g remaining
+                </div>
+                <div
+                  className={`text-xs font-medium tabular-nums ${
+                    protPace.status === 'ahead'
+                      ? 'text-[#6B7F4E]'
+                      : protPace.status === 'behind'
+                      ? 'text-[#B5523B]'
+                      : 'text-[var(--muted)]'
+                  }`}
+                >
+                  {protPace.text}
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
+                  <motion.div
+                    initial={welcomeRevealActive ? { scaleX: 0 } : false}
+                    animate={{ scaleX: protPct / 100 }}
+                    transition={
+                      welcomeRevealActive
+                        ? {
+                            duration: 0.65,
+                            delay: getKpiRevealDelay(kpiIndexOf('protein')) + 0.16,
+                            ease: [0.16, 1, 0.3, 1],
+                          }
+                        : { duration: 0.3, ease: 'easeOut' }
+                    }
+                    className="h-full w-full bg-[#6B7F4E] rounded-full origin-left"
+                  />
+                </div>
+              </motion.button>
+            )}
 
-          {/* Water */}
-          <motion.button
-            {...getTileRevealMotion(welcomeRevealActive, getKpiRevealDelay(2), lowGpuMotion)}
-            style={tileWillChange}
-            type="button"
-            onClick={() => onNavigate('water')}
-            className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-              <span>Water</span>
-              <span className="tabular-nums">{waterPct}%</span>
-            </div>
-            <div className="text-2xl font-semibold tabular-nums">
-              {(waterMl / 1000).toFixed(2)} L{' '}
-              <span className="text-sm font-normal text-[var(--muted)]">/ {(waterTarget / 1000).toFixed(1)} L</span>
-            </div>
-            <div className="text-xs text-[var(--muted)] tabular-nums">
-              {Math.max(0, waterTarget - waterMl)} ml remaining
-            </div>
-            <div
-              className={`text-xs font-medium tabular-nums ${
-                waterPace.status === 'ahead'
-                  ? 'text-[#6B7F4E]'
-                  : waterPace.status === 'behind'
-                  ? 'text-[#B5523B]'
-                  : 'text-[var(--muted)]'
-              }`}
-            >
-              {waterPace.text}
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
-              <motion.div
-                initial={welcomeRevealActive ? { scaleX: 0 } : false}
-                animate={{ scaleX: waterPct / 100 }}
-                transition={
-                  welcomeRevealActive
-                    ? {
-                        duration: 0.65,
-                        delay: getKpiRevealDelay(2) + 0.16,
-                        ease: [0.16, 1, 0.3, 1],
-                      }
-                    : { duration: 0.3, ease: 'easeOut' }
-                }
-                className="h-full w-full bg-[var(--accent-ink)] rounded-full origin-left"
-              />
-            </div>
-          </motion.button>
+            {/* Water */}
+            {waterEnabled && (
+              <motion.button
+                {...getTileRevealMotion(
+                  welcomeRevealActive,
+                  getKpiRevealDelay(kpiIndexOf('water')),
+                  lowGpuMotion
+                )}
+                style={tileWillChange}
+                type="button"
+                onClick={() => onNavigate('water')}
+                className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                  <span>Water</span>
+                  <span className="tabular-nums">{waterPct}%</span>
+                </div>
+                <div className="text-2xl font-semibold tabular-nums">
+                  {(waterMl / 1000).toFixed(2)} L{' '}
+                  <span className="text-sm font-normal text-[var(--muted)]">
+                    / {(waterTarget / 1000).toFixed(1)} L
+                  </span>
+                </div>
+                <div className="text-xs text-[var(--muted)] tabular-nums">
+                  {Math.max(0, waterTarget - waterMl)} ml remaining
+                </div>
+                <div
+                  className={`text-xs font-medium tabular-nums ${
+                    waterPace.status === 'ahead'
+                      ? 'text-[#6B7F4E]'
+                      : waterPace.status === 'behind'
+                      ? 'text-[#B5523B]'
+                      : 'text-[var(--muted)]'
+                  }`}
+                >
+                  {waterPace.text}
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
+                  <motion.div
+                    initial={welcomeRevealActive ? { scaleX: 0 } : false}
+                    animate={{ scaleX: waterPct / 100 }}
+                    transition={
+                      welcomeRevealActive
+                        ? {
+                            duration: 0.65,
+                            delay: getKpiRevealDelay(kpiIndexOf('water')) + 0.16,
+                            ease: [0.16, 1, 0.3, 1],
+                          }
+                        : { duration: 0.3, ease: 'easeOut' }
+                    }
+                    className="h-full w-full bg-[var(--accent-ink)] rounded-full origin-left"
+                  />
+                </div>
+              </motion.button>
+            )}
 
-          {/* Sleep */}
-          <motion.button
-            {...getTileRevealMotion(welcomeRevealActive, getKpiRevealDelay(3), lowGpuMotion)}
-            style={tileWillChange}
-            type="button"
-            onClick={() => onNavigate('body')}
-            className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-              <span>Sleep</span>
-              <span className="tabular-nums">{sleepHours !== null ? `${sleepPct}%` : '—'}</span>
-            </div>
-            <div className="text-2xl font-semibold tabular-nums">
-              {sleepHours !== null ? `${sleepHours} h` : '—'}{' '}
-              <span className="text-sm font-normal text-[var(--muted)]">/ 8 h</span>
-            </div>
-            <div className="text-xs text-[var(--muted)] tabular-nums">
-              {sleepHours !== null
-                ? sleepHours >= 8
-                  ? 'Target met'
-                  : `${(8 - sleepHours).toFixed(1)} h under 8 h`
-                : 'Not logged for this date'}
-            </div>
-            <div className="text-xs text-[var(--muted)]">
-              {sleepHours !== null ? 'Tap to edit sleep' : 'Tap to log sleep'}
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
-              <motion.div
-                initial={welcomeRevealActive ? { scaleX: 0 } : false}
-                animate={{ scaleX: sleepPct / 100 }}
-                transition={
-                  welcomeRevealActive
-                    ? {
-                        duration: 0.65,
-                        delay: getKpiRevealDelay(3) + 0.16,
-                        ease: [0.16, 1, 0.3, 1],
-                      }
-                    : { duration: 0.3, ease: 'easeOut' }
-                }
-                className="h-full w-full bg-[#6B7F4E] rounded-full origin-left"
-              />
-            </div>
-          </motion.button>
-        </section>
+            {/* Sleep */}
+            {bodyEnabled && (
+              <motion.button
+                {...getTileRevealMotion(
+                  welcomeRevealActive,
+                  getKpiRevealDelay(kpiIndexOf('sleep')),
+                  lowGpuMotion
+                )}
+                style={tileWillChange}
+                type="button"
+                onClick={() => onNavigate('body')}
+                className="interactive-card text-left surface-card border border-[var(--border)] p-5 space-y-2 cursor-pointer"
+              >
+                <div className="flex items-center justify-between text-xs text-[var(--muted)]">
+                  <span>Sleep</span>
+                  <span className="tabular-nums">{sleepHours !== null ? `${sleepPct}%` : '—'}</span>
+                </div>
+                <div className="text-2xl font-semibold tabular-nums">
+                  {sleepHours !== null ? `${sleepHours} h` : '—'}{' '}
+                  <span className="text-sm font-normal text-[var(--muted)]">/ 8 h</span>
+                </div>
+                <div className="text-xs text-[var(--muted)] tabular-nums">
+                  {sleepHours !== null
+                    ? sleepHours >= 8
+                      ? 'Target met'
+                      : `${(8 - sleepHours).toFixed(1)} h under 8 h`
+                    : 'Not logged for this date'}
+                </div>
+                <div className="text-xs text-[var(--muted)]">
+                  {sleepHours !== null ? 'Tap to edit sleep' : 'Tap to log sleep'}
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
+                  <motion.div
+                    initial={welcomeRevealActive ? { scaleX: 0 } : false}
+                    animate={{ scaleX: sleepPct / 100 }}
+                    transition={
+                      welcomeRevealActive
+                        ? {
+                            duration: 0.65,
+                            delay: getKpiRevealDelay(kpiIndexOf('sleep')) + 0.16,
+                            ease: [0.16, 1, 0.3, 1],
+                          }
+                        : { duration: 0.3, ease: 'easeOut' }
+                    }
+                    className="h-full w-full bg-[#6B7F4E] rounded-full origin-left"
+                  />
+                </div>
+              </motion.button>
+            )}
+          </section>
+        )}
 
         {/* Week Strip + Conditional Naam Jap Mini-Sanctuary (only for opted-in users) */}
         <div className={naamJapEnabled ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch' : ''}>
@@ -701,25 +748,27 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         )}
       </div>
 
-      {/* Latest Body Weight and Last Night's Sleep */}
-      <motion.section
-        {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.footer, lowGpuMotion)}
-        style={tileWillChange}
-        className="flex flex-wrap items-center gap-6 px-1 text-sm text-[var(--muted)] tabular-nums"
-      >
-        <div>
-          Latest weight:{' '}
-          <span className="font-medium text-[var(--text)]">
-            {latestWeight ? formatWeight(latestWeight.weightKg, unit) : '—'}
-          </span>
-        </div>
-        <div>
-          Last logged sleep:{' '}
-          <span className="font-medium text-[var(--text)]">
-            {lastNightSleep ? `${lastNightSleep.hours} h (${lastNightSleep.date})` : '—'}
-          </span>
-        </div>
-      </motion.section>
+      {/* Latest Body Weight and Last Night's Sleep (only when Body tracker is enabled) */}
+      {bodyEnabled && (
+        <motion.section
+          {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.footer, lowGpuMotion)}
+          style={tileWillChange}
+          className="flex flex-wrap items-center gap-6 px-1 text-sm text-[var(--muted)] tabular-nums"
+        >
+          <div>
+            Latest weight:{' '}
+            <span className="font-medium text-[var(--text)]">
+              {latestWeight ? formatWeight(latestWeight.weightKg, unit) : '—'}
+            </span>
+          </div>
+          <div>
+            Last logged sleep:{' '}
+            <span className="font-medium text-[var(--text)]">
+              {lastNightSleep ? `${lastNightSleep.hours} h (${lastNightSleep.date})` : '—'}
+            </span>
+          </div>
+        </motion.section>
+      )}
       </DayTransitionStage>
     </div>
   );

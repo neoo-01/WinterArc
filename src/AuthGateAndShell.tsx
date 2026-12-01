@@ -24,8 +24,8 @@ import {
 import { AmbientMotionOptInModal } from './components/AmbientMotionOptInModal';
 import { OnboardingScreen, SignInScreen } from './components/AuthAndOnboarding';
 import { DashboardTab } from './components/DashboardTab';
-import { NaamJapOptInModal } from './components/NaamJapOptInModal';
 import { ScrollNavButtons } from './components/ScrollNavButtons';
+import { TabSetupModal } from './components/TabSetupModal';
 import { ThemeOnboardingModal } from './components/ThemeOnboardingModal';
 import {
   OnboardingStageBackdrop,
@@ -35,10 +35,15 @@ import {
 import { WinterArcIntro } from './components/WinterArcIntro';
 import { applyThemeToDom, useGymData } from './context/GymDataContext';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
-import type { TabId } from './types';
+import type { CustomizableTabId, TabId } from './types';
 import { toLocalDateKey } from './utils/calculations';
 import { compareDateDirection, type DayDirection } from './utils/dayTransition';
 import { hasRecentPwaUpdateHandoff } from './utils/pwaAutoUpdate';
+import {
+  buildSettingsPatchForEnabledTabs,
+  getMobileNavGridColsClass,
+  isTabVisible,
+} from './utils/tabPreferences';
 import {
   resolveAccentPair,
   resolveGradientPreset,
@@ -451,22 +456,27 @@ export const AuthGateAndShell: React.FC = () => {
     }
   };
 
-  const naamJapEnabled = Boolean(settings?.naamJapEnabled);
-  const visibleNavItems = naamJapEnabled ? [...BASE_NAV_ITEMS, NAAM_JAP_NAV_ITEM] : BASE_NAV_ITEMS;
+  const naamJapEnabled = isTabVisible(settings, 'naamjap');
+  const foodEnabled = isTabVisible(settings, 'food');
+  const waterEnabled = isTabVisible(settings, 'water');
+  const bodyEnabled = isTabVisible(settings, 'body');
+  const milestonesEnabled = isTabVisible(settings, 'milestones');
+  const consistencyEnabled = isTabVisible(settings, 'consistency');
 
-  // Redirect away from Naam Jap tab if disabled from Settings
+  const allNavItems = [...BASE_NAV_ITEMS, NAAM_JAP_NAV_ITEM];
+  const visibleNavItems = allNavItems.filter((item) => isTabVisible(settings, item.id));
+
+  // Redirect back to Dashboard if the currently active tab is hidden from Settings
   useEffect(() => {
-    if (!naamJapEnabled && activeTab === 'naamjap') {
+    if (!isTabVisible(settings, activeTab)) {
       setActiveTab('dashboard');
     }
-  }, [naamJapEnabled, activeTab]);
+  }, [settings, activeTab]);
 
-  const handleNaamJapOptInChoice = async (enable: boolean) => {
-    await saveSettings({
-      naamJapEnabled: enable,
-      naamJapPrompted: true,
-      ...(enable && !settings?.naamJapTargetMalas ? { naamJapTargetMalas: 16 } : {}),
-    });
+  const handleTabSetupSave = async (enabledTabs: CustomizableTabId[]) => {
+    await saveSettings(
+      buildSettingsPatchForEnabledTabs(enabledTabs, settings?.naamJapTargetMalas)
+    );
   };
 
   const isAppReady = authReady && (!user || dataReady) && chunksReady;
@@ -726,28 +736,28 @@ export const AuthGateAndShell: React.FC = () => {
                   onChangeDate={handleChangeDate}
                 />
               )}
-              {activeTab === 'food' && loadedChunks.FoodTab && (
+              {activeTab === 'food' && foodEnabled && loadedChunks.FoodTab && (
                 <loadedChunks.FoodTab
                   selectedDate={selectedDate}
                   dateDirection={dateDirection}
                   onChangeDate={handleChangeDate}
                 />
               )}
-              {activeTab === 'water' && loadedChunks.WaterTab && (
+              {activeTab === 'water' && waterEnabled && loadedChunks.WaterTab && (
                 <loadedChunks.WaterTab
                   selectedDate={selectedDate}
                   dateDirection={dateDirection}
                   onChangeDate={handleChangeDate}
                 />
               )}
-              {activeTab === 'body' && loadedChunks.BodyTab && (
+              {activeTab === 'body' && bodyEnabled && loadedChunks.BodyTab && (
                 <loadedChunks.BodyTab
                   selectedDate={selectedDate}
                   dateDirection={dateDirection}
                   onChangeDate={handleChangeDate}
                 />
               )}
-              {activeTab === 'milestones' && loadedChunks.MilestonesTab && (
+              {activeTab === 'milestones' && milestonesEnabled && loadedChunks.MilestonesTab && (
                 <loadedChunks.MilestonesTab
                   onOpenWorkoutDate={(dateKey) => {
                     setDateDirection(0);
@@ -757,18 +767,22 @@ export const AuthGateAndShell: React.FC = () => {
                   onStartWorkout={() => selectTab('workout')}
                 />
               )}
-              {activeTab === 'consistency' && loadedChunks.ConsistencyTab && (
+              {activeTab === 'consistency' && consistencyEnabled && loadedChunks.ConsistencyTab && (
                 <loadedChunks.ConsistencyTab
                   onOpenWorkoutDate={(dateKey) => {
                     setDateDirection(0);
                     setSelectedDate(dateKey);
                     selectTab('workout');
                   }}
-                  onOpenFoodDate={(dateKey) => {
-                    setDateDirection(0);
-                    setSelectedDate(dateKey);
-                    selectTab('food');
-                  }}
+                  onOpenFoodDate={
+                    foodEnabled
+                      ? (dateKey) => {
+                          setDateDirection(0);
+                          setSelectedDate(dateKey);
+                          selectTab('food');
+                        }
+                      : undefined
+                  }
                   onOpenNaamJapDate={
                     naamJapEnabled
                       ? (dateKey) => {
@@ -808,13 +822,21 @@ export const AuthGateAndShell: React.FC = () => {
         aria-label="Mobile navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] [background-image:var(--surface-gradient)] pb-[env(safe-area-inset-bottom)]"
       >
-        <div
-          className={`h-16 grid ${
-            visibleNavItems.length === 8 ? 'grid-cols-8' : 'grid-cols-7'
-          }`}
-        >
+        <div className={`h-16 grid ${getMobileNavGridColsClass(visibleNavItems.length)}`}>
           {visibleNavItems.map(({ id, label, mobileLabel, Icon }) => {
             const active = activeTab === id;
+            const iconClass =
+              visibleNavItems.length <= 5
+                ? 'w-5 h-5'
+                : visibleNavItems.length === 6
+                ? 'w-[18px] h-[18px]'
+                : 'w-4 h-4';
+            const labelClass =
+              visibleNavItems.length <= 5
+                ? 'text-[11px]'
+                : visibleNavItems.length === 6
+                ? 'text-[10px]'
+                : 'text-[9px]';
             return (
               <motion.button
                 key={id}
@@ -833,8 +855,8 @@ export const AuthGateAndShell: React.FC = () => {
                     className="nav-mobile-active-bar absolute top-0 left-1 right-1 h-0.5 rounded-full bg-[var(--accent-ink)]"
                   />
                 )}
-                <Icon className="w-4 h-4" strokeWidth={1.6} />
-                <span className="text-[9px] font-medium truncate max-w-full px-0.5">
+                <Icon className={iconClass} strokeWidth={1.65} />
+                <span className={`${labelClass} font-medium truncate max-w-full px-0.5`}>
                   {mobileLabel}
                 </span>
               </motion.button>
@@ -854,9 +876,9 @@ export const AuthGateAndShell: React.FC = () => {
             onReplayWelcome={() => startWelcomeReveal(!ambientMotionOn, false)}
           />
         )}
-        <NaamJapOptInModal
+        <TabSetupModal
           open={activeOnboardingStep === 'naam_jap'}
-          onChoose={handleNaamJapOptInChoice}
+          onSave={handleTabSetupSave}
         />
         <ThemeOnboardingModal
           open={activeOnboardingStep === 'theme'}

@@ -49,7 +49,7 @@ service cloud.firestore {
 
     function isValidSettings(data, uid) {
       return data.keys().hasAll(['uid', 'unit', 'theme', 'calorieTarget', 'proteinTarget', 'waterTargetMl', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'unit', 'theme', 'calorieTarget', 'proteinTarget', 'waterTargetMl', 'accentHex', 'gradientPreset', 'gradientStrength', 'cardRadius', 'naamJapEnabled', 'naamJapPrompted', 'naamJapTargetMalas', 'naamJapMantra', 'naamJapGlow', 'brahmaMuhuratEnabled', 'brahmaMuhuratMinutes', 'uiGlow', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'unit', 'theme', 'calorieTarget', 'proteinTarget', 'waterTargetMl', 'accentHex', 'gradientPreset', 'gradientStrength', 'cardRadius', 'naamJapEnabled', 'naamJapPrompted', 'naamJapTargetMalas', 'naamJapMantra', 'naamJapGlow', 'brahmaMuhuratEnabled', 'brahmaMuhuratMinutes', 'uiGlow', 'hiddenTabs', 'updatedAt'])
         && data.uid is string && data.uid == uid
         && data.unit in ['kg', 'lbs']
         && data.theme in ['light', 'dark', 'system']
@@ -68,6 +68,7 @@ service cloud.firestore {
         && (!('brahmaMuhuratEnabled' in data) || data.brahmaMuhuratEnabled is bool)
         && (!('brahmaMuhuratMinutes' in data) || (data.brahmaMuhuratMinutes is number && data.brahmaMuhuratMinutes >= 15 && data.brahmaMuhuratMinutes <= 120))
         && (!('uiGlow' in data) || data.uiGlow in ['theme', 'sky', 'gold', 'emerald', 'rose', 'violet', 'pearl', 'off'])
+        && (!('hiddenTabs' in data) || (data.hiddenTabs is list && data.hiddenTabs.size() <= 5 && data.hiddenTabs.hasOnly(['food', 'water', 'body', 'milestones', 'consistency'])))
         && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
     }
 
@@ -206,7 +207,7 @@ service cloud.firestore {
       allow update: if isOwner(uid) && settingsId == 'main'
         && isValidSettings(incoming(), uid)
         && incoming().uid == existing().uid
-        && incoming().diff(existing()).affectedKeys().hasOnly(['unit', 'theme', 'calorieTarget', 'proteinTarget', 'waterTargetMl', 'accentHex', 'gradientPreset', 'gradientStrength', 'cardRadius', 'naamJapEnabled', 'naamJapPrompted', 'naamJapTargetMalas', 'naamJapMantra', 'naamJapGlow', 'brahmaMuhuratEnabled', 'brahmaMuhuratMinutes', 'uiGlow', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['unit', 'theme', 'calorieTarget', 'proteinTarget', 'waterTargetMl', 'accentHex', 'gradientPreset', 'gradientStrength', 'cardRadius', 'naamJapEnabled', 'naamJapPrompted', 'naamJapTargetMalas', 'naamJapMantra', 'naamJapGlow', 'brahmaMuhuratEnabled', 'brahmaMuhuratMinutes', 'uiGlow', 'hiddenTabs', 'updatedAt']);
       allow delete: if isOwner(uid) && settingsId == 'main';
     }
 

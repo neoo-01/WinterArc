@@ -27,6 +27,11 @@ import {
   getAmbientMotionEnabled,
   isDeleteConfirmationValid,
 } from '../utils/ambientMotion';
+import {
+  CUSTOMIZABLE_TAB_OPTIONS,
+  buildSettingsPatchForTabToggle,
+  isTabVisible,
+} from '../utils/tabPreferences';
 
 const DAY_ORDER: Array<{ id: DayKey; name: string }> = [
   { id: 'mon', name: 'Monday' },
@@ -471,46 +476,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
           </section>
         )}
 
-        {/* Optional Naam Jap Tab Toggle */}
+        {/* Visible Tabs Customization */}
         <section className="space-y-3 pt-2 border-t border-[var(--border)]">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <div className="text-sm font-medium">Naam Jap tab</div>
-              <div className="text-xs text-[var(--muted)]">
-                Show an optional tab to log daily malas (108 beads each)
-              </div>
-            </div>
-            <div className="inline-flex rounded-xl border border-[var(--border)] p-1 bg-[var(--bg)]">
-              {[
-                { label: 'Off', value: false },
-                { label: 'On', value: true },
-              ].map((opt) => {
-                const active = Boolean(settings?.naamJapEnabled) === opt.value;
-                return (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() =>
-                      saveSettings({
-                        naamJapEnabled: opt.value,
-                        naamJapPrompted: true,
-                        ...(opt.value && !settings?.naamJapTargetMalas
-                          ? { naamJapTargetMalas: 16 }
-                          : {}),
-                      })
-                    }
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                        : 'text-[var(--muted)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+          <div>
+            <h3 className="text-sm font-semibold">Visible tabs</h3>
+            <p className="text-xs text-[var(--muted)]">
+              Choose which trackers appear in your navigation bar and Dashboard. Dashboard and
+              Workout stay on, and hiding a tab never deletes your logged data.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] divide-y divide-[var(--border)] overflow-hidden">
+            {CUSTOMIZABLE_TAB_OPTIONS.map((opt) => {
+              const enabled = isTabVisible(settings, opt.id);
+              return (
+                <div
+                  key={opt.id}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[var(--text)]">{opt.label}</div>
+                    <div className="text-[11px] text-[var(--muted)] truncate">
+                      {opt.description}
+                    </div>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-[var(--border)] p-0.5 bg-[var(--surface)] shrink-0">
+                    {[
+                      { label: 'Off', value: false },
+                      { label: 'On', value: true },
+                    ].map((choice) => {
+                      const active = enabled === choice.value;
+                      return (
+                        <button
+                          key={choice.label}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={`${opt.label} tab ${choice.label}`}
+                          onClick={() =>
+                            saveSettings(
+                              buildSettingsPatchForTabToggle(
+                                settings,
+                                opt.id,
+                                choice.value,
+                                settings?.naamJapTargetMalas
+                              )
+                            )
+                          }
+                          className={`px-3 py-1 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                              : 'text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {choice.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           {settings?.naamJapEnabled && (
