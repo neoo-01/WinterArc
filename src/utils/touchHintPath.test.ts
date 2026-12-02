@@ -137,3 +137,36 @@ test('sampleTouchHintFrame and sampleTouchHintTrail produce smooth enter, live w
   assert.equal(end.pointerActive, false);
   assert.ok(end.scale > 1.03, 'lifts cleanly at exit');
 });
+
+test('sampleCenteredGlideMotion produces continuous periodic harmonic glide with velocity-coupled tilt', async () => {
+  const { CENTERED_GLIDE_PERIOD_MS, sampleCenteredGlideMotion } = await import('./touchHintPath');
+
+  const f0 = sampleCenteredGlideMotion(0);
+  const fQuarter = sampleCenteredGlideMotion(CENTERED_GLIDE_PERIOD_MS * 0.25);
+  const fHalf = sampleCenteredGlideMotion(CENTERED_GLIDE_PERIOD_MS * 0.5);
+  const fThreeQuarter = sampleCenteredGlideMotion(CENTERED_GLIDE_PERIOD_MS * 0.75);
+  const fFull = sampleCenteredGlideMotion(CENTERED_GLIDE_PERIOD_MS);
+
+  // Seamless periodic loop
+  assert.equal(f0.x, fFull.x);
+  assert.equal(f0.y, fFull.y);
+  assert.equal(f0.tiltDeg, fFull.tiltDeg);
+
+  // Symmetric horizontal extremes with zero velocity tilt at turnarounds
+  assert.equal(fQuarter.x, 48);
+  assert.equal(fThreeQuarter.x, -48);
+  assert.equal(fQuarter.tiltDeg, 0);
+  assert.equal(fThreeQuarter.tiltDeg, 0);
+
+  // Maximum rightward tilt at center going right (t=0), opposite tilt going left (t=0.5)
+  assert.equal(f0.x, 0);
+  assert.ok(f0.tiltDeg > 9, 'leans right while sweeping rightward through center');
+  assert.ok(fHalf.tiltDeg < -9, 'leans left while sweeping leftward through center');
+
+  // Track glow stays centered 1:1 with orb position (32 + x)
+  assert.equal(f0.trackGlowX, 32);
+  assert.equal(fQuarter.trackGlowX, 80);
+  assert.equal(fThreeQuarter.trackGlowX, -16);
+  assert.ok(f0.trackGlowOpacity > fQuarter.trackGlowOpacity, 'glow brightens at peak center glide speed');
+});
+

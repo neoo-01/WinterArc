@@ -40,7 +40,7 @@ export const WinterArcIntro: React.FC<WinterArcIntroProps> = ({
     () => isInstantSkipParam() || prefersReducedMotion() || justUpdatedSkip
   );
   const [phase, setPhase] = useState<IntroPhase>(() =>
-    isInstantSkipParam() ? 'done' : 'assemble'
+    isInstantSkipParam() || justUpdatedSkip ? 'done' : 'assemble'
   );
 
   useEffect(() => {

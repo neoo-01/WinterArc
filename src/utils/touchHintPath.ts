@@ -239,3 +239,50 @@ export function buildTrailSvgPath(points: readonly Point2D[]): string {
   }
   return d;
 }
+
+export interface CenteredGlideFrame {
+  /** Horizontal offset in px relative to stage center (-48..+48) */
+  x: number;
+  /** Gentle figure-8 vertical float in px (-6.5..+6.5) */
+  y: number;
+  /** Velocity-coupled pointer lean in degrees (-9.5..+9.5) */
+  tiltDeg: number;
+  /** Subtle speed-coupled scale breath (1.0..1.025) */
+  scale: number;
+  /** Synchronized horizontal translation in px for the 64px track glow inside the 128px rail */
+  trackGlowX: number;
+  /** Synchronized glow opacity peaking smoothly at maximum glide speed through center */
+  trackGlowOpacity: number;
+}
+
+export const CENTERED_GLIDE_PERIOD_MS = 2600;
+
+/**
+ * Pure C-infinity harmonic figure-8 motion sampler for the centered Sign-In touch hint.
+ * Eliminates multi-stop CSS keyframe braking by driving x, y, tilt, and track glow
+ * from continuous trigonometric phase so motion stays liquid smooth at 60-120Hz.
+ */
+export function sampleCenteredGlideMotion(elapsedMs: number): CenteredGlideFrame {
+  const safeMs = Number.isFinite(elapsedMs) ? elapsedMs : 0;
+  const theta = (safeMs / CENTERED_GLIDE_PERIOD_MS) * Math.PI * 2;
+  const sinT = Math.sin(theta);
+  const cosT = Math.cos(theta);
+
+  const x = sinT * 48;
+  const y = -Math.sin(theta * 2) * 6.5;
+  const tiltDeg = cosT * 9.5;
+  const scale = 1 + 0.025 * cosT * cosT;
+  // Track rail is 128px wide, highlight bar is 64px wide (center offset = 32px)
+  const trackGlowX = 32 + x;
+  const trackGlowOpacity = 0.6 + 0.38 * Math.abs(cosT);
+
+  return {
+    x: Number(x.toFixed(2)) || 0,
+    y: Number(y.toFixed(2)) || 0,
+    tiltDeg: Number(tiltDeg.toFixed(2)) || 0,
+    scale: Number(scale.toFixed(4)) || 1,
+    trackGlowX: Number(trackGlowX.toFixed(2)) || 0,
+    trackGlowOpacity: Number(trackGlowOpacity.toFixed(3)) || 0,
+  };
+}
+

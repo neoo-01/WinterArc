@@ -524,7 +524,7 @@ export const AuthGateAndShell: React.FC = () => {
 
         {!hideWorkspaceForCurtain && (
           <>
-            <div className="min-h-[100dvh] text-[var(--text)] flex flex-col md:flex-row">
+            <div className="min-h-viewport text-[var(--text)] flex flex-col md:flex-row">
             {/* Desktop Left Sidebar */}
             <motion.aside
               key={`aside-${welcomeRevealKey}`}

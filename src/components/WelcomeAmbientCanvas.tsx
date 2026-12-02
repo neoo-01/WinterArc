@@ -433,7 +433,7 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       ref={canvasRef}
       data-welcome-particles="true"
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 w-full h-full z-0"
+      className="pointer-events-none fixed inset-0 w-full h-full min-h-[100lvh] z-0"
     />
   );
 };

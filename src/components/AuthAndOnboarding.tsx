@@ -175,7 +175,7 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
   return (
     <div
       data-welcome-landing="true"
-      className="relative min-h-[100dvh] flex flex-col bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)] overflow-x-clip pb-[env(safe-area-inset-bottom)]"
+      className="relative min-h-viewport flex flex-col bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)] overflow-x-clip pb-[env(safe-area-inset-bottom)]"
     >
       {/* Cinematic Depth-of-Field Winter Snowfall Canvas */}
       <WelcomeAmbientCanvas particleCount={112} />
@@ -462,7 +462,7 @@ export const OnboardingScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] flex items-center justify-center px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)]">
+    <div className="min-h-viewport flex items-center justify-center px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-[var(--bg)] [background-image:var(--bg-gradient)] text-[var(--text)]">
       <motion.div
         initial={{ opacity: 0, y: 16, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}

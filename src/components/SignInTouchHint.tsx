@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pointer } from 'lucide-react';
 import {
   canLaunchMobileTouchHint,
+  sampleCenteredGlideMotion,
   TOUCH_HINT_SESSION_KEY,
 } from '../utils/touchHintPath';
 
@@ -12,7 +13,7 @@ interface SignInTouchHintProps {
 
 const POST_LOAD_DELAY_MS = 650;
 const AUTO_DISMISS_MS = 5600;
-const EXIT_FADE_MS = 280;
+const EXIT_FADE_MS = 260;
 
 function isLocalPreviewForceEnabled(): boolean {
   if (typeof window === 'undefined') return false;
@@ -30,10 +31,11 @@ function isLocalPreviewForceEnabled(): boolean {
  * Post-load centered dimmed touch-hover intro for the mobile Sign-In screen.
  *
  * - Waits strictly until `ready === true` (startup splash is 100% finished) plus a calm settle beat.
- * - Softly dims the entire screen edge-to-edge and presents a clean, centered gliding pointer
- *   animation with clear text explaining that you can slide a finger to hover.
- * - Dismisses immediately on any touch/tap (switching to pointer-events-none right away so
- *   continuous sliding immediately lights up the frosted cards beneath), or auto-fades after ~5.6s.
+ * - Softly dims the entire screen edge-to-edge with a zero-blur radial dark veil so the live snowfall
+ *   canvas stays silky smooth on mobile GPUs (zero per-frame full-screen backdrop-filter readback).
+ * - Drives the centered pointer orb and rail highlight via a continuous C∞ harmonic requestAnimationFrame
+ *   figure-8 curve (direct DOM transforms, zero mid-arc braking, zero React re-renders).
+ * - Dismisses immediately on any touch/tap (or auto-fades after ~5.6s).
  * - Mobile/touch-only (never shown on desktop mice or with prefers-reduced-motion).
  */
 export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
@@ -41,14 +43,23 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
   const launchedRef = useRef(false);
   const dismissedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
-  const rafRef = useRef<number>(0);
+  const enterRafRef = useRef<number>(0);
+  const enterRaf2Ref = useRef<number>(0);
+
+  // Direct DOM refs for 60-120Hz harmonic pointer glide (zero React re-renders)
+  const orbRef = useRef<HTMLDivElement | null>(null);
+  const trackGlowRef = useRef<HTMLDivElement | null>(null);
 
   const clearScheduled = useCallback(() => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
-    if (rafRef.current) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = 0;
+    if (enterRafRef.current) {
+      window.cancelAnimationFrame(enterRafRef.current);
+      enterRafRef.current = 0;
+    }
+    if (enterRaf2Ref.current) {
+      window.cancelAnimationFrame(enterRaf2Ref.current);
+      enterRaf2Ref.current = 0;
     }
   }, []);
 
@@ -137,10 +148,15 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
 
       markSeen();
       setPhase('entering');
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = 0;
+      // Double-RAF guarantees initial opacity:0 paint commits before transitioning to opacity:1
+      enterRafRef.current = window.requestAnimationFrame(() => {
+        enterRafRef.current = 0;
         if (dismissedRef.current) return;
-        setPhase('visible');
+        enterRaf2Ref.current = window.requestAnimationFrame(() => {
+          enterRaf2Ref.current = 0;
+          if (dismissedRef.current) return;
+          setPhase('visible');
+        });
       });
 
       const autoHideId = window.setTimeout(() => {
@@ -157,6 +173,36 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
       clearScheduled();
     };
   }, [ready, clearScheduled, triggerDismiss]);
+
+  // Continuous 60-120Hz GPU-composited harmonic figure-8 glide (zero keyframe stops, zero backdrop blur)
+  const isMotionActive = phase === 'entering' || phase === 'visible' || phase === 'exiting';
+  useEffect(() => {
+    if (!isMotionActive) return;
+    let rafId = 0;
+    const startTs = performance.now();
+
+    const applyFrame = (now: number) => {
+      if (!document.hidden) {
+        const frame = sampleCenteredGlideMotion(now - startTs);
+        const orb = orbRef.current;
+        if (orb) {
+          orb.style.transform = `translate3d(${frame.x}px, ${frame.y}px, 0) rotate(${frame.tiltDeg}deg) scale(${frame.scale})`;
+        }
+        const glow = trackGlowRef.current;
+        if (glow) {
+          glow.style.transform = `translate3d(${frame.trackGlowX}px, 0, 0)`;
+          glow.style.opacity = String(frame.trackGlowOpacity);
+        }
+      }
+      rafId = window.requestAnimationFrame(applyFrame);
+    };
+
+    applyFrame(startTs);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [isMotionActive]);
 
   if (phase === 'idle' || phase === 'done') return null;
 
@@ -179,18 +225,22 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
       onTouchStart={handleDismiss}
       onPointerDown={handleDismiss}
       style={{
-        transition: `opacity ${isExiting ? EXIT_FADE_MS : 420}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+        background:
+          'radial-gradient(circle at 50% 48%, rgba(8, 12, 18, 0.78) 0%, rgba(5, 8, 13, 0.86) 100%)',
+        willChange: 'opacity',
+        transition: `opacity ${isExiting ? EXIT_FADE_MS : 360}ms cubic-bezier(0.22, 1, 0.36, 1)`,
       }}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center px-8 text-center select-none bg-black/62 backdrop-blur-[3.5px] ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center px-8 text-center select-none ${
         isVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
     >
       <div
         style={{
-          transition: `transform ${isExiting ? EXIT_FADE_MS : 460}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${isExiting ? EXIT_FADE_MS : 420}ms ease`,
+          willChange: 'transform, opacity',
+          transition: `transform ${isExiting ? EXIT_FADE_MS : 400}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${isExiting ? EXIT_FADE_MS : 360}ms ease`,
         }}
         className={`flex flex-col items-center max-w-xs ${
-          isVisible ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-2.5 scale-[0.97] opacity-0'
+          isVisible ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-2 scale-[0.975] opacity-0'
         }`}
       >
         {/* Sleek Centered Gliding Finger Stage */}
@@ -198,26 +248,37 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
           aria-hidden="true"
           className="relative mb-6 flex h-20 w-48 items-center justify-center"
         >
-          {/* Subtle frosted glide track */}
+          {/* Subtle glide rail with synced moving icy sheen */}
           <div className="relative h-[2px] w-32 rounded-full bg-white/18 overflow-hidden">
             <div
-              className="wa-center-track-glow absolute inset-y-0 left-0 w-16 rounded-full"
+              ref={trackGlowRef}
+              className="absolute inset-y-0 left-0 w-16 rounded-full"
               style={{
+                willChange: 'transform, opacity',
                 background:
-                  'linear-gradient(90deg, transparent 0%, rgba(184, 220, 245, 0.9) 50%, transparent 100%)',
+                  'linear-gradient(90deg, transparent 0%, rgba(190, 226, 250, 0.95) 50%, transparent 100%)',
               }}
             />
           </div>
 
-          {/* Gliding frosted glass touch orb + thin-stroke Pointer icon */}
-          <div className="wa-center-finger-glide absolute left-1/2 top-1/2 -ml-5 -mt-5">
+          {/* Gliding crystal-rimmed touch orb + thin-stroke Pointer icon (zero backdrop-blur for 120fps) */}
+          <div
+            ref={orbRef}
+            data-touch-hint-orb="true"
+            style={{ willChange: 'transform' }}
+            className="absolute left-1/2 top-1/2 -ml-[22px] -mt-[22px]"
+          >
             {/* Soft icy halo ripple */}
             <div
               className="wa-touch-contact-ripple absolute left-1/2 top-1/2 h-10 w-10 rounded-full border border-sky-200/60"
               style={{ willChange: 'transform, opacity' }}
             />
             <div
-              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-white/40 bg-white/16 backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.45)]"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-white/45 shadow-[0_10px_26px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.52)]"
+              style={{
+                background:
+                  'radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.32) 0%, rgba(184, 220, 245, 0.16) 62%, rgba(255, 255, 255, 0.08) 100%)',
+              }}
             >
               <Pointer className="h-5 w-5 text-white -rotate-12" strokeWidth={1.85} />
             </div>
