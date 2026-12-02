@@ -20,7 +20,7 @@ import { WelcomeAmbientCanvas } from './WelcomeAmbientCanvas';
 import { WelcomeFeatureShowcase } from './WelcomeFeatureShowcase';
 import { WinterFrostCap } from './WinterFrostCap';
 
-export const SignInScreen: React.FC = () => {
+export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = true }) => {
   const { signIn, authError } = useGymData();
   const [signingIn, setSigningIn] = useState(false);
   const [isDark, setIsDark] = useState<boolean>(
@@ -258,11 +258,7 @@ export const SignInScreen: React.FC = () => {
               </p>
             </div>
 
-            <div className="space-y-3">
-              <WelcomeFeatureShowcase />
-              {/* Sleek mobile-only hover text cue & gliding frost pointer (Sign-In only) */}
-              <SignInTouchHint />
-            </div>
+            <WelcomeFeatureShowcase />
           </motion.section>
 
           {/* Right: Frosted Winter Glass 3D Tilt Sign-In Card */}
@@ -348,6 +344,9 @@ export const SignInScreen: React.FC = () => {
           </motion.section>
         </div>
       </main>
+
+      {/* Post-load centered dimmed touch-hover intro overlay (mobile Sign-In only) */}
+      <SignInTouchHint ready={introDone} />
     </div>
   );
 };

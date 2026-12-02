@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildTouchHintWaypoints,
   buildTrailSvgPath,
+  canLaunchMobileTouchHint,
   sampleTouchHintFrame,
   sampleTouchHintTrail,
   shouldShowMobileTouchHint,
@@ -75,6 +76,19 @@ test('shouldShowMobileTouchHint enables on mobile coarse pointer and suppresses 
     }),
     true
   );
+});
+
+test('canLaunchMobileTouchHint strictly blocks launch while startup splash is still active', () => {
+  const mobileEnv = {
+    isCoarsePointer: true,
+    hasTouchPoints: true,
+    viewportWidth: 390,
+    prefersReducedMotion: false,
+    alreadyShownInSession: false,
+  };
+  assert.equal(canLaunchMobileTouchHint(false, mobileEnv), false);
+  assert.equal(canLaunchMobileTouchHint(true, mobileEnv), true);
+  assert.equal(canLaunchMobileTouchHint(false, { ...mobileEnv, forcePreview: true }), false);
 });
 
 test('buildTouchHintWaypoints orders tiles clockwise across the 2x2 grid', () => {

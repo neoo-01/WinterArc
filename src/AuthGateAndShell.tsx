@@ -514,7 +514,7 @@ export const AuthGateAndShell: React.FC = () => {
 
   const renderContent = () => {
     if (!authReady) return null;
-    if (!user) return <SignInScreen />;
+    if (!user) return <SignInScreen introDone={introPhase === 'done'} />;
     if (!dataReady) return null;
     if (!profile || !profile.onboarded) return <OnboardingScreen />;
 

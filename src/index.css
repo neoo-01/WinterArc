@@ -928,7 +928,8 @@ html[data-ambient-motion="off"] .wa-reveal-sheen {
     display: none !important;
   }
 
-  .wa-hint-icon-glide {
+  .wa-center-finger-glide,
+  .wa-center-track-glow {
     animation: none !important;
   }
 }
@@ -945,20 +946,43 @@ html[data-ambient-motion="off"] .wa-reveal-sheen {
 }
 
 .wa-touch-contact-ripple {
-  animation: wa-touch-ripple-expand 1.3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: wa-touch-ripple-expand 1.45s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
-@keyframes wa-hint-icon-glide {
+@keyframes wa-center-finger-glide {
   0%, 100% {
-    transform: translate3d(-2.5px, 0, 0) rotate(-6deg);
+    transform: translate3d(-44px, 3px, 0) rotate(-10deg) scale(0.98);
+  }
+  25% {
+    transform: translate3d(0px, -6px, 0) rotate(0deg) scale(1.03);
   }
   50% {
-    transform: translate3d(2.5px, 0, 0) rotate(6deg);
+    transform: translate3d(44px, 3px, 0) rotate(10deg) scale(0.98);
+  }
+  75% {
+    transform: translate3d(0px, 6px, 0) rotate(0deg) scale(1.02);
   }
 }
 
-.wa-hint-icon-glide {
-  animation: wa-hint-icon-glide 2.2s ease-in-out infinite;
+.wa-center-finger-glide {
+  will-change: transform;
+  animation: wa-center-finger-glide 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes wa-center-track-glow {
+  0%, 100% {
+    transform: translate3d(-24px, 0, 0);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(88px, 0, 0);
+    opacity: 0.95;
+  }
+}
+
+.wa-center-track-glow {
+  will-change: transform, opacity;
+  animation: wa-center-track-glow 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 
 

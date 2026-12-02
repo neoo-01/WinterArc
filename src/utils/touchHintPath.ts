@@ -48,6 +48,18 @@ export function shouldShowMobileTouchHint(env: TouchHintEnvironment): boolean {
 }
 
 /**
+ * Pure launch gate that guarantees the Sign-In touch-hover intro NEVER starts
+ * before the 3-second startup splash has completely finished (`introDone === true`).
+ */
+export function canLaunchMobileTouchHint(
+  introDone: boolean,
+  env: TouchHintEnvironment
+): boolean {
+  if (!introDone) return false;
+  return shouldShowMobileTouchHint(env);
+}
+
+/**
  * Builds an organic clockwise U-arc of waypoints across the 4 Sign-In showcase tiles:
  * Workouts (top-left) -> Hydration (top-right) -> Naam Jap (bottom-right) -> Nutrition (bottom-left).
  * Adjacent-only transitions keep the fingertip continuously illuminating frosted tiles with zero dead jumps.
