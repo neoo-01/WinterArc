@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -11,13 +11,11 @@ import {
   Edit2,
   ExternalLink,
   GripVertical,
-  Minus,
   Moon,
   Plus,
   RotateCcw,
   Search,
   SkipForward,
-  Timer,
   Trash2,
   X,
 } from 'lucide-react';
@@ -37,32 +35,31 @@ import type {
   ExerciseCategory,
   ExerciseItem,
   ExerciseType,
-  Unit,
-  WeightType,
+  WorkoutDrop,
   WorkoutExercise,
   WorkoutLog,
   WorkoutSet,
 } from '../types';
 import {
+  buildPriorExerciseIndex,
   calculateWorkoutSummary,
   cloneWorkoutExercisesForCopy,
+  computeSuggestedDropWeightKg,
   deriveMuscleGroupLabel,
-  displayWeightNumber,
-  formatDurationSeconds,
   formatSetSummary,
   formatWeight,
   getCopyablePastWorkouts,
   getExerciseLogMode,
-  getLastTimeForExercise,
   getQuickWeightPresets,
   getWeekdayKey,
   getWorkoutDisplayName,
   isGenericWorkoutLabel,
-  isSetPR,
-  lbsToKg,
+  isSetPRFromIndex,
   matchesExerciseSearch,
+  MAX_DROPS_PER_SET,
   parseLocalDateKey,
   reorderArray,
+  type PriorExerciseStats,
 } from '../utils/calculations';
 import {
   appendNewSession,
@@ -77,6 +74,7 @@ import { DateBar } from './DateBar';
 import { DayTransitionStage } from './DayTransitionStage';
 import { ExerciseImage } from './ExerciseImage';
 import { ExerciseReorderList } from './ExerciseReorderList';
+import { SortableExerciseCard } from './WorkoutExerciseCard';
 import { WorkoutRestTimer, type RestTimerTrigger } from './WorkoutRestTimer';
 import { WorkoutSummaryModal } from './WorkoutSummaryModal';
 import type { DayDirection } from '../utils/dayTransition';
@@ -91,8 +89,6 @@ interface WorkoutTabProps {
   dateDirection?: DayDirection;
   onChangeDate: (d: string) => void;
 }
-
-const QUICK_DURATION_PRESETS = [30, 45, 60, 90, 120, 180];
 
 const EXERCISE_CATEGORIES: ExerciseCategory[] = [
   'Chest',
@@ -134,672 +130,18 @@ function makeSet(ex: {
   };
 }
 
-interface DraftNumberInputProps {
-  id?: string;
-  ariaLabel: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: string;
-  allowDecimal?: boolean;
-  dataRepFocus?: string;
-  onEnterKey?: (committed: number) => void;
-  onCommit: (num: number) => void;
-  className?: string;
+function makeDropFromStage(
+  stage: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'>,
+  unit: 'kg' | 'lbs',
+  isTimed: boolean
+): WorkoutDrop {
+  return {
+    id: `d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    weightType: stage.weightType,
+    weightKg: computeSuggestedDropWeightKg(stage.weightKg, unit),
+    reps: stage.reps > 0 ? stage.reps : isTimed ? 45 : 10,
+  };
 }
-
-const DraftNumberInput: React.FC<DraftNumberInputProps> = ({
-  id,
-  ariaLabel,
-  value,
-  min,
-  max,
-  step = '1',
-  allowDecimal = false,
-  dataRepFocus,
-  onEnterKey,
-  onCommit,
-  className = '',
-}) => {
-  const [draft, setDraft] = useState<string>(String(value));
-  const [focused, setFocused] = useState(false);
-
-  useEffect(() => {
-    if (!focused) {
-      setDraft(String(value));
-    }
-  }, [value, focused]);
-
-  return (
-    <input
-      id={id}
-      type="number"
-      step={step}
-      min={min}
-      max={max}
-      inputMode={allowDecimal ? 'decimal' : 'numeric'}
-      aria-label={ariaLabel}
-      data-rep-focus={dataRepFocus}
-      value={draft}
-      onFocus={(e) => {
-        setFocused(true);
-        e.target.select();
-      }}
-      onChange={(e) => {
-        const raw = e.target.value;
-        setDraft(raw);
-        if (raw === '' || raw === '.' || raw === '-') return;
-        const parsed = allowDecimal ? parseFloat(raw) : parseInt(raw, 10);
-        if (!Number.isNaN(parsed)) {
-          const clamped = Math.min(max, Math.max(min, parsed));
-          onCommit(clamped);
-        }
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter') return;
-        e.preventDefault();
-        const parsed = allowDecimal ? parseFloat(draft) : parseInt(draft, 10);
-        const committed = Number.isNaN(parsed)
-          ? value
-          : Math.min(max, Math.max(min, parsed));
-        setDraft(String(committed));
-        if (committed !== value) {
-          onCommit(committed);
-        }
-        onEnterKey?.(committed);
-      }}
-      onBlur={() => {
-        setFocused(false);
-        const parsed = allowDecimal ? parseFloat(draft) : parseInt(draft, 10);
-        if (Number.isNaN(parsed)) {
-          setDraft(String(value));
-        } else {
-          const clamped = Math.min(max, Math.max(min, parsed));
-          setDraft(String(clamped));
-          onCommit(clamped);
-        }
-      }}
-      className={className}
-    />
-  );
-};
-
-interface SortableExerciseCardProps {
-  ex: WorkoutExercise;
-  exIdx: number;
-  totalCount: number;
-  isDragging: boolean;
-  onDragHandlePointerDown: (e: React.PointerEvent<HTMLElement>) => void;
-  unit: Unit;
-  selectedDate: string;
-  workouts: Record<string, WorkoutLog>;
-  exerciseMap: Map<string, ExerciseItem>;
-  noteExpanded: boolean;
-  quickWeights: number[];
-  prPulseSetId: string | null;
-  copyEntranceIndex: number | null;
-  onExpandNote: (exerciseId: string) => void;
-  onMove: (fromIdx: number, toIdx: number) => void;
-  onResetSets: (exIdx: number) => void;
-  onRemoveExercise: (exIdx: number) => void;
-  onAddSet: (exIdx: number) => void;
-  onRepEnter: (exIdx: number, setIdx: number) => void;
-  onUpdateSet: (exIdx: number, setIdx: number, patch: Partial<WorkoutSet>) => void;
-  onDeleteSet: (exIdx: number, setIdx: number) => void;
-  onUpdateNotes: (exIdx: number, notes: string) => void;
-  onStartRest: () => void;
-}
-
-const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.memo(({
-  ex,
-  exIdx,
-  totalCount,
-  isDragging,
-  onDragHandlePointerDown,
-  unit,
-  selectedDate,
-  workouts,
-  exerciseMap,
-  noteExpanded,
-  quickWeights,
-  prPulseSetId,
-  copyEntranceIndex,
-  onExpandNote,
-  onMove,
-  onResetSets,
-  onRemoveExercise,
-  onAddSet,
-  onRepEnter,
-  onUpdateSet,
-  onDeleteSet,
-  onUpdateNotes,
-  onStartRest,
-}) => {
-  const [expandedWeightSetIds, setExpandedWeightSetIds] = useState<Record<string, boolean>>({});
-  const [noteDraft, setNoteDraft] = useState<string>(ex.notes || '');
-  const noteFocusedRef = useRef(false);
-  useEffect(() => {
-    if (!noteFocusedRef.current) {
-      setNoteDraft(ex.notes || '');
-    }
-  }, [ex.notes]);
-  const lastTime = getLastTimeForExercise(ex.exerciseId, selectedDate, workouts);
-  const logMode = getExerciseLogMode(ex);
-  const isTimed = logMode === 'timed';
-  const isUnweightedDefault = logMode === 'timed' || logMode === 'reps';
-
-  const weightStep = unit === 'lbs' ? 5 : 2.5;
-  const maxDisplayWeight = unit === 'lbs' ? 1100 : 500;
-  const isCopyEntrance = copyEntranceIndex !== null;
-
-  return (
-    <motion.section
-      initial={isCopyEntrance ? { opacity: 0, y: 18, scale: 0.975 } : false}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={
-        isCopyEntrance
-          ? {
-              opacity: {
-                duration: 0.28,
-                delay: Math.min(copyEntranceIndex * 0.065, 0.42),
-                ease: [0.16, 1, 0.3, 1],
-              },
-              y: {
-                duration: 0.34,
-                delay: Math.min(copyEntranceIndex * 0.065, 0.42),
-                ease: [0.16, 1, 0.3, 1],
-              },
-              scale: {
-                duration: 0.32,
-                delay: Math.min(copyEntranceIndex * 0.065, 0.42),
-                ease: [0.16, 1, 0.3, 1],
-              },
-            }
-          : undefined
-      }
-      aria-label={ex.name}
-      data-exercise-card={ex.exerciseId}
-      className={`surface-card border p-4 sm:p-5 space-y-4 select-none transition-[border-color,box-shadow] duration-200 ${
-        isDragging
-          ? 'border-[var(--accent-ink)] shadow-xl ring-1 ring-[var(--accent-ink)]/30'
-          : isCopyEntrance
-          ? 'border-[var(--accent-ink)]'
-          : 'border-[var(--border)]'
-      }`}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onPointerDown={onDragHandlePointerDown}
-            aria-label={`Drag to reorder ${ex.name}`}
-            title="Drag to reorder"
-            className="h-9 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-grab active:cursor-grabbing touch-none shrink-0"
-          >
-            <GripVertical className="w-4 h-4" strokeWidth={1.7} />
-          </button>
-
-          <ExerciseImage
-            src={exerciseMap.get(ex.exerciseId)?.imageUrl || ex.imageUrl}
-            alt={ex.name}
-            size="sm"
-          />
-
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold truncate">{ex.name}</h2>
-            <p className="text-xs text-[var(--muted)] tabular-nums">
-              {lastTime
-                ? `Last time: ${formatSetSummary(lastTime, unit, logMode)}`
-                : `${ex.category} · ${
-                    isTimed ? 'Timed' : logMode === 'reps' ? 'Reps-focused' : ex.type
-                  }`}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-0.5 shrink-0">
-          {totalCount > 1 && (
-            <>
-              <button
-                type="button"
-                disabled={exIdx === 0}
-                onClick={() => onMove(exIdx, exIdx - 1)}
-                aria-label={`Move ${ex.name} up`}
-                title="Move up"
-                className="h-9 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
-              >
-                <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.7} />
-              </button>
-              <button
-                type="button"
-                disabled={exIdx === totalCount - 1}
-                onClick={() => onMove(exIdx, exIdx + 1)}
-                aria-label={`Move ${ex.name} down`}
-                title="Move down"
-                className="h-9 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
-              >
-                <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.7} />
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => onResetSets(exIdx)}
-            aria-label={`Reset sets for ${ex.name}`}
-            title="Reset sets"
-            className="h-9 px-2 rounded-xl flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
-            <span className="hidden sm:inline">Reset</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onRemoveExercise(exIdx)}
-            aria-label={`Remove ${ex.name} from workout`}
-            className="h-9 w-9 rounded-xl flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" strokeWidth={1.6} />
-          </button>
-        </div>
-      </div>
-
-      {/* Sets list */}
-      <div className="space-y-3">
-        {ex.sets.map((set, setIdx) => {
-          const pr = isSetPR(set, ex.exerciseId, selectedDate, workouts);
-          const displayWt = displayWeightNumber(set.weightKg, unit);
-          const showWeightControls =
-            !isUnweightedDefault || set.weightKg > 0 || Boolean(expandedWeightSetIds[set.id]);
-
-          const totalSeconds = Math.max(0, Math.round(set.reps));
-          const durationMins = Math.floor(totalSeconds / 60);
-          const durationSecs = totalSeconds % 60;
-
-          const commitDurationSeconds = (nextTotal: number) => {
-            const clamped = Math.min(3600, Math.max(0, Math.round(nextTotal)));
-            onUpdateSet(exIdx, setIdx, { reps: clamped });
-          };
-
-          const setWeightFromDisplay = (nextDisplay: number, nextType?: WeightType) => {
-            const clamped = Math.min(maxDisplayWeight, Math.max(0, nextDisplay));
-            const nextKg = unit === 'lbs' ? lbsToKg(clamped) : Math.round(clamped * 100) / 100;
-            const resolvedType: WeightType =
-              nextType ?? (isUnweightedDefault ? 'bodyweight' : 'weight');
-            onUpdateSet(exIdx, setIdx, {
-              weightType: resolvedType,
-              weightKg: nextKg,
-            });
-          };
-
-          const weightLabel = isUnweightedDefault ? `+ Added (${unit})` : `Weight (${unit})`;
-          const isPulsing = pr && prPulseSetId === set.id;
-
-          return (
-            <div
-              key={set.id}
-              className={`rounded-xl border p-3 space-y-3 transition-colors duration-300 ${
-                isPulsing
-                  ? 'border-[#6B7F4E] bg-[#6B7F4E]/5'
-                  : 'border-[var(--border)] bg-[var(--bg)]'
-              }`}
-            >
-              {/* Header line */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-medium text-[var(--muted)] tabular-nums">
-                    Set {setIdx + 1}
-                  </span>
-                  <span aria-hidden="true" className="text-[var(--muted)]">
-                    ·
-                  </span>
-                  <span className="font-semibold tabular-nums">
-                    {formatSetSummary(set, unit, logMode)}
-                  </span>
-                  {pr && (
-                    <motion.span
-                      key={isPulsing ? 'pulse' : 'steady'}
-                      initial={isPulsing ? { scale: 0.72 } : false}
-                      animate={isPulsing ? { scale: [0.72, 1.18, 1] } : { scale: 1 }}
-                      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#6B7F4E]/15 text-[11px] font-semibold text-[#6B7F4E]"
-                    >
-                      PR
-                    </motion.span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1">
-                  {isUnweightedDefault && !showWeightControls && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedWeightSetIds((prev) => ({ ...prev, [set.id]: true }))
-                      }
-                      className="h-7 px-2 rounded-lg text-[11px] font-medium text-[var(--muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
-                    >
-                      + Add weight
-                    </button>
-                  )}
-                  {isUnweightedDefault && showWeightControls && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExpandedWeightSetIds((prev) => ({ ...prev, [set.id]: false }));
-                        if (set.weightKg > 0) {
-                          setWeightFromDisplay(0, 'bodyweight');
-                        }
-                      }}
-                      className="h-7 px-2 rounded-lg text-[11px] font-medium text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
-                    >
-                      {isTimed ? 'Timed only' : 'Reps only'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onStartRest}
-                    aria-label={`Start rest timer after set ${setIdx + 1} of ${ex.name}`}
-                    title="Start rest timer"
-                    className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
-                  >
-                    <Timer className="w-3.5 h-3.5" strokeWidth={1.7} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSet(exIdx, setIdx)}
-                    aria-label={`Delete set ${setIdx + 1} of ${ex.name}`}
-                    className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] cursor-pointer"
-                  >
-                    <X className="w-4 h-4" strokeWidth={1.6} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Timed (Minutes & Seconds), Reps-only, or Weight + Reps controls */}
-              <div
-                className={`grid gap-2.5 ${
-                  isTimed
-                    ? showWeightControls
-                      ? 'grid-cols-1 sm:grid-cols-3'
-                      : 'grid-cols-2'
-                    : showWeightControls
-                    ? 'grid-cols-1 sm:grid-cols-2'
-                    : 'grid-cols-1'
-                }`}
-              >
-                {showWeightControls && (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`wt-${set.id}`}
-                      className="block text-[11px] font-medium text-[var(--muted)]"
-                    >
-                      {weightLabel}
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setWeightFromDisplay(displayWt - weightStep)}
-                        aria-label={`Decrease weight for set ${setIdx + 1} of ${ex.name}`}
-                        className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5" strokeWidth={1.7} />
-                      </button>
-                      <DraftNumberInput
-                        id={`wt-${set.id}`}
-                        ariaLabel={`${weightLabel} for set ${setIdx + 1} of ${ex.name}`}
-                        value={displayWt}
-                        min={0}
-                        max={maxDisplayWeight}
-                        step="0.5"
-                        allowDecimal
-                        onCommit={(num) => setWeightFromDisplay(num)}
-                        className="flex-1 min-w-0 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-center tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setWeightFromDisplay(displayWt + weightStep)}
-                        aria-label={`Increase weight for set ${setIdx + 1} of ${ex.name}`}
-                        className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {isTimed ? (
-                  <>
-                    <div className="space-y-1">
-                      <label
-                        htmlFor={`mins-${set.id}`}
-                        className="block text-[11px] font-medium text-[var(--muted)]"
-                      >
-                        Minutes (min)
-                      </label>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => commitDurationSeconds(totalSeconds - 60)}
-                          aria-label={`Decrease minutes for set ${setIdx + 1} of ${ex.name}`}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
-                        >
-                          <Minus className="w-3.5 h-3.5" strokeWidth={1.7} />
-                        </button>
-                        <DraftNumberInput
-                          id={`mins-${set.id}`}
-                          ariaLabel={`Minutes for set ${setIdx + 1} of ${ex.name}`}
-                          value={durationMins}
-                          min={0}
-                          max={60}
-                          step="1"
-                          onCommit={(nextMins) =>
-                            commitDurationSeconds(Math.round(nextMins) * 60 + durationSecs)
-                          }
-                          className="flex-1 min-w-0 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-center tabular-nums"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => commitDurationSeconds(totalSeconds + 60)}
-                          aria-label={`Increase minutes for set ${setIdx + 1} of ${ex.name}`}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label
-                        htmlFor={`secs-${set.id}`}
-                        className="block text-[11px] font-medium text-[var(--muted)]"
-                      >
-                        Seconds (sec)
-                      </label>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => commitDurationSeconds(totalSeconds - 5)}
-                          aria-label={`Decrease seconds for set ${setIdx + 1} of ${ex.name}`}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
-                        >
-                          <Minus className="w-3.5 h-3.5" strokeWidth={1.7} />
-                        </button>
-                        <DraftNumberInput
-                          id={`secs-${set.id}`}
-                          ariaLabel={`Seconds for set ${setIdx + 1} of ${ex.name}`}
-                          dataRepFocus={`${exIdx}:${setIdx}`}
-                          value={durationSecs}
-                          min={0}
-                          max={59}
-                          step="1"
-                          onEnterKey={() => onRepEnter(exIdx, setIdx)}
-                          onCommit={(nextSecs) =>
-                            commitDurationSeconds(durationMins * 60 + Math.round(nextSecs))
-                          }
-                          className="flex-1 min-w-0 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-center tabular-nums"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => commitDurationSeconds(totalSeconds + 5)}
-                          aria-label={`Increase seconds for set ${setIdx + 1} of ${ex.name}`}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`reps-${set.id}`}
-                      className="block text-[11px] font-medium text-[var(--muted)]"
-                    >
-                      Reps
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateSet(exIdx, setIdx, { reps: Math.max(0, set.reps - 1) })}
-                        aria-label={`Decrease reps for set ${setIdx + 1} of ${ex.name}`}
-                        className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5" strokeWidth={1.7} />
-                      </button>
-                      <DraftNumberInput
-                        id={`reps-${set.id}`}
-                        ariaLabel={`Reps for set ${setIdx + 1} of ${ex.name}`}
-                        dataRepFocus={`${exIdx}:${setIdx}`}
-                        value={set.reps}
-                        min={0}
-                        max={500}
-                        step="1"
-                        onEnterKey={() => onRepEnter(exIdx, setIdx)}
-                        onCommit={(num) => onUpdateSet(exIdx, setIdx, { reps: Math.round(num) })}
-                        className="flex-1 min-w-0 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-center tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => onUpdateSet(exIdx, setIdx, { reps: Math.min(500, set.reps + 1) })}
-                        aria-label={`Increase reps for set ${setIdx + 1} of ${ex.name}`}
-                        className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Quick Duration Presets for timed holds */}
-              {isTimed && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  {QUICK_DURATION_PRESETS.map((presetSec) => {
-                    const active = totalSeconds === presetSec;
-                    return (
-                      <button
-                        key={presetSec}
-                        type="button"
-                        onClick={() => commitDurationSeconds(presetSec)}
-                        className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium tabular-nums cursor-pointer transition-colors ${
-                          active
-                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent)]'
-                        }`}
-                      >
-                        {formatDurationSeconds(presetSec)}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Quick Weight Presets (shown only when weight input is active; 0 = No plates) */}
-              {showWeightControls && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  {quickWeights.map((presetVal) => {
-                    const presetKg = unit === 'lbs' ? lbsToKg(presetVal) : presetVal;
-                    const active = Math.abs(set.weightKg - presetKg) < 0.2;
-                    const label =
-                      presetVal === 0
-                        ? isUnweightedDefault
-                          ? 'Bodyweight (0)'
-                          : 'No plates (0)'
-                        : isUnweightedDefault
-                        ? `+${presetVal}`
-                        : `${presetVal}`;
-                    return (
-                      <button
-                        key={presetVal}
-                        type="button"
-                        onClick={() => setWeightFromDisplay(presetVal)}
-                        className={`h-7 px-2 rounded-lg border text-[11px] font-medium tabular-nums cursor-pointer transition-colors ${
-                          active
-                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent)]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Add set & collapsed Add note */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <button
-          type="button"
-          onClick={() => onAddSet(exIdx)}
-          className="h-10 px-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium hover:border-[var(--accent)] cursor-pointer inline-flex items-center gap-1.5"
-        >
-          <Plus className="w-3.5 h-3.5" strokeWidth={1.6} />
-          <span>Add set</span>
-        </button>
-
-        {!noteExpanded && (
-          <button
-            type="button"
-            onClick={() => onExpandNote(ex.exerciseId)}
-            className="text-xs text-[var(--muted)] hover:text-[var(--text)] underline underline-offset-2 cursor-pointer"
-          >
-            Add note
-          </button>
-        )}
-      </div>
-
-      {noteExpanded && (
-        <input
-          type="text"
-          aria-label={`Note for ${ex.name}`}
-          placeholder="Session note for this exercise..."
-          value={noteDraft}
-          onFocus={() => {
-            noteFocusedRef.current = true;
-          }}
-          onChange={(e) => setNoteDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.currentTarget.blur();
-            }
-          }}
-          onBlur={() => {
-            noteFocusedRef.current = false;
-            if (noteDraft !== (ex.notes || '')) {
-              onUpdateNotes(exIdx, noteDraft);
-            }
-          }}
-          className="w-full h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs"
-        />
-      )}
-    </motion.section>
-  );
-});
-
-SortableExerciseCard.displayName = 'SortableExerciseCard';
 
 export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   selectedDate,
@@ -865,19 +207,72 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   const activeSession = daySessions[safeSessionIdx] ?? null;
   const activeExercises = activeSession?.exercises ?? [];
 
+  // Ref-cached prior-workout index: edits to selectedDate never rebuild the prior index
+  const priorIndexCacheRef = useRef<{
+    dateKey: string;
+    priorEntries: Array<[string, WorkoutLog]>;
+    index: Map<string, PriorExerciseStats>;
+  } | null>(null);
+
+  const priorExerciseIndex = useMemo(() => {
+    const prev = priorIndexCacheRef.current;
+    if (prev && prev.dateKey === selectedDate) {
+      let priorCount = 0;
+      for (const key in workouts) {
+        if (key < selectedDate) priorCount += 1;
+      }
+      if (priorCount === prev.priorEntries.length) {
+        let same = true;
+        for (const [k, w] of prev.priorEntries) {
+          if (workouts[k] !== w) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return prev.index;
+      }
+    }
+
+    const priorEntries: Array<[string, WorkoutLog]> = [];
+    for (const key in workouts) {
+      if (key < selectedDate) {
+        priorEntries.push([key, workouts[key]]);
+      }
+    }
+    const index = buildPriorExerciseIndex(workouts, selectedDate);
+    priorIndexCacheRef.current = { dateKey: selectedDate, priorEntries, index };
+    return index;
+  }, [workouts, selectedDate]);
+
+  // Keep latest values in refs so memoized exercise card callbacks stay referentially stable
+  const currentWorkoutRef = useRef(currentWorkout);
+  currentWorkoutRef.current = currentWorkout;
+  const daySessionsRef = useRef(daySessions);
+  daySessionsRef.current = daySessions;
+  const safeSessionIdxRef = useRef(safeSessionIdx);
+  safeSessionIdxRef.current = safeSessionIdx;
+  const activeSessionRef = useRef(activeSession);
+  activeSessionRef.current = activeSession;
+  const activeExercisesRef = useRef(activeExercises);
+  activeExercisesRef.current = activeExercises;
+  const unitRef = useRef(unit);
+  unitRef.current = unit;
+  const priorExerciseIndexRef = useRef(priorExerciseIndex);
+  priorExerciseIndexRef.current = priorExerciseIndex;
+
   useEffect(() => {
     if (reorderMode && activeExercises.length <= 1) {
       setReorderMode(false);
     }
   }, [reorderMode, activeExercises.length]);
 
-  const triggerRestTimer = (mode: 'auto' | 'manual', seconds?: number) => {
+  const triggerRestTimer = useCallback((mode: 'auto' | 'manual', seconds?: number) => {
     setRestTrigger({
       id: nextRestTriggerIdRef.current++,
       mode,
       seconds,
     });
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -936,21 +331,21 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [pendingRepFocus, activeExercises]);
 
-  const triggerPrPulse = (setId: string) => {
+  const triggerPrPulse = useCallback((setId: string) => {
     if (prPulseTimerRef.current !== null) window.clearTimeout(prPulseTimerRef.current);
     setPrPulseSetId(setId);
     prPulseTimerRef.current = window.setTimeout(() => {
       setPrPulseSetId(null);
     }, 1600);
-  };
+  }, []);
 
-  const showSessionToast = (message: string, isPr = false) => {
+  const showSessionToast = useCallback((message: string, isPr = false) => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     setSessionToast({ message, isPr });
     toastTimerRef.current = window.setTimeout(() => {
       setSessionToast(null);
     }, 4500);
-  };
+  }, []);
 
   const quickWeights = useMemo(() => getQuickWeightPresets(unit), [unit]);
   const exerciseMap = useMemo(() => {
@@ -992,40 +387,47 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setPendingRepFocus(null);
   };
 
-  const persistWorkout = async (
-    nextExercises: WorkoutExercise[],
-    nextStatus: WorkoutLog['status'],
-    label: string
-  ) => {
-    const summary = calculateWorkoutSummary(nextExercises);
-    await saveWorkout({
-      date: selectedDate,
-      status: nextStatus,
-      templateLabel: label,
-      exercises: nextExercises,
-      totalSets: summary.totalSets,
-      totalVolumeKg: summary.totalVolumeKg,
-    });
-  };
+  const persistWorkout = useCallback(
+    async (
+      nextExercises: WorkoutExercise[],
+      nextStatus: WorkoutLog['status'],
+      label: string
+    ) => {
+      const summary = calculateWorkoutSummary(nextExercises);
+      await saveWorkout({
+        date: selectedDateRef.current,
+        status: nextStatus,
+        templateLabel: label,
+        exercises: nextExercises,
+        totalSets: summary.totalSets,
+        totalVolumeKg: summary.totalVolumeKg,
+      });
+    },
+    [saveWorkout]
+  );
 
-  const persistActiveSession = async (
-    nextExercises: WorkoutExercise[],
-    nextStatus: 'in_progress' | 'done',
-    label: string
-  ) => {
-    if (daySessions.length <= 1) {
-      await persistWorkout(nextExercises, nextStatus, label);
-      return;
-    }
-    const updatedSessions = updateSessionAtIndex(daySessions, safeSessionIdx, (sess) => ({
-      ...sess,
-      label,
-      status: nextStatus,
-      exercises: nextExercises,
-    }));
-    const payload = buildWorkoutLogFromSessions(selectedDate, updatedSessions);
-    await saveWorkout(payload);
-  };
+  const persistActiveSession = useCallback(
+    async (
+      nextExercises: WorkoutExercise[],
+      nextStatus: 'in_progress' | 'done',
+      label: string
+    ) => {
+      const sessions = daySessionsRef.current;
+      if (sessions.length <= 1) {
+        await persistWorkout(nextExercises, nextStatus, label);
+        return;
+      }
+      const updatedSessions = updateSessionAtIndex(sessions, safeSessionIdxRef.current, (sess) => ({
+        ...sess,
+        label,
+        status: nextStatus,
+        exercises: nextExercises,
+      }));
+      const payload = buildWorkoutLogFromSessions(selectedDateRef.current, updatedSessions);
+      await saveWorkout(payload);
+    },
+    [persistWorkout, saveWorkout]
+  );
 
   const copyWorkoutFromPast = async (source: WorkoutLog) => {
     if (copyingSourceDate) return;
@@ -1280,112 +682,263 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     }
   };
 
-  const handleMoveExercise = async (fromIdx: number, toIdx: number) => {
-    if (!currentWorkout || !activeSession) return;
-    const nextExercises = reorderArray(activeExercises, fromIdx, toIdx);
-    await persistActiveSession(nextExercises, activeSession.status, activeSession.label);
-  };
+  const handleExpandNote = useCallback((exerciseId: string) => {
+    setExpandedNotes((prev) => ({ ...prev, [exerciseId]: true }));
+  }, []);
 
-  const removeExerciseFromSession = async (index: number) => {
-    if (!currentWorkout || !activeSession) return;
-    const removed = activeExercises[index];
-    setUndoBanner({
-      label: `Removed ${removed?.name || 'exercise'}`,
-      snapshot: currentWorkout,
-    });
-    const next = activeExercises.filter((_, i) => i !== index);
-    await persistActiveSession(next, activeSession.status, activeSession.label);
-  };
+  const handleStartManualRest = useCallback(() => {
+    triggerRestTimer('manual');
+  }, [triggerRestTimer]);
 
-  const resetExerciseSets = async (exIdx: number) => {
-    if (!currentWorkout || !activeSession) return;
-    const target = activeExercises[exIdx];
-    setUndoBanner({
-      label: `Reset sets for ${target?.name || 'exercise'}`,
-      snapshot: currentWorkout,
-    });
-    const next = activeExercises.map((ex, i) =>
-      i === exIdx ? { ...ex, sets: [makeSet(ex)] } : ex
-    );
-    await persistActiveSession(next, activeSession.status, activeSession.label);
-  };
+  const handleMoveExercise = useCallback(
+    async (fromIdx: number, toIdx: number) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const nextExercises = reorderArray(activeExercisesRef.current, fromIdx, toIdx);
+      await persistActiveSession(nextExercises, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
 
-  const addSetToExercise = async (exIdx: number) => {
-    if (!currentWorkout || !activeSession) return;
-    const next = activeExercises.map((ex, i) => {
-      if (i !== exIdx) return ex;
-      const prev = ex.sets[ex.sets.length - 1];
-      const newSet: WorkoutSet = prev
-        ? {
-            ...prev,
-            id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-          }
-        : makeSet(ex);
-      return { ...ex, sets: [...ex.sets, newSet] };
-    });
-    await persistActiveSession(next, activeSession.status, activeSession.label);
-    triggerRestTimer('auto');
-  };
-
-  const handleRepEnter = async (exIdx: number, setIdx: number) => {
-    const ex = activeExercises[exIdx];
-    if (!ex) return;
-    if (setIdx + 1 < ex.sets.length) {
-      triggerRestTimer('auto');
-      requestAnimationFrame(() => {
-        const nextInput = document.querySelector<HTMLInputElement>(
-          `[data-rep-focus="${exIdx}:${setIdx + 1}"]`
-        );
-        if (nextInput) {
-          nextInput.focus();
-          nextInput.select();
-        }
+  const removeExerciseFromSession = useCallback(
+    async (index: number) => {
+      const workoutSnap = currentWorkoutRef.current;
+      const sess = activeSessionRef.current;
+      if (!workoutSnap || !sess) return;
+      const exercisesList = activeExercisesRef.current;
+      const removed = exercisesList[index];
+      setUndoBanner({
+        label: `Removed ${removed?.name || 'exercise'}`,
+        snapshot: workoutSnap,
       });
-    } else {
-      setPendingRepFocus({ exIdx, setIdx: ex.sets.length });
-      await addSetToExercise(exIdx);
-    }
-  };
+      const next = exercisesList.filter((_, i) => i !== index);
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
 
-  const updateSet = async (exIdx: number, setIdx: number, patch: Partial<WorkoutSet>) => {
-    if (!currentWorkout || !activeSession) return;
-    const targetEx = activeExercises[exIdx];
-    const oldSet = targetEx?.sets[setIdx];
-    const nextSet = oldSet ? { ...oldSet, ...patch } : null;
-    if (targetEx && oldSet && nextSet) {
-      const wasPr = isSetPR(oldSet, targetEx.exerciseId, selectedDate, workouts);
-      const nowPr = isSetPR(nextSet, targetEx.exerciseId, selectedDate, workouts);
-      if (!wasPr && nowPr) {
-        triggerPrPulse(nextSet.id);
-        showSessionToast(
-          `New PR on ${targetEx.name} · ${formatSetSummary(nextSet, unit, getExerciseLogMode(targetEx))}`,
-          true
-        );
+  const resetExerciseSets = useCallback(
+    async (exIdx: number) => {
+      const workoutSnap = currentWorkoutRef.current;
+      const sess = activeSessionRef.current;
+      if (!workoutSnap || !sess) return;
+      const exercisesList = activeExercisesRef.current;
+      const target = exercisesList[exIdx];
+      setUndoBanner({
+        label: `Reset sets for ${target?.name || 'exercise'}`,
+        snapshot: workoutSnap,
+      });
+      const next = exercisesList.map((ex, i) =>
+        i === exIdx ? { ...ex, sets: [makeSet(ex)] } : ex
+      );
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
+
+  const addSetToExercise = useCallback(
+    async (exIdx: number) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const next = activeExercisesRef.current.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        const prev = ex.sets[ex.sets.length - 1];
+        const newSet: WorkoutSet = prev
+          ? {
+              id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              weightType: prev.weightType,
+              weightKg: prev.weightKg,
+              reps: prev.reps,
+            }
+          : makeSet(ex);
+        return { ...ex, sets: [...ex.sets, newSet] };
+      });
+      await persistActiveSession(next, sess.status, sess.label);
+      triggerRestTimer('auto');
+    },
+    [persistActiveSession, triggerRestTimer]
+  );
+
+  const addDropSetToExercise = useCallback(
+    async (exIdx: number) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const currentUnit = unitRef.current;
+      const next = activeExercisesRef.current.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        const isTimed = getExerciseLogMode(ex) === 'timed';
+        const prev = ex.sets[ex.sets.length - 1];
+        const baseSet: WorkoutSet = prev
+          ? {
+              id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              weightType: prev.weightType,
+              weightKg: prev.weightKg,
+              reps: prev.reps,
+            }
+          : makeSet(ex);
+        const dropSet: WorkoutSet = {
+          ...baseSet,
+          drops: [makeDropFromStage(baseSet, currentUnit, isTimed)],
+        };
+        return { ...ex, sets: [...ex.sets, dropSet] };
+      });
+      await persistActiveSession(next, sess.status, sess.label);
+      triggerRestTimer('auto');
+    },
+    [persistActiveSession, triggerRestTimer]
+  );
+
+  const handleRepEnter = useCallback(
+    async (exIdx: number, setIdx: number) => {
+      const ex = activeExercisesRef.current[exIdx];
+      if (!ex) return;
+      if (setIdx + 1 < ex.sets.length) {
+        triggerRestTimer('auto');
+        requestAnimationFrame(() => {
+          const nextInput = document.querySelector<HTMLInputElement>(
+            `[data-rep-focus="${exIdx}:${setIdx + 1}"]`
+          );
+          if (nextInput) {
+            nextInput.focus();
+            nextInput.select();
+          }
+        });
+      } else {
+        setPendingRepFocus({ exIdx, setIdx: ex.sets.length });
+        await addSetToExercise(exIdx);
       }
-    }
-    const next = activeExercises.map((ex, i) => {
-      if (i !== exIdx) return ex;
-      return {
-        ...ex,
-        sets: ex.sets.map((s, j) => (j === setIdx ? { ...s, ...patch } : s)),
-      };
-    });
-    await persistActiveSession(next, activeSession.status, activeSession.label);
-  };
+    },
+    [addSetToExercise, triggerRestTimer]
+  );
 
-  const deleteSet = async (exIdx: number, setIdx: number) => {
-    if (!currentWorkout || !activeSession) return;
-    const targetEx = activeExercises[exIdx];
-    setUndoBanner({
-      label: `Deleted set ${setIdx + 1} of ${targetEx?.name || 'exercise'}`,
-      snapshot: currentWorkout,
-    });
-    const next = activeExercises.map((ex, i) => {
-      if (i !== exIdx) return ex;
-      return { ...ex, sets: ex.sets.filter((_, j) => j !== setIdx) };
-    });
-    await persistActiveSession(next, activeSession.status, activeSession.label);
-  };
+  const updateSet = useCallback(
+    async (exIdx: number, setIdx: number, patch: Partial<WorkoutSet>) => {
+      const workoutSnap = currentWorkoutRef.current;
+      const sess = activeSessionRef.current;
+      if (!workoutSnap || !sess) return;
+      const exercisesList = activeExercisesRef.current;
+      const targetEx = exercisesList[exIdx];
+      const oldSet = targetEx?.sets[setIdx];
+      const nextSet = oldSet ? { ...oldSet, ...patch } : null;
+      if (targetEx && oldSet && nextSet) {
+        const priorStats = priorExerciseIndexRef.current.get(targetEx.exerciseId);
+        const wasPr = isSetPRFromIndex(oldSet, priorStats, workoutSnap.status);
+        const nowPr = isSetPRFromIndex(nextSet, priorStats, workoutSnap.status);
+        if (!wasPr && nowPr) {
+          triggerPrPulse(nextSet.id);
+          showSessionToast(
+            `New PR on ${targetEx.name} · ${formatSetSummary(
+              nextSet,
+              unitRef.current,
+              getExerciseLogMode(targetEx)
+            )}`,
+            true
+          );
+        }
+      }
+      const next = exercisesList.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        return {
+          ...ex,
+          sets: ex.sets.map((s, j) => (j === setIdx ? { ...s, ...patch } : s)),
+        };
+      });
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession, showSessionToast, triggerPrPulse]
+  );
+
+  const deleteSet = useCallback(
+    async (exIdx: number, setIdx: number) => {
+      const workoutSnap = currentWorkoutRef.current;
+      const sess = activeSessionRef.current;
+      if (!workoutSnap || !sess) return;
+      const exercisesList = activeExercisesRef.current;
+      const targetEx = exercisesList[exIdx];
+      setUndoBanner({
+        label: `Deleted set ${setIdx + 1} of ${targetEx?.name || 'exercise'}`,
+        snapshot: workoutSnap,
+      });
+      const next = exercisesList.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        return { ...ex, sets: ex.sets.filter((_, j) => j !== setIdx) };
+      });
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
+
+  const addDropToSet = useCallback(
+    async (exIdx: number, setIdx: number) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const currentUnit = unitRef.current;
+      const next = activeExercisesRef.current.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        const isTimed = getExerciseLogMode(ex) === 'timed';
+        return {
+          ...ex,
+          sets: ex.sets.map((s, j) => {
+            if (j !== setIdx) return s;
+            const existingDrops = Array.isArray(s.drops) ? s.drops : [];
+            if (existingDrops.length >= MAX_DROPS_PER_SET) return s;
+            const prevStage =
+              existingDrops.length > 0 ? existingDrops[existingDrops.length - 1] : s;
+            const newDrop = makeDropFromStage(prevStage, currentUnit, isTimed);
+            return { ...s, drops: [...existingDrops, newDrop] };
+          }),
+        };
+      });
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
+
+  const updateDropInSet = useCallback(
+    async (exIdx: number, setIdx: number, dropIdx: number, patch: Partial<WorkoutDrop>) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const next = activeExercisesRef.current.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        return {
+          ...ex,
+          sets: ex.sets.map((s, j) => {
+            if (j !== setIdx || !Array.isArray(s.drops)) return s;
+            return {
+              ...s,
+              drops: s.drops.map((d, k) => (k === dropIdx ? { ...d, ...patch } : d)),
+            };
+          }),
+        };
+      });
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
+
+  const deleteDropFromSet = useCallback(
+    async (exIdx: number, setIdx: number, dropIdx: number) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const next = activeExercisesRef.current.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        return {
+          ...ex,
+          sets: ex.sets.map((s, j) => {
+            if (j !== setIdx || !Array.isArray(s.drops)) return s;
+            const remaining = s.drops.filter((_, k) => k !== dropIdx);
+            if (remaining.length === 0) {
+              const { drops: _removed, ...rest } = s;
+              return rest;
+            }
+            return { ...s, drops: remaining };
+          }),
+        };
+      });
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
 
   const handleDeleteWorkout = async () => {
     if (!currentWorkout) return;
@@ -1416,19 +969,24 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     }
   };
 
-  const updateExerciseNotes = async (exIdx: number, notes: string) => {
-    if (!currentWorkout || !activeSession) return;
-    const next = activeExercises.map((ex, i) =>
-      i === exIdx ? { ...ex, notes: notes.slice(0, 500) } : ex
-    );
-    await persistActiveSession(next, activeSession.status, activeSession.label);
-  };
+  const updateExerciseNotes = useCallback(
+    async (exIdx: number, notes: string) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const next = activeExercisesRef.current.map((ex, i) =>
+        i === exIdx ? { ...ex, notes: notes.slice(0, 500) } : ex
+      );
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
 
   const finishWorkout = async () => {
     if (!currentWorkout || !activeSession) return;
-    const prCount = activeExercises.filter((ex) =>
-      ex.sets.some((s) => isSetPR(s, ex.exerciseId, selectedDate, workouts))
-    ).length;
+    const prCount = activeExercises.filter((ex) => {
+      const priorStats = priorExerciseIndex.get(ex.exerciseId);
+      return ex.sets.some((s) => isSetPRFromIndex(s, priorStats, currentWorkout.status));
+    }).length;
     await persistActiveSession(activeExercises, 'done', activeSession.label);
     const prefix = isMultiSession ? `Session ${safeSessionIdx + 1} saved` : 'Session saved';
     const message =
@@ -2118,27 +1676,29 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                       isDragging={isDragging}
                       onDragHandlePointerDown={onDragHandlePointerDown}
                       unit={unit}
-                      selectedDate={selectedDate}
-                      workouts={workouts}
-                      exerciseMap={exerciseMap}
+                      workoutStatus={currentWorkout.status}
+                      priorStats={priorExerciseIndex.get(entry.ex.exerciseId)}
+                      exerciseImageUrl={exerciseMap.get(entry.ex.exerciseId)?.imageUrl}
                       noteExpanded={Boolean(
                         expandedNotes[entry.ex.exerciseId] || entry.ex.notes
                       )}
                       quickWeights={quickWeights}
                       prPulseSetId={prPulseSetId}
                       copyEntranceIndex={copiedAnimActive ? idx : null}
-                      onExpandNote={(exerciseId) =>
-                        setExpandedNotes((prev) => ({ ...prev, [exerciseId]: true }))
-                      }
+                      onExpandNote={handleExpandNote}
                       onMove={handleMoveExercise}
                       onResetSets={resetExerciseSets}
                       onRemoveExercise={removeExerciseFromSession}
                       onAddSet={addSetToExercise}
+                      onAddDropSet={addDropSetToExercise}
                       onRepEnter={handleRepEnter}
                       onUpdateSet={updateSet}
                       onDeleteSet={deleteSet}
+                      onAddDrop={addDropToSet}
+                      onUpdateDrop={updateDropInSet}
+                      onDeleteDrop={deleteDropFromSet}
                       onUpdateNotes={updateExerciseNotes}
-                      onStartRest={() => triggerRestTimer('manual')}
+                      onStartRest={handleStartManualRest}
                     />
                   )
                 }

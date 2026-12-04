@@ -48,7 +48,11 @@ import type {
   UserSettings,
   WaterDayLog,
   WeightLog,
+  WeightType,
+  WorkoutDrop,
+  WorkoutExercise,
   WorkoutLog,
+  WorkoutSet,
 } from '../types';
 import {
   addDaysToKey,
@@ -57,6 +61,7 @@ import {
   cascadeExerciseRename,
   cascadeFoodRename,
   ftInToCm,
+  MAX_DROPS_PER_SET,
   toLocalDateKey,
 } from '../utils/calculations';
 import {
@@ -820,6 +825,67 @@ function sanitizeFood(item: FoodItem): FoodItem {
   return clean;
 }
 
+const VALID_WEIGHT_TYPES = new Set<WeightType>(['bodyweight', 'machine_only', 'weight']);
+
+function sanitizeWeightType(val: unknown): WeightType {
+  return typeof val === 'string' && VALID_WEIGHT_TYPES.has(val as WeightType)
+    ? (val as WeightType)
+    : 'weight';
+}
+
+function sanitizeWorkoutDrop(drop: WorkoutDrop, fallbackId: string): WorkoutDrop {
+  const rawWeight = Number(drop?.weightKg);
+  const rawReps = Number(drop?.reps);
+  return {
+    id: (typeof drop?.id === 'string' && drop.id.trim() ? drop.id : fallbackId).slice(0, 64),
+    weightType: sanitizeWeightType(drop?.weightType),
+    weightKg: Number.isFinite(rawWeight)
+      ? Math.min(1000, Math.max(0, Math.round(rawWeight * 100) / 100))
+      : 0,
+    reps: Number.isFinite(rawReps) ? Math.min(3600, Math.max(0, Math.round(rawReps))) : 0,
+  };
+}
+
+function sanitizeWorkoutSet(set: WorkoutSet, fallbackId: string): WorkoutSet {
+  const rawWeight = Number(set?.weightKg);
+  const rawReps = Number(set?.reps);
+  const cleanDrops =
+    Array.isArray(set?.drops) && set.drops.length > 0
+      ? set.drops
+          .slice(0, MAX_DROPS_PER_SET)
+          .map((d, dIdx) => sanitizeWorkoutDrop(d, `${fallbackId}_d${dIdx + 1}`))
+      : undefined;
+
+  return {
+    id: (typeof set?.id === 'string' && set.id.trim() ? set.id : fallbackId).slice(0, 64),
+    weightType: sanitizeWeightType(set?.weightType),
+    weightKg: Number.isFinite(rawWeight)
+      ? Math.min(1000, Math.max(0, Math.round(rawWeight * 100) / 100))
+      : 0,
+    reps: Number.isFinite(rawReps) ? Math.min(3600, Math.max(0, Math.round(rawReps))) : 0,
+    ...(cleanDrops ? { drops: cleanDrops } : {}),
+  };
+}
+
+function sanitizeWorkoutExercises(list: WorkoutExercise[] | undefined): WorkoutExercise[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 50).map((ex, exIdx) => ({
+    exerciseId: String(ex.exerciseId || `ex_${exIdx + 1}`).slice(0, 128),
+    name: String(ex.name || 'Exercise').slice(0, 120),
+    category: ex.category,
+    type: ex.type,
+    ...(ex.imageUrl !== undefined ? { imageUrl: String(ex.imageUrl).slice(0, 1024) } : {}),
+    ...(ex.notes !== undefined ? { notes: String(ex.notes).slice(0, 500) } : {}),
+    sets: Array.isArray(ex.sets)
+      ? ex.sets
+          .slice(0, 40)
+          .map((s, sIdx) => sanitizeWorkoutSet(s, `s_${exIdx + 1}_${sIdx + 1}`))
+      : [],
+  }));
+}
+
+const WORKOUT_WRITE_DEBOUNCE_MS = 400;
+
 export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const previewMode = getBrowserLocalPreviewMode();
   const isDemoMode = previewMode !== 'none';
@@ -862,6 +928,10 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   bottlesRef.current = bottles;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const pendingWorkoutWritesRef = useRef<
+    Map<string, { timer: number; uid: string; docData: WorkoutLog }>
+  >(new Map());
+  const hasLoadedSettings = settings !== null;
 
   // Sync theme and palette gradient customization to DOM:
   // - Signed-out users always see the clean default WinterArc palette (never a previous account's custom theme)
@@ -896,7 +966,6 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     const themePref = resolveEffectiveThemePreference(settings?.theme, storedTheme);
-    const hasLoadedSettings = settings !== null;
     const chromeSurface = profile?.onboarded ? 'surface' : 'bg';
     const custom = {
       accentHex: settings?.accentHex,
@@ -924,7 +993,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     demoSignedOut,
     fbUser,
     profile?.onboarded,
-    settings,
+    hasLoadedSettings,
     settings?.theme,
     settings?.accentHex,
     settings?.gradientPreset,
@@ -1356,6 +1425,22 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [isDemoMode]);
 
   const signOut = useCallback(async () => {
+    // Flush any queued workout writes before signing out
+    const pending = Array.from(pendingWorkoutWritesRef.current.entries());
+    pendingWorkoutWritesRef.current.clear();
+    for (const [, entry] of pending) {
+      window.clearTimeout(entry.timer);
+      if (!isDemoMode) {
+        try {
+          await setDoc(
+            doc(db, 'users', entry.uid, 'workouts', entry.docData.date),
+            entry.docData as unknown as Record<string, unknown>
+          );
+        } catch {
+          // Best-effort flush on sign out
+        }
+      }
+    }
     resetSignInThemeToDefault('system', true);
     if (isDemoMode) {
       localStorage.removeItem(LOCAL_PREVIEW_STORAGE_KEY);
@@ -1369,6 +1454,10 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!user) return;
     const uid = user.uid;
     deletingAccountRef.current = true;
+    for (const [, entry] of pendingWorkoutWritesRef.current.entries()) {
+      window.clearTimeout(entry.timer);
+    }
+    pendingWorkoutWritesRef.current.clear();
 
     const clearLocalAccountState = () => {
       try {
@@ -1489,6 +1578,69 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setSyncNote('Will retry when online');
     }
   }, []);
+
+  const cancelPendingWorkoutWrite = useCallback((dateKey: string) => {
+    const existing = pendingWorkoutWritesRef.current.get(dateKey);
+    if (existing) {
+      window.clearTimeout(existing.timer);
+      pendingWorkoutWritesRef.current.delete(dateKey);
+    }
+  }, []);
+
+  const flushPendingWorkoutWrites = useCallback(
+    async (onlyDateKey?: string) => {
+      if (isDemoMode) {
+        if (onlyDateKey) {
+          cancelPendingWorkoutWrite(onlyDateKey);
+        } else {
+          for (const [, entry] of pendingWorkoutWritesRef.current.entries()) {
+            window.clearTimeout(entry.timer);
+          }
+          pendingWorkoutWritesRef.current.clear();
+        }
+        return;
+      }
+
+      if (onlyDateKey) {
+        const entry = pendingWorkoutWritesRef.current.get(onlyDateKey);
+        if (!entry) return;
+        window.clearTimeout(entry.timer);
+        pendingWorkoutWritesRef.current.delete(onlyDateKey);
+        await writeDocSafe(['users', entry.uid, 'workouts', entry.docData.date], entry.docData);
+        return;
+      }
+
+      const entries = Array.from(pendingWorkoutWritesRef.current.values());
+      pendingWorkoutWritesRef.current.clear();
+      await Promise.all(
+        entries.map((entry) => {
+          window.clearTimeout(entry.timer);
+          return writeDocSafe(['users', entry.uid, 'workouts', entry.docData.date], entry.docData);
+        })
+      );
+    },
+    [cancelPendingWorkoutWrite, isDemoMode, writeDocSafe]
+  );
+
+  // Flush any coalesced workout writes when the tab is backgrounded, closed, or provider unmounts
+  useEffect(() => {
+    if (isDemoMode) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingWorkoutWrites();
+      }
+    };
+    const onPageHide = () => {
+      void flushPendingWorkoutWrites();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      void flushPendingWorkoutWrites();
+    };
+  }, [flushPendingWorkoutWrites, isDemoMode]);
 
   const saveProfile = useCallback(
     async (next: Omit<UserProfile, 'uid' | 'updatedAt'>) => {
@@ -1658,16 +1810,17 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const saveWorkout = useCallback(
     async (workout: Omit<WorkoutLog, 'uid' | 'updatedAt'>) => {
       if (!user) return;
+      const nowIso = new Date().toISOString();
       const cleanSessions =
         Array.isArray(workout.sessions) && workout.sessions.length > 0
           ? workout.sessions.slice(0, 4).map((sess, idx) => ({
               id: (sess.id || `session_${idx + 1}`).slice(0, 64),
               label: (sess.label || `Session ${idx + 1}`).slice(0, 120),
               status: sess.status === 'done' ? ('done' as const) : ('in_progress' as const),
-              exercises: (sess.exercises || []).slice(0, 50),
+              exercises: sanitizeWorkoutExercises(sess.exercises),
               totalSets: Math.min(1000, Math.max(0, Number(sess.totalSets) || 0)),
               totalVolumeKg: Math.min(500000, Math.max(0, Number(sess.totalVolumeKg) || 0)),
-              updatedAt: sess.updatedAt || new Date().toISOString(),
+              updatedAt: sess.updatedAt || nowIso,
             }))
           : undefined;
 
@@ -1676,30 +1829,48 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         uid: user.uid,
         status: workout.status,
         templateLabel: (workout.templateLabel || '').slice(0, 120),
-        exercises: workout.exercises.slice(0, 50),
+        exercises: sanitizeWorkoutExercises(workout.exercises),
         totalSets: Math.min(1000, Math.max(0, Number(workout.totalSets) || 0)),
         totalVolumeKg: Math.min(500000, Math.max(0, Number(workout.totalVolumeKg) || 0)),
         ...(cleanSessions ? { sessions: cleanSessions } : {}),
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       };
       setWorkouts((prev) => {
         const next = { ...prev, [docData.date]: docData };
+        workoutsRef.current = next;
         if (isDemoMode) persistDemoState({ workouts: next });
         return next;
       });
       if (!isDemoMode) {
-        await writeDocSafe(['users', user.uid, 'workouts', docData.date], docData);
+        // Commit terminal day states immediately; coalesce rapid in-progress edits (typing/steppers)
+        const shouldCommitImmediately =
+          docData.status === 'done' || docData.status === 'rest' || docData.status === 'skipped';
+        cancelPendingWorkoutWrite(docData.date);
+        if (shouldCommitImmediately) {
+          await writeDocSafe(['users', user.uid, 'workouts', docData.date], docData);
+        } else {
+          const uid = user.uid;
+          const timer = window.setTimeout(() => {
+            const pending = pendingWorkoutWritesRef.current.get(docData.date);
+            if (!pending) return;
+            pendingWorkoutWritesRef.current.delete(docData.date);
+            void writeDocSafe(['users', pending.uid, 'workouts', pending.docData.date], pending.docData);
+          }, WORKOUT_WRITE_DEBOUNCE_MS);
+          pendingWorkoutWritesRef.current.set(docData.date, { timer, uid, docData });
+        }
       }
     },
-    [user, isDemoMode, persistDemoState, writeDocSafe]
+    [cancelPendingWorkoutWrite, user, isDemoMode, persistDemoState, writeDocSafe]
   );
 
   const deleteWorkout = useCallback(
     async (dateKey: string) => {
       if (!user) return;
+      cancelPendingWorkoutWrite(dateKey);
       setWorkouts((prev) => {
         const next = { ...prev };
         delete next[dateKey];
+        workoutsRef.current = next;
         if (isDemoMode) persistDemoState({ workouts: next });
         return next;
       });
@@ -1707,7 +1878,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await deleteDocSafe(['users', user.uid, 'workouts', dateKey]);
       }
     },
-    [user, isDemoMode, persistDemoState, deleteDocSafe]
+    [cancelPendingWorkoutWrite, user, isDemoMode, persistDemoState, deleteDocSafe]
   );
 
   const saveFoodItem = useCallback(

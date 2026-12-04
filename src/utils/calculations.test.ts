@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addDaysToKey,
   buildMonthConsistencyCalendar,
+  buildPriorExerciseIndex,
   buildYearConsistencyLines,
   calculateConsistencyStats,
   calculateDayPace,
@@ -16,12 +17,14 @@ import {
   cascadeFoodRename,
   cloneWorkoutExercisesForCopy,
   cmToFtIn,
+  computeSuggestedDropWeightKg,
   estimateOneRepMaxKg,
   formatDurationSeconds,
   formatPerGramValue,
   formatSetSummary,
   formatSetWeight,
   ftInToCm,
+  generateCsvExport,
   getCopyablePastWorkouts,
   getDetailedPRRecords,
   getDietDaySummary,
@@ -35,6 +38,7 @@ import {
   getWorkoutDisplayName,
   isGenericWorkoutLabel,
   isSetPR,
+  isSetPRFromIndex,
   isTimedExercise,
   kgToLbs,
   lbsToKg,
@@ -836,6 +840,203 @@ test('cascadeFoodRename, cascadeBottleRename, and cascadeExerciseRename sync ren
   assert.deepEqual(exRes.changedDates, ['2026-11-18']);
   assert.equal(exRes.nextWorkouts['2026-11-18'].exercises[0].name, 'Preacher Curl Machine');
 });
+
+test('computeSuggestedDropWeightKg steps down cleanly in kg and lbs with 0 floor', () => {
+  assert.equal(computeSuggestedDropWeightKg(60, 'kg'), 47.5);
+  assert.equal(computeSuggestedDropWeightKg(47.5, 'kg'), 37.5);
+  assert.equal(computeSuggestedDropWeightKg(10, 'kg'), 7.5);
+  assert.equal(computeSuggestedDropWeightKg(5, 'kg'), 2.5);
+  assert.equal(computeSuggestedDropWeightKg(2.5, 'kg'), 0);
+  assert.equal(computeSuggestedDropWeightKg(0, 'kg'), 0);
+
+  // 100 lbs (~45.36 kg) drops ~20% to 80 lbs
+  const dropFrom100Lbs = computeSuggestedDropWeightKg(lbsToKg(100), 'lbs');
+  assert.equal(Math.round(kgToLbs(dropFrom100Lbs)), 80);
+  assert.equal(computeSuggestedDropWeightKg(lbsToKg(5), 'lbs'), 0);
+});
+
+test('drop sets integrate cleanly across formatSetSummary, volume, copy clone, PR totalReps, and CSV export', () => {
+  const dropExercise = {
+    exerciseId: 'lat_pulldown',
+    name: 'Lat Pulldown',
+    category: 'Back' as const,
+    type: 'Cable' as const,
+    sets: [
+      {
+        id: 's1',
+        weightType: 'weight' as const,
+        weightKg: 60,
+        reps: 10,
+        drops: [
+          { id: 'd1', weightType: 'weight' as const, weightKg: 45, reps: 8 },
+          { id: 'd2', weightType: 'weight' as const, weightKg: 30, reps: 10 },
+        ],
+      },
+      {
+        id: 's2',
+        weightType: 'weight' as const,
+        weightKg: 50,
+        reps: 12,
+      },
+    ],
+  };
+
+  assert.equal(
+    formatSetSummary(dropExercise.sets[0], 'kg', 'weighted'),
+    '60 kg × 10 → 45 kg × 8 → 30 kg × 10'
+  );
+  assert.equal(
+    formatSetSummary(
+      {
+        weightType: 'bodyweight',
+        weightKg: 0,
+        reps: 60,
+        drops: [{ id: 'dt1', weightType: 'bodyweight', weightKg: 0, reps: 30 }],
+      },
+      'kg',
+      'timed'
+    ),
+    '1m → 30s'
+  );
+
+  // Volume = (60*10 + 45*8 + 30*10) + (50*12) = 1260 + 600 = 1860 kg; sets = 2 (drop set counts as 1 working set)
+  const summary = calculateWorkoutSummary([dropExercise]);
+  assert.equal(summary.totalSets, 2);
+  assert.equal(summary.totalVolumeKg, 1860);
+
+  // Clone preserves drops with fresh IDs
+  const cloned = cloneWorkoutExercisesForCopy([dropExercise]);
+  assert.equal(cloned[0].sets[0].drops?.length, 2);
+  assert.notEqual(cloned[0].sets[0].id, dropExercise.sets[0].id);
+  assert.notEqual(cloned[0].sets[0].drops?.[0].id, 'd1');
+  assert.equal(cloned[0].sets[0].drops?.[0].weightKg, 45);
+  assert.equal(cloned[0].sets[1].drops, undefined);
+
+  // Detailed PR totalReps includes drop reps (10 + 8 + 10 + 12 = 40)
+  const workoutsByDate: Record<string, WorkoutLog> = {
+    '2026-11-20': {
+      date: '2026-11-20',
+      uid: 'u1',
+      status: 'done',
+      templateLabel: 'Back',
+      exercises: [dropExercise],
+      totalSets: 2,
+      totalVolumeKg: 1860,
+      updatedAt: 'now',
+    },
+  };
+  const prs = getDetailedPRRecords(workoutsByDate);
+  assert.equal(prs[0].bestSessionTotalReps, 40);
+
+  // CSV export includes workout_drop_set rows
+  const csv = generateCsvExport({
+    workouts: Object.values(workoutsByDate),
+    foodLogs: [],
+    waterLogs: [],
+    sleep: [],
+    weights: [],
+  });
+  assert.match(csv, /workout_drop_set,2026-11-20,Lat Pulldown,Back,weight \(drop 1\),45,8/);
+  assert.match(csv, /workout_drop_set,2026-11-20,Lat Pulldown,Back,weight \(drop 2\),30,10/);
+});
+
+test('buildPriorExerciseIndex and isSetPRFromIndex match getLastTimeForExercise and isSetPR identically', () => {
+  const workoutsByDate: Record<string, WorkoutLog> = {
+    '2026-11-10': {
+      date: '2026-11-10',
+      uid: 'u1',
+      status: 'done',
+      templateLabel: 'Push',
+      totalSets: 2,
+      totalVolumeKg: 1000,
+      updatedAt: 't1',
+      exercises: [
+        {
+          exerciseId: 'bench',
+          name: 'Bench Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [
+            { id: 'a1', weightType: 'weight', weightKg: 60, reps: 10 },
+            { id: 'a2', weightType: 'weight', weightKg: 70, reps: 6 },
+          ],
+        },
+      ],
+    },
+    '2026-11-15': {
+      date: '2026-11-15',
+      uid: 'u1',
+      status: 'done',
+      templateLabel: 'Push',
+      totalSets: 1,
+      totalVolumeKg: 520,
+      updatedAt: 't2',
+      exercises: [
+        {
+          exerciseId: 'bench',
+          name: 'Bench Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [{ id: 'b1', weightType: 'weight', weightKg: 65, reps: 8 }],
+        },
+      ],
+    },
+    '2026-11-18': {
+      date: '2026-11-18',
+      uid: 'u1',
+      status: 'in_progress',
+      templateLabel: 'Push',
+      totalSets: 1,
+      totalVolumeKg: 800,
+      updatedAt: 't3',
+      exercises: [
+        {
+          exerciseId: 'bench',
+          name: 'Bench Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [{ id: 'c1', weightType: 'weight', weightKg: 100, reps: 10 }],
+        },
+      ],
+    },
+  };
+
+  const currentDate = '2026-11-20';
+  const index = buildPriorExerciseIndex(workoutsByDate, currentDate);
+  const benchStats = index.get('bench');
+
+  // lastTime ignores in_progress 2026-11-18 and picks latest done 2026-11-15
+  assert.deepEqual(
+    benchStats?.lastTime,
+    getLastTimeForExercise('bench', currentDate, workoutsByDate)
+  );
+  assert.equal(benchStats?.lastTime?.date, '2026-11-15');
+  assert.equal(benchStats?.lastTime?.weightKg, 65);
+
+  const candidateSets = [
+    { id: 't1', weightType: 'weight' as const, weightKg: 72.5, reps: 5 }, // weight PR
+    { id: 't2', weightType: 'weight' as const, weightKg: 70, reps: 7 }, // rep PR at max weight
+    { id: 't3', weightType: 'weight' as const, weightKg: 65, reps: 9 }, // rep PR at 65
+    { id: 't4', weightType: 'weight' as const, weightKg: 65, reps: 8 }, // tie -> not PR
+    { id: 't5', weightType: 'weight' as const, weightKg: 62.5, reps: 9 }, // unseen lower weight -> not PR
+    { id: 't6', weightType: 'weight' as const, weightKg: 60, reps: 11 }, // rep PR at 60
+    { id: 't7', weightType: 'weight' as const, weightKg: 60, reps: 0 }, // 0 reps -> not PR
+    { id: 't8', weightType: 'bodyweight' as const, weightKg: 0, reps: 15 }, // different weightType -> not PR
+  ];
+
+  for (const s of candidateSets) {
+    assert.equal(
+      isSetPRFromIndex(s, benchStats, 'in_progress'),
+      isSetPR(s, 'bench', currentDate, workoutsByDate),
+      `Mismatch for candidate set ${s.id}`
+    );
+  }
+
+  // Rest/skipped status suppresses PR badge identically
+  assert.equal(isSetPRFromIndex(candidateSets[0], benchStats, 'rest'), false);
+  assert.equal(isSetPRFromIndex(candidateSets[0], benchStats, 'skipped'), false);
+});
+
 
 
 

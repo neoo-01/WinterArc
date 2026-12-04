@@ -259,17 +259,22 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                                   {ex.sets.map((s) => (
                                     <div
                                       key={s.setNumber}
-                                      className="flex items-center justify-between gap-3 text-xs tabular-nums"
+                                      className="flex items-start justify-between gap-3 text-xs tabular-nums"
                                     >
-                                      <span className="text-[var(--muted)]">
-                                        Set {s.setNumber}
+                                      <span className="inline-flex items-center gap-1.5 text-[var(--muted)] shrink-0">
+                                        <span>Set {s.setNumber}</span>
+                                        {s.isDropSet && (
+                                          <span className="px-1.5 py-0.25 rounded bg-[var(--accent-ink)]/12 text-[10px] font-semibold text-[var(--accent-ink)]">
+                                            Drop
+                                          </span>
+                                        )}
                                       </span>
                                       <span
-                                        className={
+                                        className={`text-right ${
                                           s.isEmpty
                                             ? 'text-[var(--muted)]'
                                             : 'font-medium text-[var(--text)]'
-                                        }
+                                        }`}
                                       >
                                         {s.formatted}
                                       </span>

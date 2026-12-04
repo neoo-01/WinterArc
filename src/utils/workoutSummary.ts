@@ -32,6 +32,8 @@ export interface SummarySetLine {
   repsLabel: string;
   formatted: string;
   isEmpty: boolean;
+  isDropSet: boolean;
+  dropCount: number;
 }
 
 export interface SummaryExerciseItem {
@@ -111,71 +113,95 @@ export function formatSummaryVolume(volumeKg: number, unit: Unit): string {
   return `${parts.join('.')} ${unit}`;
 }
 
-/**
- * Formats an individual set cleanly for both visual display and AI-ready plain text.
- */
-export function formatSetForSummary(
-  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'>,
-  setNumber: number,
+function formatStageForSummary(
+  stage: { weightType: WorkoutSet['weightType']; weightKg: number; reps: number },
   unit: Unit,
   logMode: ExerciseLogMode
-): SummarySetLine {
-  const reps = Math.max(0, Number(set.reps) || 0);
-  const weightKg = Math.max(0, Number(set.weightKg) || 0);
-  const isEmpty = reps <= 0;
+): { weightLabel: string; repsLabel: string; formatted: string } {
+  const reps = Math.max(0, Number(stage.reps) || 0);
+  const weightKg = Math.max(0, Number(stage.weightKg) || 0);
 
   if (logMode === 'timed') {
     const duration = formatDurationSeconds(reps);
     if (weightKg > 0) {
       const added = `+${formatWeight(weightKg, unit)}`;
       return {
-        setNumber,
         weightLabel: added,
         repsLabel: duration,
         formatted: `${duration} (${added})`,
-        isEmpty,
       };
     }
     return {
-      setNumber,
       weightLabel: 'Timed',
       repsLabel: duration,
       formatted: duration,
-      isEmpty,
     };
   }
 
   const repsLabel = `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
 
-  if (set.weightType === 'bodyweight' || (logMode === 'reps' && weightKg <= 0)) {
+  if (stage.weightType === 'bodyweight' || (logMode === 'reps' && weightKg <= 0)) {
     const weightLabel = weightKg > 0 ? `BW + ${formatWeight(weightKg, unit)}` : 'Bodyweight';
     return {
-      setNumber,
       weightLabel,
       repsLabel,
       formatted: `${weightLabel} × ${repsLabel}`,
-      isEmpty,
     };
   }
 
   if (weightKg <= 0) {
     const weightLabel = 'No plates';
     return {
-      setNumber,
       weightLabel,
       repsLabel,
       formatted: `${weightLabel} × ${repsLabel}`,
-      isEmpty,
     };
   }
 
   const weightLabel = formatWeight(weightKg, unit);
   return {
-    setNumber,
     weightLabel,
     repsLabel,
     formatted: `${weightLabel} × ${repsLabel}`,
+  };
+}
+
+/**
+ * Formats an individual set (including any drop-set stages) cleanly for both visual display
+ * and AI-ready plain text.
+ */
+export function formatSetForSummary(
+  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'drops'>,
+  setNumber: number,
+  unit: Unit,
+  logMode: ExerciseLogMode
+): SummarySetLine {
+  const reps = Math.max(0, Number(set.reps) || 0);
+  const drops = Array.isArray(set.drops) ? set.drops : [];
+  const isEmpty = reps <= 0 && drops.every((d) => (Number(d.reps) || 0) <= 0);
+  const base = formatStageForSummary(set, unit, logMode);
+
+  if (drops.length === 0) {
+    return {
+      setNumber,
+      weightLabel: base.weightLabel,
+      repsLabel: base.repsLabel,
+      formatted: base.formatted,
+      isEmpty,
+      isDropSet: false,
+      dropCount: 0,
+    };
+  }
+
+  const dropFormatted = drops.map((d) => formatStageForSummary(d, unit, logMode).formatted);
+  return {
+    setNumber,
+    weightLabel: base.weightLabel,
+    repsLabel: base.repsLabel,
+    formatted: `${base.formatted} → ${dropFormatted.join(' → ')}`,
     isEmpty,
+    isDropSet: true,
+    dropCount: drops.length,
   };
 }
 
@@ -323,7 +349,8 @@ export function formatWorkoutSummaryText(summary: WorkoutSummaryData): string {
         lines.push('   - No sets logged');
       } else {
         for (const set of ex.sets) {
-          lines.push(`   - Set ${set.setNumber}: ${set.formatted}`);
+          const dropTag = set.isDropSet ? ' (Drop set)' : '';
+          lines.push(`   - Set ${set.setNumber}${dropTag}: ${set.formatted}`);
         }
       }
 

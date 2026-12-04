@@ -118,11 +118,19 @@ export interface DayTemplate {
   exerciseIds: string[];
 }
 
+export interface WorkoutDrop {
+  id: string;
+  weightType: WeightType;
+  weightKg: number;
+  reps: number;
+}
+
 export interface WorkoutSet {
   id: string;
   weightType: WeightType;
   weightKg: number;
   reps: number;
+  drops?: WorkoutDrop[];
 }
 
 export interface WorkoutExercise {

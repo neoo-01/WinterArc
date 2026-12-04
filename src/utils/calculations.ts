@@ -8,10 +8,13 @@ import type {
   WaterDayLog,
   WeightLog,
   WeightType,
+  WorkoutDrop,
   WorkoutExercise,
   WorkoutLog,
   WorkoutSet,
 } from '../types';
+
+export const MAX_DROPS_PER_SET = 5;
 
 export const KG_TO_LBS = 2.2046226218;
 
@@ -131,8 +134,42 @@ export function formatSetWeight(
   return set.weightKg > 0 ? formatWeight(set.weightKg, unit) : 'No plates';
 }
 
+export function computeSuggestedDropWeightKg(prevWeightKg: number, unit: Unit): number {
+  if (!Number.isFinite(prevWeightKg) || prevWeightKg <= 0) return 0;
+  if (unit === 'lbs') {
+    const prevLbs = displayWeightNumber(prevWeightKg, 'lbs');
+    if (prevLbs <= 5) return 0;
+    let droppedLbs = Math.floor((prevLbs * 0.8) / 5) * 5;
+    if (droppedLbs >= prevLbs) {
+      droppedLbs = Math.max(0, prevLbs - 5);
+    }
+    return lbsToKg(droppedLbs);
+  }
+  if (prevWeightKg <= 2.5) return 0;
+  let droppedKg = Math.floor((prevWeightKg * 0.8) / 2.5) * 2.5;
+  if (droppedKg >= prevWeightKg) {
+    droppedKg = Math.max(0, prevWeightKg - 2.5);
+  }
+  return Math.round(droppedKg * 100) / 100;
+}
+
+function formatSingleStageSummary(
+  stage: Pick<WorkoutDrop, 'weightType' | 'weightKg' | 'reps'>,
+  unit: Unit,
+  mode: ExerciseLogMode
+): string {
+  if (mode === 'timed') {
+    const dur = formatDurationSeconds(stage.reps);
+    return stage.weightKg > 0 ? `${dur} · +${formatWeight(stage.weightKg, unit)}` : dur;
+  }
+  if (stage.weightKg <= 0 && (mode === 'reps' || stage.weightType === 'bodyweight')) {
+    return `${stage.reps} ${stage.reps === 1 ? 'rep' : 'reps'}`;
+  }
+  return `${formatSetWeight(stage, unit)} × ${stage.reps}`;
+}
+
 export function formatSetSummary(
-  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'>,
+  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'drops'>,
   unit: Unit,
   modeOrRepsOnly: ExerciseLogMode | boolean = false
 ): string {
@@ -143,14 +180,12 @@ export function formatSetSummary(
         : 'weighted'
       : modeOrRepsOnly;
 
-  if (mode === 'timed') {
-    const dur = formatDurationSeconds(set.reps);
-    return set.weightKg > 0 ? `${dur} · +${formatWeight(set.weightKg, unit)}` : dur;
+  const base = formatSingleStageSummary(set, unit, mode);
+  if (!Array.isArray(set.drops) || set.drops.length === 0) {
+    return base;
   }
-  if (set.weightKg <= 0 && (mode === 'reps' || set.weightType === 'bodyweight')) {
-    return `${set.reps} ${set.reps === 1 ? 'rep' : 'reps'}`;
-  }
-  return `${formatSetWeight(set, unit)} × ${set.reps}`;
+  const dropParts = set.drops.map((d) => formatSingleStageSummary(d, unit, mode));
+  return `${base} → ${dropParts.join(' → ')}`;
 }
 
 export function ftInToCm(ft: number, inches: number): number {
@@ -292,9 +327,20 @@ export function calculateWorkoutSummary(exercises: WorkoutExercise[]): {
   let totalVolumeKg = 0;
   for (const ex of exercises) {
     for (const s of ex.sets) {
-      if (s.reps > 0) {
-        totalSets += 1;
+      const drops = Array.isArray(s.drops) ? s.drops : [];
+      const mainLogged = s.reps > 0;
+      let anyDropLogged = false;
+      if (mainLogged) {
         totalVolumeKg += (s.weightKg || 0) * s.reps;
+      }
+      for (const d of drops) {
+        if (d.reps > 0) {
+          anyDropLogged = true;
+          totalVolumeKg += (d.weightKg || 0) * d.reps;
+        }
+      }
+      if (mainLogged || anyDropLogged) {
+        totalSets += 1;
       }
     }
   }
@@ -391,6 +437,120 @@ export function isSetPR(
   return false;
 }
 
+export interface PriorWeightTypeStats {
+  bestWeight: number;
+  maxRepsByWeight: Map<number, number>;
+}
+
+export interface PriorExerciseStats {
+  lastTime: TopSetRecord | null;
+  byWeightType: Partial<Record<WeightType, PriorWeightTypeStats>>;
+}
+
+/**
+ * Single-pass index of all completed workouts strictly before `currentDateKey`.
+ * Allows O(1) lookup of last-time top set and PR status per exercise without
+ * scanning historical workouts on every set edit or render.
+ */
+export function buildPriorExerciseIndex(
+  workoutsByDate: Record<string, WorkoutLog>,
+  currentDateKey: string
+): Map<string, PriorExerciseStats> {
+  const index = new Map<string, PriorExerciseStats>();
+  const priorDates = Object.keys(workoutsByDate)
+    .filter((d) => d < currentDateKey)
+    .sort((a, b) => (a > b ? -1 : 1));
+
+  for (const d of priorDates) {
+    const w = workoutsByDate[d];
+    if (!w || w.status !== 'done' || !Array.isArray(w.exercises)) continue;
+
+    // Collect sets per exercise on this date to compute exact top set for lastTime
+    const daySetsByEx = new Map<string, WorkoutSet[]>();
+    for (const ex of w.exercises) {
+      if (!ex || !Array.isArray(ex.sets) || ex.sets.length === 0) continue;
+      let bucket = daySetsByEx.get(ex.exerciseId);
+      if (!bucket) {
+        bucket = [];
+        daySetsByEx.set(ex.exerciseId, bucket);
+      }
+      for (const s of ex.sets) {
+        if (s.reps > 0) {
+          bucket.push(s);
+        }
+      }
+    }
+
+    for (const [exerciseId, validSets] of daySetsByEx.entries()) {
+      if (validSets.length === 0) continue;
+      let stats = index.get(exerciseId);
+      if (!stats) {
+        stats = { lastTime: null, byWeightType: {} };
+        index.set(exerciseId, stats);
+      }
+
+      if (stats.lastTime === null) {
+        const top = getTopSet(validSets);
+        if (top) {
+          stats.lastTime = {
+            date: d,
+            weightType: top.weightType,
+            weightKg: top.weightKg,
+            reps: top.reps,
+          };
+        }
+      }
+
+      for (const s of validSets) {
+        let typeStats = stats.byWeightType[s.weightType];
+        if (!typeStats) {
+          typeStats = {
+            bestWeight: s.weightKg,
+            maxRepsByWeight: new Map<number, number>(),
+          };
+          stats.byWeightType[s.weightType] = typeStats;
+        }
+        if (s.weightKg > typeStats.bestWeight) {
+          typeStats.bestWeight = s.weightKg;
+        }
+        const prevReps = typeStats.maxRepsByWeight.get(s.weightKg) ?? 0;
+        if (s.reps > prevReps) {
+          typeStats.maxRepsByWeight.set(s.weightKg, s.reps);
+        }
+      }
+    }
+  }
+
+  return index;
+}
+
+export function isSetPRFromIndex(
+  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'>,
+  priorStats: PriorExerciseStats | undefined,
+  currentWorkoutStatus?: WorkoutLog['status']
+): boolean {
+  if (set.reps <= 0) return false;
+  if (currentWorkoutStatus === 'rest' || currentWorkoutStatus === 'skipped') return false;
+  if (!priorStats) return false;
+  const typeStats = priorStats.byWeightType[set.weightType];
+  if (!typeStats || typeStats.maxRepsByWeight.size === 0) return false;
+
+  if (set.weightKg > typeStats.bestWeight) return true;
+
+  let bestRepsAtOrAboveWeight = 0;
+  for (const [wt, reps] of typeStats.maxRepsByWeight.entries()) {
+    if (wt >= set.weightKg && reps > bestRepsAtOrAboveWeight) {
+      bestRepsAtOrAboveWeight = reps;
+    }
+  }
+
+  if (set.reps > bestRepsAtOrAboveWeight && set.weightKg >= 0) {
+    const anyAtWeight = typeStats.maxRepsByWeight.has(set.weightKg);
+    if (anyAtWeight || set.weightKg === typeStats.bestWeight) return true;
+  }
+  return false;
+}
+
 export interface ExercisePRItem {
   exerciseId: string;
   name: string;
@@ -470,7 +630,13 @@ export function getDetailedPRRecords(
       if (validSets.length === 0) continue;
       const top = getTopSet(validSets);
       if (!top) continue;
-      const exReps = validSets.reduce((sum, s) => sum + s.reps, 0);
+      const exReps = ex.sets.reduce((sum, s) => {
+        const mainReps = s.reps > 0 ? s.reps : 0;
+        const dropReps = Array.isArray(s.drops)
+          ? s.drops.reduce((dSum, d) => dSum + (d.reps > 0 ? d.reps : 0), 0)
+          : 0;
+        return sum + mainReps + dropReps;
+      }, 0);
       const existingInSession = sessionBestByEx.get(ex.exerciseId);
       if (!existingInSession) {
         sessionBestByEx.set(ex.exerciseId, { ex, top, totalReps: exReps });
@@ -613,7 +779,11 @@ export function calculateSleepGuidance(
     todayWorkout &&
       todayWorkout.status !== 'rest' &&
       todayWorkout.status !== 'skipped' &&
-      (todayWorkout.exercises.some((e) => e.category === 'Legs' && e.sets.some((s) => s.reps > 0)) ||
+      (todayWorkout.exercises.some(
+        (e) =>
+          e.category === 'Legs' &&
+          e.sets.some((s) => s.reps > 0 || Boolean(s.drops?.some((d) => d.reps > 0)))
+      ) ||
         (todayWorkout.status === 'done' && todayWorkout.templateLabel.toLowerCase().includes('legs')))
   );
 
@@ -692,6 +862,23 @@ export function generateCsvExport(data: {
           rows.push(
             ['workout_set', w.date, ex.name, ex.category, s.weightType, s.weightKg, s.reps].map(esc).join(',')
           );
+          if (Array.isArray(s.drops) && s.drops.length > 0) {
+            s.drops.forEach((d, dropIdx) => {
+              rows.push(
+                [
+                  'workout_drop_set',
+                  w.date,
+                  ex.name,
+                  ex.category,
+                  `${d.weightType} (drop ${dropIdx + 1})`,
+                  d.weightKg,
+                  d.reps,
+                ]
+                  .map(esc)
+                  .join(',')
+              );
+            });
+          }
         }
       }
     }
@@ -900,12 +1087,24 @@ export function cloneWorkoutExercisesForCopy(
     category: ex.category,
     type: ex.type,
     imageUrl: ex.imageUrl || '',
-    sets: ex.sets.map((s, setIdx) => ({
-      id: `s_${stamp}_${exIdx}_${setIdx}_${Math.random().toString(36).slice(2, 6)}`,
-      weightType: s.weightType,
-      weightKg: s.weightKg,
-      reps: s.reps,
-    })),
+    sets: ex.sets.map((s, setIdx) => {
+      const clonedDrops =
+        Array.isArray(s.drops) && s.drops.length > 0
+          ? s.drops.slice(0, MAX_DROPS_PER_SET).map((d, dropIdx) => ({
+              id: `d_${stamp}_${exIdx}_${setIdx}_${dropIdx}_${Math.random().toString(36).slice(2, 6)}`,
+              weightType: d.weightType,
+              weightKg: d.weightKg,
+              reps: d.reps,
+            }))
+          : undefined;
+      return {
+        id: `s_${stamp}_${exIdx}_${setIdx}_${Math.random().toString(36).slice(2, 6)}`,
+        weightType: s.weightType,
+        weightKg: s.weightKg,
+        reps: s.reps,
+        ...(clonedDrops ? { drops: clonedDrops } : {}),
+      };
+    }),
   }));
 }
 

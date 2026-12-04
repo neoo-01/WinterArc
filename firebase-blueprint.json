@@ -86,7 +86,7 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "status": { "type": "string", "enum": ["not_started", "in_progress", "done", "rest", "skipped"] },
         "templateLabel": { "type": "string", "maxLength": 120 },
-        "exercises": { "type": "array" },
+        "exercises": { "type": "array", "description": "Logged exercises with sets; each set may include an optional drops array (up to 5 drop stages)." },
         "totalSets": { "type": "number" },
         "totalVolumeKg": { "type": "number" },
         "sessions": { "type": "array", "description": "Optional list of multiple workout sessions logged on the same day (max 4)." },
