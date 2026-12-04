@@ -357,6 +357,24 @@ export interface TopSetRecord {
   reps: number;
 }
 
+export function hasCompletedWorkout(w: WorkoutLog | undefined): boolean {
+  if (!w || w.status === 'rest' || w.status === 'skipped') return false;
+  if (Array.isArray(w.sessions) && w.sessions.length > 0) {
+    return w.sessions.some((s) => Boolean(s) && s.status === 'done');
+  }
+  return w.status === 'done';
+}
+
+export function getCompletedWorkoutExercises(w: WorkoutLog | undefined): WorkoutExercise[] {
+  if (!w || w.status === 'rest' || w.status === 'skipped') return [];
+  if (Array.isArray(w.sessions) && w.sessions.length > 0) {
+    return w.sessions.flatMap((s) =>
+      s && s.status === 'done' && Array.isArray(s.exercises) ? s.exercises : []
+    );
+  }
+  return w.status === 'done' && Array.isArray(w.exercises) ? w.exercises : [];
+}
+
 export function getTopSet(sets: WorkoutSet[]): Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'> | null {
   const valid = sets.filter((s) => s.reps > 0);
   if (valid.length === 0) return null;
@@ -365,6 +383,22 @@ export function getTopSet(sets: WorkoutSet[]): Pick<WorkoutSet, 'weightType' | '
     if (cur.weightKg === best.weightKg && cur.reps > best.reps) return cur;
     return best;
   });
+}
+
+function getTopSetForMode(
+  sets: WorkoutSet[],
+  isTimed: boolean
+): Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'> | null {
+  const valid = sets.filter((s) => s.reps > 0);
+  if (valid.length === 0) return null;
+  if (isTimed) {
+    return valid.reduce((best, cur) => {
+      if (cur.reps > best.reps) return cur;
+      if (cur.reps === best.reps && cur.weightKg > best.weightKg) return cur;
+      return best;
+    });
+  }
+  return getTopSet(valid);
 }
 
 export function getLastTimeForExercise(
@@ -377,13 +411,13 @@ export function getLastTimeForExercise(
     .sort((a, b) => (a > b ? -1 : 1));
 
   for (const d of dates) {
-    const w = workoutsByDate[d];
-    if (!w || w.status !== 'done') continue;
-    const matchingSets = w.exercises
-      .filter((e) => e.exerciseId === exerciseId)
-      .flatMap((e) => e.sets);
+    const completedExercises = getCompletedWorkoutExercises(workoutsByDate[d]);
+    if (completedExercises.length === 0) continue;
+    const matchingExercises = completedExercises.filter((e) => e.exerciseId === exerciseId);
+    const matchingSets = matchingExercises.flatMap((e) => e.sets);
     if (matchingSets.length === 0) continue;
-    const top = getTopSet(matchingSets);
+    const timed = isTimedExercise({ exerciseId, name: matchingExercises[0]?.name });
+    const top = getTopSetForMode(matchingSets, timed);
     if (top) {
       return {
         date: d,
@@ -400,7 +434,8 @@ export function isSetPR(
   set: WorkoutSet,
   exerciseId: string,
   currentDateKey: string,
-  workoutsByDate: Record<string, WorkoutLog>
+  workoutsByDate: Record<string, WorkoutLog>,
+  isTimed: boolean = false
 ): boolean {
   if (set.reps <= 0) return false;
   const currentWorkout = workoutsByDate[currentDateKey];
@@ -408,20 +443,39 @@ export function isSetPR(
     return false;
   }
 
-  const priorSets: WorkoutSet[] = [];
+  let matchedName = '';
+  const allPriorSets: WorkoutSet[] = [];
   for (const d of Object.keys(workoutsByDate)) {
     if (d >= currentDateKey) continue;
-    const w = workoutsByDate[d];
-    if (!w || w.status !== 'done') continue;
-    for (const found of w.exercises) {
+    const completedExercises = getCompletedWorkoutExercises(workoutsByDate[d]);
+    for (const found of completedExercises) {
       if (found.exerciseId !== exerciseId) continue;
+      if (!matchedName && found.name) matchedName = found.name;
       for (const s of found.sets) {
-        if (s.reps > 0 && s.weightType === set.weightType) {
-          priorSets.push(s);
+        if (s.reps > 0) {
+          allPriorSets.push(s);
         }
       }
     }
   }
+  if (allPriorSets.length === 0) return false;
+
+  const timed = isTimed || isTimedExercise({ exerciseId, name: matchedName });
+  if (timed) {
+    let bestReps = 0;
+    let maxWeightAtBestReps = 0;
+    for (const s of allPriorSets) {
+      if (s.reps > bestReps) {
+        bestReps = s.reps;
+        maxWeightAtBestReps = s.weightKg;
+      } else if (s.reps === bestReps && s.weightKg > maxWeightAtBestReps) {
+        maxWeightAtBestReps = s.weightKg;
+      }
+    }
+    return set.reps > bestReps || (set.reps === bestReps && set.weightKg > maxWeightAtBestReps);
+  }
+
+  const priorSets = allPriorSets.filter((s) => s.weightType === set.weightType);
   if (priorSets.length === 0) return false;
 
   const bestWeight = Math.max(...priorSets.map((s) => s.weightKg));
@@ -444,6 +498,8 @@ export interface PriorWeightTypeStats {
 
 export interface PriorExerciseStats {
   lastTime: TopSetRecord | null;
+  bestTimedReps: number;
+  maxWeightAtBestTimedReps: number;
   byWeightType: Partial<Record<WeightType, PriorWeightTypeStats>>;
 }
 
@@ -462,35 +518,43 @@ export function buildPriorExerciseIndex(
     .sort((a, b) => (a > b ? -1 : 1));
 
   for (const d of priorDates) {
-    const w = workoutsByDate[d];
-    if (!w || w.status !== 'done' || !Array.isArray(w.exercises)) continue;
+    const completedExercises = getCompletedWorkoutExercises(workoutsByDate[d]);
+    if (completedExercises.length === 0) continue;
 
     // Collect sets per exercise on this date to compute exact top set for lastTime
-    const daySetsByEx = new Map<string, WorkoutSet[]>();
-    for (const ex of w.exercises) {
+    const daySetsByEx = new Map<string, { name: string; sets: WorkoutSet[] }>();
+    for (const ex of completedExercises) {
       if (!ex || !Array.isArray(ex.sets) || ex.sets.length === 0) continue;
       let bucket = daySetsByEx.get(ex.exerciseId);
       if (!bucket) {
-        bucket = [];
+        bucket = { name: ex.name || '', sets: [] };
         daySetsByEx.set(ex.exerciseId, bucket);
+      } else if (!bucket.name && ex.name) {
+        bucket.name = ex.name;
       }
       for (const s of ex.sets) {
         if (s.reps > 0) {
-          bucket.push(s);
+          bucket.sets.push(s);
         }
       }
     }
 
-    for (const [exerciseId, validSets] of daySetsByEx.entries()) {
+    for (const [exerciseId, { name, sets: validSets }] of daySetsByEx.entries()) {
       if (validSets.length === 0) continue;
       let stats = index.get(exerciseId);
       if (!stats) {
-        stats = { lastTime: null, byWeightType: {} };
+        stats = {
+          lastTime: null,
+          bestTimedReps: 0,
+          maxWeightAtBestTimedReps: 0,
+          byWeightType: {},
+        };
         index.set(exerciseId, stats);
       }
 
       if (stats.lastTime === null) {
-        const top = getTopSet(validSets);
+        const timed = isTimedExercise({ exerciseId, name });
+        const top = getTopSetForMode(validSets, timed);
         if (top) {
           stats.lastTime = {
             date: d,
@@ -502,6 +566,13 @@ export function buildPriorExerciseIndex(
       }
 
       for (const s of validSets) {
+        if (s.reps > stats.bestTimedReps) {
+          stats.bestTimedReps = s.reps;
+          stats.maxWeightAtBestTimedReps = s.weightKg;
+        } else if (s.reps === stats.bestTimedReps && s.weightKg > stats.maxWeightAtBestTimedReps) {
+          stats.maxWeightAtBestTimedReps = s.weightKg;
+        }
+
         let typeStats = stats.byWeightType[s.weightType];
         if (!typeStats) {
           typeStats = {
@@ -527,11 +598,21 @@ export function buildPriorExerciseIndex(
 export function isSetPRFromIndex(
   set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'>,
   priorStats: PriorExerciseStats | undefined,
-  currentWorkoutStatus?: WorkoutLog['status']
+  currentWorkoutStatus?: WorkoutLog['status'],
+  isTimed: boolean = false
 ): boolean {
   if (set.reps <= 0) return false;
   if (currentWorkoutStatus === 'rest' || currentWorkoutStatus === 'skipped') return false;
   if (!priorStats) return false;
+
+  if (isTimed) {
+    if (priorStats.bestTimedReps <= 0) return false;
+    return (
+      set.reps > priorStats.bestTimedReps ||
+      (set.reps === priorStats.bestTimedReps && set.weightKg > priorStats.maxWeightAtBestTimedReps)
+    );
+  }
+
   const typeStats = priorStats.byWeightType[set.weightType];
   if (!typeStats || typeStats.maxRepsByWeight.size === 0) return false;
 
@@ -609,24 +690,13 @@ export function getDetailedPRRecords(
   workoutsByDate: Record<string, WorkoutLog>
 ): DetailedPRRecord[] {
   const sortedWorkouts = Object.values(workoutsByDate)
-    .filter((w) => {
-      if (!w || w.status === 'rest' || w.status === 'skipped') return false;
-      if (Array.isArray(w.sessions) && w.sessions.length > 0) {
-        return w.sessions.some((s) => s && s.status === 'done');
-      }
-      return w.status === 'done';
-    })
+    .filter((w) => hasCompletedWorkout(w))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const map = new Map<string, DetailedPRRecord>();
 
   for (const w of sortedWorkouts) {
-    const completedExercises: WorkoutExercise[] =
-      Array.isArray(w.sessions) && w.sessions.length > 0
-        ? w.sessions.flatMap((s) => (s && s.status === 'done' && Array.isArray(s.exercises) ? s.exercises : []))
-        : Array.isArray(w.exercises)
-        ? w.exercises
-        : [];
+    const completedExercises: WorkoutExercise[] = getCompletedWorkoutExercises(w);
 
     // Group same exercise within the same day's completed sessions so duplicate entries merge cleanly
     const sessionBestByEx = new Map<
@@ -1031,9 +1101,10 @@ export function buildMonthConsistencyCalendar(
     const isFuture = date > todayKey;
     const w = workoutsByDate[date];
 
-    // If a workout is logged as done, always light it up green; otherwise mark future dates upcoming
+    // If a workout has at least one completed session, light it up green; otherwise mark future dates upcoming
+    const isCompletedDay = hasCompletedWorkout(w);
     const status: ConsistencyCell['status'] =
-      w?.status === 'done'
+      isCompletedDay
         ? 'done'
         : w?.status === 'rest'
         ? 'rest'
@@ -1046,7 +1117,7 @@ export function buildMonthConsistencyCalendar(
     const completedCount =
       w && Array.isArray(w.sessions) && w.sessions.length > 0
         ? w.sessions.filter((s) => s.status === 'done').length
-        : w?.status === 'done'
+        : isCompletedDay
         ? 1
         : 0;
 
@@ -1238,7 +1309,7 @@ export function calculateConsistencyStats(
 ): ConsistencyStats {
   const allWorkouts = Object.values(workoutsByDate).filter(Boolean);
   const doneDates = allWorkouts
-    .filter((w) => w.status === 'done')
+    .filter((w) => hasCompletedWorkout(w))
     .map((w) => w.date)
     .sort();
 
@@ -1260,10 +1331,10 @@ export function calculateConsistencyStats(
   // Current streak: count consecutive completed workout days going back from today (or yesterday if today not logged yet);
   // logged rest days keep the streak alive without incrementing the workout count.
   let currentStreak = 0;
-  let cursor = workoutsByDate[todayKey]?.status === 'done' ? todayKey : addDaysToKey(todayKey, -1);
+  let cursor = hasCompletedWorkout(workoutsByDate[todayKey]) ? todayKey : addDaysToKey(todayKey, -1);
   for (let i = 0; i < 400; i++) {
     const entry = workoutsByDate[cursor];
-    if (entry?.status === 'done') {
+    if (hasCompletedWorkout(entry)) {
       currentStreak += 1;
       cursor = addDaysToKey(cursor, -1);
     } else if (entry?.status === 'rest') {
@@ -1282,7 +1353,7 @@ export function calculateConsistencyStats(
     let guard = 0;
     while (cur <= last && guard < 2000) {
       const entry = workoutsByDate[cur];
-      if (entry?.status === 'done') {
+      if (hasCompletedWorkout(entry)) {
         run += 1;
         if (run > bestStreak) bestStreak = run;
       } else if (entry?.status !== 'rest') {

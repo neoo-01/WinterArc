@@ -38,7 +38,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         useCredentials: true,
         includeAssets: [],
         manifest: {
@@ -83,13 +83,13 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: '/index.html',
           cleanupOutdatedCaches: true,
-          skipWaiting: true,
+          skipWaiting: false,
           clientsClaim: false,
           ignoreURLParametersMatching: [/^v$/],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
           suppressWarnings: true,
         },

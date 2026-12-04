@@ -155,7 +155,7 @@ function isIntroSkippedViaUrl(): boolean {
  * initial paint stays instant and CPU/GPU never spikes, while every tab switch
  * afterwards renders synchronously with zero "Loading..." screen.
  */
-function preloadAllChunksInBatches(onBatchDone?: () => void): Promise<void> {
+function preloadAllChunksInBatches(): Promise<void> {
   if (allChunksLoaded) return Promise.resolve();
   if (!preloadPromise) {
     const gapMs = isIntroSkippedViaUrl() || hasRecentPwaUpdateHandoff() ? 0 : 420;
@@ -163,7 +163,6 @@ function preloadAllChunksInBatches(onBatchDone?: () => void): Promise<void> {
       if (gapMs > 0) await waitBatchGap(120);
       for (let i = 0; i < CHUNK_BATCHES.length; i += 1) {
         await Promise.allSettled(CHUNK_BATCHES[i].map((fn) => fn()));
-        onBatchDone?.();
         if (gapMs > 0 && i < CHUNK_BATCHES.length - 1) {
           await waitBatchGap(gapMs);
         }
@@ -245,7 +244,7 @@ const TAB_ORDER: Record<TabId, number> = {
 };
 
 const TAB_ENTER_TRANSITION = {
-  duration: 0.14,
+  duration: 0.2,
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
@@ -266,13 +265,9 @@ export const AuthGateAndShell: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    const bump = () => {
-      if (!cancelled) setChunkTick((n) => n + 1);
-    };
-    void preloadAllChunksInBatches(bump).then(() => {
+    void preloadAllChunksInBatches().then(() => {
       if (!cancelled) {
         setChunksReady(true);
-        setChunkTick((n) => n + 1);
       }
     });
     return () => {
@@ -298,7 +293,7 @@ export const AuthGateAndShell: React.FC = () => {
       setActiveTab(tab);
     }
     if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   };
 
@@ -515,7 +510,17 @@ export const AuthGateAndShell: React.FC = () => {
   const renderContent = () => {
     if (!authReady) return null;
     if (!user) return <SignInScreen introDone={introPhase === 'done'} />;
-    if (!dataReady) return null;
+    if (!dataReady) {
+      if (introPhase !== 'done') return null;
+      return (
+        <div className="min-h-viewport flex items-center justify-center bg-[var(--bg)] [background-image:var(--bg-gradient)]">
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-6 w-6 rounded-full border-2 border-[var(--border)] border-t-[var(--accent-ink)] animate-spin" />
+            <span className="text-xs font-medium text-[var(--muted)]">Preparing your workspace…</span>
+          </div>
+        </div>
+      );
+    }
     if (!profile || !profile.onboarded) return <OnboardingScreen />;
 
     return (
@@ -565,7 +570,7 @@ export const AuthGateAndShell: React.FC = () => {
                       {active && (
                         <motion.span
                           layoutId="desktop-nav-pill"
-                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.75 }}
                           className="nav-tab-active-pill absolute inset-0 rounded-xl bg-[var(--bg)] border border-[var(--accent-ink)]/45"
                         />
                       )}
@@ -717,10 +722,11 @@ export const AuthGateAndShell: React.FC = () => {
               initial={
                 navDirection === 0
                   ? false
-                  : { opacity: 0, x: navDirection > 0 ? 14 : -14 }
+                  : { opacity: 0, x: navDirection > 0 ? 10 : -10 }
               }
               animate={{ opacity: 1, x: 0 }}
               transition={TAB_ENTER_TRANSITION}
+              style={{ willChange: 'transform, opacity' }}
             >
               {activeTab === 'dashboard' && (
                 <DashboardTab
@@ -855,7 +861,7 @@ export const AuthGateAndShell: React.FC = () => {
                 {active && (
                   <motion.span
                     layoutId="mobile-nav-bar"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.75 }}
                     className="nav-mobile-active-bar absolute top-0 left-1 right-1 h-0.5 rounded-full bg-[var(--accent-ink)]"
                   />
                 )}

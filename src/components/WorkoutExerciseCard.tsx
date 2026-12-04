@@ -325,7 +325,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
           {ex.sets.map((set, setIdx) => {
             const drops = Array.isArray(set.drops) ? set.drops : [];
             const isDropSet = drops.length > 0;
-            const pr = isSetPRFromIndex(set, priorStats, workoutStatus);
+            const pr = isSetPRFromIndex(set, priorStats, workoutStatus, isTimed);
             const displayWt = displayWeightNumber(set.weightKg, unit);
             const showWeightControls =
               !isUnweightedDefault || set.weightKg > 0 || Boolean(expandedWeightSetIds[set.id]);

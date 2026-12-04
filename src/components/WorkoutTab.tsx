@@ -827,15 +827,17 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       const nextSet = oldSet ? { ...oldSet, ...patch } : null;
       if (targetEx && oldSet && nextSet) {
         const priorStats = priorExerciseIndexRef.current.get(targetEx.exerciseId);
-        const wasPr = isSetPRFromIndex(oldSet, priorStats, workoutSnap.status);
-        const nowPr = isSetPRFromIndex(nextSet, priorStats, workoutSnap.status);
+        const logMode = getExerciseLogMode(targetEx);
+        const isTimed = logMode === 'timed';
+        const wasPr = isSetPRFromIndex(oldSet, priorStats, workoutSnap.status, isTimed);
+        const nowPr = isSetPRFromIndex(nextSet, priorStats, workoutSnap.status, isTimed);
         if (!wasPr && nowPr) {
           triggerPrPulse(nextSet.id);
           showSessionToast(
             `New PR on ${targetEx.name} · ${formatSetSummary(
               nextSet,
               unitRef.current,
-              getExerciseLogMode(targetEx)
+              logMode
             )}`,
             true
           );
@@ -990,7 +992,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     if (!currentWorkout || !activeSession) return;
     const prCount = activeExercises.filter((ex) => {
       const priorStats = priorExerciseIndex.get(ex.exerciseId);
-      return ex.sets.some((s) => isSetPRFromIndex(s, priorStats, currentWorkout.status));
+      const isTimed = getExerciseLogMode(ex) === 'timed';
+      return ex.sets.some((s) => isSetPRFromIndex(s, priorStats, currentWorkout.status, isTimed));
     }).length;
     await persistActiveSession(activeExercises, 'done', activeSession.label);
     const prefix = isMultiSession ? `Session ${safeSessionIdx + 1} saved` : 'Session saved';

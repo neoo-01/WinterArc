@@ -1037,6 +1037,128 @@ test('buildPriorExerciseIndex and isSetPRFromIndex match getLastTimeForExercise 
   assert.equal(isSetPRFromIndex(candidateSets[0], benchStats, 'skipped'), false);
 });
 
+test('multi-session days isolate completed sessions from in_progress sessions across PRs, lastTime, and streaks', () => {
+  const workoutsByDate: Record<string, WorkoutLog> = {
+    '2026-11-16': {
+      date: '2026-11-16',
+      uid: 'u1',
+      status: 'done',
+      templateLabel: 'Push + Evening Arms',
+      totalSets: 2,
+      totalVolumeKg: 1400,
+      updatedAt: 't1',
+      exercises: [
+        {
+          exerciseId: 'bench',
+          name: 'Bench Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [{ id: 's1', weightType: 'weight', weightKg: 60, reps: 8 }],
+        },
+        {
+          exerciseId: 'bench',
+          name: 'Bench Press',
+          category: 'Chest',
+          type: 'Free weight',
+          sets: [{ id: 's2', weightType: 'weight', weightKg: 120, reps: 5 }],
+        },
+      ],
+      sessions: [
+        {
+          id: 'sess_1',
+          label: 'Morning Push',
+          status: 'done',
+          totalSets: 1,
+          totalVolumeKg: 480,
+          exercises: [
+            {
+              exerciseId: 'bench',
+              name: 'Bench Press',
+              category: 'Chest',
+              type: 'Free weight',
+              sets: [{ id: 's1', weightType: 'weight', weightKg: 60, reps: 8 }],
+            },
+          ],
+        },
+        {
+          id: 'sess_2',
+          label: 'Evening Draft',
+          status: 'in_progress',
+          totalSets: 1,
+          totalVolumeKg: 600,
+          exercises: [
+            {
+              exerciseId: 'bench',
+              name: 'Bench Press',
+              category: 'Chest',
+              type: 'Free weight',
+              sets: [{ id: 's2', weightType: 'weight', weightKg: 120, reps: 5 }],
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  // Last time & prior index must see 60 kg (done session) and ignore 120 kg (in_progress session)
+  const last = getLastTimeForExercise('bench', '2026-11-18', workoutsByDate);
+  assert.equal(last?.weightKg, 60);
+  const index = buildPriorExerciseIndex(workoutsByDate, '2026-11-18');
+  assert.equal(index.get('bench')?.lastTime?.weightKg, 60);
+
+  // 65 kg beats 60 kg (done) even though unfinished session had 120 kg
+  const nextSet = { id: 'n1', weightType: 'weight' as const, weightKg: 65, reps: 8 };
+  assert.equal(isSetPR(nextSet, 'bench', '2026-11-18', workoutsByDate), true);
+  assert.equal(isSetPRFromIndex(nextSet, index.get('bench'), 'in_progress'), true);
+});
+
+test('timed exercises (Plank) judge live PRs by duration first instead of weight', () => {
+  const workoutsByDate: Record<string, WorkoutLog> = {
+    '2026-11-15': {
+      date: '2026-11-15',
+      uid: 'u1',
+      status: 'done',
+      templateLabel: 'Core',
+      totalSets: 2,
+      totalVolumeKg: 0,
+      updatedAt: 't1',
+      exercises: [
+        {
+          exerciseId: 'plank',
+          name: 'Plank',
+          category: 'Core',
+          type: 'Bodyweight',
+          sets: [
+            { id: 'p1', weightType: 'bodyweight', weightKg: 0, reps: 90 },
+            { id: 'p2', weightType: 'bodyweight', weightKg: 5, reps: 45 },
+          ],
+        },
+      ],
+    },
+  };
+
+  const index = buildPriorExerciseIndex(workoutsByDate, '2026-11-18');
+  const plankStats = index.get('plank');
+  // Last time picks 90s longest hold, not 45s weighted hold
+  assert.equal(plankStats?.lastTime?.reps, 90);
+  assert.equal(getLastTimeForExercise('plank', '2026-11-18', workoutsByDate)?.reps, 90);
+
+  // Shorter weighted plank (10 kg x 30s) is NOT a PR over 90s hold
+  const shortWeighted = { id: 't1', weightType: 'bodyweight' as const, weightKg: 10, reps: 30 };
+  assert.equal(isSetPR(shortWeighted, 'plank', '2026-11-18', workoutsByDate, true), false);
+  assert.equal(isSetPRFromIndex(shortWeighted, plankStats, 'in_progress', true), false);
+
+  // Longer bodyweight plank (105s) IS a PR
+  const longerHold = { id: 't2', weightType: 'bodyweight' as const, weightKg: 0, reps: 105 };
+  assert.equal(isSetPR(longerHold, 'plank', '2026-11-18', workoutsByDate, true), true);
+  assert.equal(isSetPRFromIndex(longerHold, plankStats, 'in_progress', true), true);
+
+  // Equal duration (90s) with added weight (5 kg) IS a PR
+  const heavierEqualHold = { id: 't3', weightType: 'bodyweight' as const, weightKg: 5, reps: 90 };
+  assert.equal(isSetPR(heavierEqualHold, 'plank', '2026-11-18', workoutsByDate, true), true);
+  assert.equal(isSetPRFromIndex(heavierEqualHold, plankStats, 'in_progress', true), true);
+});
+
 
 
 

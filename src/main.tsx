@@ -13,6 +13,10 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 
     registerSW({
       immediate: true,
+      onNeedRefresh() {
+        // Never force-reload an active session; the waiting SW activates cleanly on the next fresh visit.
+      },
+      onOfflineReady() {},
       onRegisteredSW(_swUrl, reg) {
         if (!reg) return;
         // Silently check for updates in the background; never force-reload mid-boot

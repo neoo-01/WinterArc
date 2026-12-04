@@ -10,7 +10,7 @@ interface DayTransitionStageProps {
 }
 
 const DAY_SLIDE_TRANSITION = {
-  duration: 0.2,
+  duration: 0.22,
   ease: [0.22, 1, 0.36, 1] as const,
 };
 
@@ -26,7 +26,7 @@ export const DayTransitionStage: React.FC<DayTransitionStageProps> = ({
   className = 'space-y-6',
   children,
 }) => {
-  const { enterX } = getDaySlideOffsets(direction, 40);
+  const { enterX } = getDaySlideOffsets(direction, 22);
 
   return (
     <motion.div
@@ -34,6 +34,7 @@ export const DayTransitionStage: React.FC<DayTransitionStageProps> = ({
       initial={direction === 0 ? false : { opacity: 0, x: enterX }}
       animate={{ opacity: 1, x: 0 }}
       transition={DAY_SLIDE_TRANSITION}
+      style={{ willChange: 'transform, opacity' }}
       className={className}
     >
       {children}

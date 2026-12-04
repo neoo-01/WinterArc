@@ -1162,10 +1162,12 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { profile: null, settings: seed.settings };
   }, []);
 
+  const fbUid = fbUser?.uid ?? null;
+
   // Attach Firestore onSnapshot listeners once authenticated
   useEffect(() => {
-    if (isDemoMode || !authReady || !fbUser) return;
-    const uid = fbUser.uid;
+    if (isDemoMode || !authReady || !fbUid) return;
+    const uid = fbUid;
     let mounted = true;
 
     let profileSettled = false;
@@ -1380,7 +1382,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       mounted = false;
       for (const u of unsubs) u();
     };
-  }, [isDemoMode, authReady, fbUser, ensureSeeded]);
+  }, [isDemoMode, authReady, fbUid, ensureSeeded]);
 
   const user = useMemo(() => {
     if (isDemoMode) {
