@@ -609,13 +609,26 @@ export function getDetailedPRRecords(
   workoutsByDate: Record<string, WorkoutLog>
 ): DetailedPRRecord[] {
   const sortedWorkouts = Object.values(workoutsByDate)
-    .filter((w) => w && w.status === 'done')
+    .filter((w) => {
+      if (!w || w.status === 'rest' || w.status === 'skipped') return false;
+      if (Array.isArray(w.sessions) && w.sessions.length > 0) {
+        return w.sessions.some((s) => s && s.status === 'done');
+      }
+      return w.status === 'done';
+    })
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const map = new Map<string, DetailedPRRecord>();
 
   for (const w of sortedWorkouts) {
-    // Group same exercise within the same completed session so duplicate entries merge cleanly
+    const completedExercises: WorkoutExercise[] =
+      Array.isArray(w.sessions) && w.sessions.length > 0
+        ? w.sessions.flatMap((s) => (s && s.status === 'done' && Array.isArray(s.exercises) ? s.exercises : []))
+        : Array.isArray(w.exercises)
+        ? w.exercises
+        : [];
+
+    // Group same exercise within the same day's completed sessions so duplicate entries merge cleanly
     const sessionBestByEx = new Map<
       string,
       {
@@ -625,31 +638,46 @@ export function getDetailedPRRecords(
       }
     >();
 
-    for (const ex of w.exercises) {
-      const validSets = ex.sets.filter((s) => s.reps > 0);
+    for (const ex of completedExercises) {
+      const validSets = (ex.sets || [])
+        .filter((s) => Number.isFinite(s.reps) && s.reps > 0)
+        .map((s) => ({
+          ...s,
+          weightKg: Number.isFinite(s.weightKg) && s.weightKg > 0 ? s.weightKg : 0,
+        }));
       if (validSets.length === 0) continue;
-      const top = getTopSet(validSets);
+
+      const timed = isTimedExercise({ exerciseId: ex.exerciseId, name: ex.name });
+      let top: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'> | null = null;
+      if (timed) {
+        top = validSets.reduce((best, s) =>
+          s.reps > best.reps || (s.reps === best.reps && s.weightKg > best.weightKg) ? s : best
+        );
+      } else {
+        top = getTopSet(validSets);
+      }
       if (!top) continue;
-      const exReps = ex.sets.reduce((sum, s) => {
+
+      const exReps = validSets.reduce((sum, s) => {
         const mainReps = s.reps > 0 ? s.reps : 0;
         const dropReps = Array.isArray(s.drops)
-          ? s.drops.reduce((dSum, d) => dSum + (d.reps > 0 ? d.reps : 0), 0)
+          ? s.drops.reduce((dSum, d) => dSum + (Number.isFinite(d.reps) && d.reps > 0 ? d.reps : 0), 0)
           : 0;
         return sum + mainReps + dropReps;
       }, 0);
+
       const existingInSession = sessionBestByEx.get(ex.exerciseId);
       if (!existingInSession) {
         sessionBestByEx.set(ex.exerciseId, { ex, top, totalReps: exReps });
       } else {
-        const betterTop =
-          top.weightKg > existingInSession.top.weightKg ||
-          (top.weightKg === existingInSession.top.weightKg &&
-            top.reps > existingInSession.top.reps)
-            ? top
-            : existingInSession.top;
+        const isBetter = timed
+          ? top.reps > existingInSession.top.reps ||
+            (top.reps === existingInSession.top.reps && top.weightKg > existingInSession.top.weightKg)
+          : top.weightKg > existingInSession.top.weightKg ||
+            (top.weightKg === existingInSession.top.weightKg && top.reps > existingInSession.top.reps);
         sessionBestByEx.set(ex.exerciseId, {
           ex,
-          top: betterTop,
+          top: isBetter ? top : existingInSession.top,
           totalReps: existingInSession.totalReps + exReps,
         });
       }
@@ -715,9 +743,10 @@ export function getDetailedPRRecords(
           cur.bestSessionTotalRepsDate = w.date;
         }
 
-        const isNewBest =
-          top.weightKg > cur.weightKg ||
-          (top.weightKg === cur.weightKg && top.reps > cur.reps);
+        const isNewBest = timed
+          ? top.reps > cur.reps || (top.reps === cur.reps && top.weightKg > cur.weightKg)
+          : top.weightKg > cur.weightKg ||
+            (top.weightKg === cur.weightKg && top.reps > cur.reps);
 
         cur.sessionPoints.push({
           date: w.date,
@@ -1117,38 +1146,14 @@ export function parseGramsFromServing(servingSize: string): number | null {
   return val;
 }
 
-function normalizeSearchToken(token: string): string {
-  const cleaned = token.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (cleaned.length > 3 && cleaned.endsWith('s')) {
-    return cleaned.slice(0, -1);
-  }
-  return cleaned;
-}
-
-export function matchesExerciseSearch(
-  ex: { name: string; category: string; type?: string; machineName?: string; notes?: string },
-  rawQuery: string
-): boolean {
-  const q = rawQuery.trim().toLowerCase();
-  if (!q) return true;
-  const haystack = `${ex.name} ${ex.category} ${ex.type || ''} ${ex.machineName || ''} ${ex.notes || ''}`.toLowerCase();
-  if (haystack.includes(q)) return true;
-
-  const queryTokens = q
-    .split(/\s+/)
-    .map(normalizeSearchToken)
-    .filter(Boolean);
-  if (queryTokens.length === 0) return true;
-
-  const haystackWords = haystack
-    .split(/[^a-z0-9]+/)
-    .map(normalizeSearchToken)
-    .filter(Boolean);
-
-  return queryTokens.every((qt) =>
-    haystackWords.some((hw) => hw.includes(qt) || qt.includes(hw))
-  );
-}
+export {
+  getHighlightSegments,
+  matchesExerciseSearch,
+  scoreExerciseMatch,
+  scoreFoodMatch,
+  searchExercises,
+  searchFoods,
+} from './search';
 
 const GENERIC_WORKOUT_LABELS = new Set([
   '',

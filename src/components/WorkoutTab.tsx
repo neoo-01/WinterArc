@@ -55,10 +55,10 @@ import {
   getWorkoutDisplayName,
   isGenericWorkoutLabel,
   isSetPRFromIndex,
-  matchesExerciseSearch,
   MAX_DROPS_PER_SET,
   parseLocalDateKey,
   reorderArray,
+  searchExercises,
   type PriorExerciseStats,
 } from '../utils/calculations';
 import {
@@ -73,6 +73,7 @@ import {
 import { DateBar } from './DateBar';
 import { DayTransitionStage } from './DayTransitionStage';
 import { ExerciseImage } from './ExerciseImage';
+import { HighlightText } from './HighlightText';
 import { ExerciseReorderList } from './ExerciseReorderList';
 import { SortableExerciseCard } from './WorkoutExerciseCard';
 import { WorkoutRestTimer, type RestTimerTrigger } from './WorkoutRestTimer';
@@ -158,6 +159,10 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerCategory, setPickerCategory] = useState<ExerciseCategory | 'All'>('All');
+  const [pickerHighlightIdx, setPickerHighlightIdx] = useState(0);
+  const pickerSearchRef = useRef<HTMLInputElement>(null);
+  const pickerItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [createExOpen, setCreateExOpen] = useState(false);
   const [newExName, setNewExName] = useState('');
   const [newExCategory, setNewExCategory] = useState<ExerciseCategory>('Chest');
@@ -1000,12 +1005,63 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     toastTimerRef.current = window.setTimeout(() => setSessionToast(null), 5000);
   };
 
+  useEffect(() => {
+    if (pickerOpen) {
+      const raf = window.requestAnimationFrame(() => {
+        pickerSearchRef.current?.focus();
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    setPickerQuery('');
+    setPickerCategory('All');
+    setPickerHighlightIdx(0);
+  }, [pickerOpen]);
+
+  const visiblePickerExercises = useMemo(
+    () => exercises.filter((e) => !e.hidden),
+    [exercises]
+  );
+
+  const pickerCategories = useMemo(() => {
+    const order: ExerciseCategory[] = [
+      'Chest',
+      'Back',
+      'Shoulders',
+      'Legs',
+      'Biceps',
+      'Triceps',
+      'Forearms',
+      'Core',
+      'Cardio',
+    ];
+    const present = new Set(visiblePickerExercises.map((e) => e.category));
+    return order.filter((c) => present.has(c));
+  }, [visiblePickerExercises]);
+
   const filteredPickerExercises = useMemo(() => {
-    return exercises
-      .filter((e) => !e.hidden)
-      .filter((e) => matchesExerciseSearch(e, pickerQuery))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [exercises, pickerQuery]);
+    const scoped =
+      pickerCategory === 'All'
+        ? visiblePickerExercises
+        : visiblePickerExercises.filter((e) => e.category === pickerCategory);
+    return searchExercises(scoped, pickerQuery);
+  }, [visiblePickerExercises, pickerCategory, pickerQuery]);
+
+  const activeSessionExerciseIds = useMemo(
+    () => new Set(activeExercises.map((e) => e.exerciseId)),
+    [activeExercises]
+  );
+
+  useEffect(() => {
+    setPickerHighlightIdx(0);
+  }, [pickerQuery, pickerCategory]);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const el = pickerItemRefs.current[pickerHighlightIdx];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [pickerHighlightIdx, pickerOpen]);
 
   return (
     <div className="space-y-6">
@@ -1807,52 +1863,179 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               </div>
             </div>
 
-            <div className="relative">
-              <Search
-                className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                strokeWidth={1.6}
-              />
-              <input
-                type="search"
-                aria-label="Search exercises to add"
-                placeholder="Search exercises..."
-                value={pickerQuery}
-                onChange={(e) => setPickerQuery(e.target.value)}
-                className="w-full h-10 pl-9 pr-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm"
-              />
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search
+                  className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.6}
+                />
+                <input
+                  ref={pickerSearchRef}
+                  type="text"
+                  inputMode="search"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label="Search exercises to add"
+                  placeholder="Search exercises (e.g. db bench, quads, rdl)..."
+                  value={pickerQuery}
+                  onChange={(e) => setPickerQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') {
+                      if (filteredPickerExercises.length === 0) return;
+                      e.preventDefault();
+                      setPickerHighlightIdx((prev) => (prev + 1) % filteredPickerExercises.length);
+                      return;
+                    }
+                    if (e.key === 'ArrowUp') {
+                      if (filteredPickerExercises.length === 0) return;
+                      e.preventDefault();
+                      setPickerHighlightIdx(
+                        (prev) =>
+                          (prev - 1 + filteredPickerExercises.length) % filteredPickerExercises.length
+                      );
+                      return;
+                    }
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    const picked =
+                      filteredPickerExercises[pickerHighlightIdx] ?? filteredPickerExercises[0];
+                    if (picked) {
+                      addExerciseToSession(picked);
+                    } else if (pickerQuery.trim()) {
+                      openCreateExerciseModal(pickerQuery.trim(), true);
+                    }
+                  }}
+                  className="w-full h-10 pl-9 pr-9 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm"
+                />
+                {pickerQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerQuery('');
+                      pickerSearchRef.current?.focus();
+                    }}
+                    aria-label="Clear exercise search"
+                    className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] absolute right-1 top-1/2 -translate-y-1/2 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" strokeWidth={1.8} />
+                  </button>
+                )}
+              </div>
+
+              <div
+                role="group"
+                aria-label="Filter exercise picker by muscle group"
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5"
+              >
+                {(['All', ...pickerCategories] as const).map((cat) => {
+                  const active = pickerCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setPickerCategory(cat);
+                        pickerSearchRef.current?.focus();
+                      }}
+                      className={`h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        active
+                          ? 'accent-fill text-[var(--accent-fg)]'
+                          : 'border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(pickerQuery.trim() || pickerCategory !== 'All') && (
+                <div className="flex items-center justify-between text-[11px] text-[var(--muted)] px-0.5 tabular-nums">
+                  <span>
+                    {filteredPickerExercises.length}{' '}
+                    {filteredPickerExercises.length === 1 ? 'exercise' : 'exercises'}
+                    {pickerCategory !== 'All' ? ` in ${pickerCategory}` : ''}
+                  </span>
+                  {pickerCategory !== 'All' && (
+                    <button
+                      type="button"
+                      onClick={() => setPickerCategory('All')}
+                      className="text-[var(--accent-ink)] hover:underline cursor-pointer"
+                    >
+                      Show all groups
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl">
               {filteredPickerExercises.length === 0 ? (
                 <div className="p-6 text-center space-y-3">
-                  <p className="text-sm font-medium">No exercises match &ldquo;{pickerQuery.trim()}&rdquo;</p>
-                  <button
-                    type="button"
-                    onClick={() => openCreateExerciseModal(pickerQuery.trim(), true)}
-                    className="h-9 px-4 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
-                    <span>
-                      Create &ldquo;{pickerQuery.trim() || 'custom exercise'}&rdquo;
-                    </span>
-                  </button>
+                  <p className="text-sm font-medium">
+                    No exercises match &ldquo;{pickerQuery.trim()}&rdquo;
+                    {pickerCategory !== 'All' ? ` in ${pickerCategory}` : ''}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {pickerCategory !== 'All' && (
+                      <button
+                        type="button"
+                        onClick={() => setPickerCategory('All')}
+                        className="h-9 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] cursor-pointer"
+                      >
+                        Search all muscle groups
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openCreateExerciseModal(pickerQuery.trim(), true)}
+                      className="h-9 px-4 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
+                      <span>
+                        Create &ldquo;{pickerQuery.trim() || 'custom exercise'}&rdquo;
+                      </span>
+                    </button>
+                  </div>
                 </div>
               ) : (
-                filteredPickerExercises.map((ex) => {
+                filteredPickerExercises.map((ex, idx) => {
                   const mode = getExerciseLogMode(ex);
+                  const isHighlighted = idx === pickerHighlightIdx;
+                  const alreadyAdded = activeSessionExerciseIds.has(ex.id);
                   return (
                     <button
                       key={ex.id}
+                      ref={(el) => {
+                        pickerItemRefs.current[idx] = el;
+                      }}
                       type="button"
+                      onMouseEnter={() => setPickerHighlightIdx(idx)}
                       onClick={() => addExerciseToSession(ex)}
-                      className="w-full flex items-center justify-between gap-3 p-3 text-left hover:bg-[var(--bg)] cursor-pointer"
+                      className={`w-full flex items-center justify-between gap-3 p-3 text-left cursor-pointer transition-colors ${
+                        isHighlighted ? 'bg-[var(--bg)]' : 'hover:bg-[var(--bg)]'
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-medium truncate">{ex.name}</div>
+                        <div className="text-sm font-medium truncate">
+                          <HighlightText text={ex.name} query={pickerQuery} />
+                        </div>
                         <div className="text-xs text-[var(--muted)] truncate">
                           {ex.category} ·{' '}
                           {mode === 'timed' ? 'Timed' : mode === 'reps' ? 'Reps-focused' : ex.type}
-                          {ex.machineName ? ` · ${ex.machineName}` : ''}
+                          {ex.machineName ? (
+                            <>
+                              {' '}
+                              · <HighlightText text={ex.machineName} query={pickerQuery} />
+                            </>
+                          ) : null}
+                          {alreadyAdded ? (
+                            <>
+                              {' '}
+                              · <span className="text-[var(--accent-ink)] font-medium">In session</span>
+                            </>
+                          ) : null}
                         </div>
                       </div>
                       <Plus className="w-4 h-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.6} />

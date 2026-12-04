@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, Download, LogOut, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Download, LogOut, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
+import { HighlightText } from './HighlightText';
 import { PWAInstallButton } from './PWAInstallButton';
 import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
@@ -19,6 +20,7 @@ import {
   ftInToCm,
   generateCsvExport,
   lbsToKg,
+  searchExercises,
   toLocalDateKey,
 } from '../utils/calculations';
 import {
@@ -93,7 +95,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
 
   const [editingDay, setEditingDay] = useState<DayKey | null>(null);
   const [editingDayLabel, setEditingDayLabel] = useState<string>('');
-  const [addExId, setAddExId] = useState<string>('');
+  const [templateExQuery, setTemplateExQuery] = useState<string>('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [ambientMotionOn, setAmbientMotionOn] = useState<boolean>(() =>
@@ -309,8 +311,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
     }
   };
 
-  const visibleExercises = exercises.filter((ex) => !ex.hidden).sort((a, b) => a.name.localeCompare(b.name));
-  const exerciseNameById = new Map(exercises.map((e) => [e.id, e.name]));
+  const visibleExercises = useMemo(
+    () => exercises.filter((ex) => !ex.hidden),
+    [exercises]
+  );
+  const filteredTemplateExercises = useMemo(
+    () => searchExercises(visibleExercises, templateExQuery).slice(0, 12),
+    [visibleExercises, templateExQuery]
+  );
+  const exerciseNameById = useMemo(
+    () => new Map(exercises.map((e) => [e.id, e.name])),
+    [exercises]
+  );
 
   const canConfirmDelete =
     deleteAcknowledged && isDeleteConfirmationValid(deleteConfirmText) && !deletingAccount;
@@ -857,7 +869,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
                         } else {
                           setEditingDay(day.id);
                           setEditingDayLabel(tpl?.label ?? '');
-                          setAddExId('');
+                          setTemplateExQuery('');
                         }
                       }}
                       className="text-xs text-[var(--accent-ink)] font-medium cursor-pointer shrink-0"
@@ -931,35 +943,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
                             ))}
                           </div>
 
-                          <div className="flex items-center gap-2">
-                            <select
-                              aria-label={`Add exercise to ${day.name}`}
-                              value={addExId}
-                              onChange={(e) => setAddExId(e.target.value)}
-                              className="flex-1 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs"
-                            >
-                              <option value="">Select exercise to add...</option>
-                              {visibleExercises.map((ex) => (
-                                <option key={ex.id} value={ex.id}>
-                                  {ex.name}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (!addExId) return;
-                                saveTemplate({
-                                  ...tpl,
-                                  exerciseIds: [...tpl.exerciseIds, addExId],
-                                });
-                                setAddExId('');
-                              }}
-                              className="h-9 px-3 rounded-lg border border-[var(--border)] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" strokeWidth={1.6} />
-                              <span>Add</span>
-                            </button>
+                          <div className="space-y-2">
+                            <div className="relative">
+                              <Search
+                                className="w-3.5 h-3.5 text-[var(--muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                strokeWidth={1.6}
+                              />
+                              <input
+                                type="text"
+                                inputMode="search"
+                                autoComplete="off"
+                                spellCheck={false}
+                                aria-label={`Search exercises to add to ${day.name}`}
+                                placeholder="Search exercises to add..."
+                                value={templateExQuery}
+                                onChange={(e) => setTemplateExQuery(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key !== 'Enter') return;
+                                  e.preventDefault();
+                                  const first = filteredTemplateExercises[0];
+                                  if (!first) return;
+                                  saveTemplate({
+                                    ...tpl,
+                                    exerciseIds: [...tpl.exerciseIds, first.id],
+                                  });
+                                  setTemplateExQuery('');
+                                }}
+                                className="w-full h-9 pl-8 pr-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs"
+                              />
+                              {templateExQuery && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTemplateExQuery('')}
+                                  aria-label={`Clear ${day.name} exercise search`}
+                                  className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] absolute right-1 top-1/2 -translate-y-1/2 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" strokeWidth={1.8} />
+                                </button>
+                              )}
+                            </div>
+
+                            {templateExQuery.trim() && (
+                              <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] divide-y divide-[var(--border)] max-h-44 overflow-y-auto">
+                                {filteredTemplateExercises.length === 0 ? (
+                                  <div className="px-3 py-2.5 text-xs text-[var(--muted)]">
+                                    No exercises match &ldquo;{templateExQuery.trim()}&rdquo;
+                                  </div>
+                                ) : (
+                                  filteredTemplateExercises.map((ex) => (
+                                    <button
+                                      key={ex.id}
+                                      type="button"
+                                      onClick={() => {
+                                        saveTemplate({
+                                          ...tpl,
+                                          exerciseIds: [...tpl.exerciseIds, ex.id],
+                                        });
+                                        setTemplateExQuery('');
+                                      }}
+                                      className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-[var(--surface)] transition-colors cursor-pointer"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-medium truncate">
+                                          <HighlightText text={ex.name} query={templateExQuery} />
+                                        </div>
+                                        <div className="text-[11px] text-[var(--muted)] truncate">
+                                          {ex.category} · {ex.type}
+                                        </div>
+                                      </div>
+                                      <Plus className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" strokeWidth={1.7} />
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            )}
                           </div>
                         </>
                       )}

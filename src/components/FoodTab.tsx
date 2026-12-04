@@ -8,6 +8,7 @@ import {
   formatPerGramValue,
   getFoodPerGramRates,
   parseGramsFromServing,
+  searchFoods,
   sumFoodTotals,
 } from '../utils/calculations';
 import {
@@ -18,6 +19,7 @@ import {
 } from '../utils/foodDefaults';
 import { DateBar } from './DateBar';
 import { DayTransitionStage } from './DayTransitionStage';
+import { HighlightText } from './HighlightText';
 import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
 import type { DayDirection } from '../utils/dayTransition';
@@ -114,17 +116,16 @@ export const FoodTab: React.FC<FoodTabProps> = ({
     return foods.slice(0, 6);
   }, [foodLogs, foods, foodById]);
 
+  const foodSearchRef = useRef<HTMLInputElement>(null);
+  const [highlightedFoodIdx, setHighlightedFoodIdx] = useState(0);
+
   const searchResults = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = q
-      ? foods.filter(
-          (f) =>
-            f.name.toLowerCase().includes(q) ||
-            (f.category || '').toLowerCase().includes(q)
-        )
-      : foods;
-    return list.slice(0, 40);
+    return searchFoods(foods, query).slice(0, 60);
   }, [foods, query]);
+
+  useEffect(() => {
+    setHighlightedFoodIdx(0);
+  }, [query]);
 
   const activeLogFood = useMemo(
     () => (logFood ? foodById.get(logFood.id) ?? logFood : null),
@@ -493,23 +494,59 @@ export const FoodTab: React.FC<FoodTabProps> = ({
             strokeWidth={1.6}
           />
           <input
-            type="search"
+            ref={foodSearchRef}
+            type="text"
+            inputMode="search"
+            autoComplete="off"
+            spellCheck={false}
             aria-label="Search your foods"
             placeholder="Search your foods..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') {
+                if (searchResults.length === 0) return;
+                e.preventDefault();
+                setHighlightedFoodIdx((prev) => (prev + 1) % searchResults.length);
+                return;
+              }
+              if (e.key === 'ArrowUp') {
+                if (searchResults.length === 0) return;
+                e.preventDefault();
+                setHighlightedFoodIdx((prev) => (prev - 1 + searchResults.length) % searchResults.length);
+                return;
+              }
               if (e.key !== 'Enter') return;
               e.preventDefault();
-              if (searchResults.length > 0) {
-                openLogModalForFood(searchResults[0]);
+              const target = searchResults[highlightedFoodIdx] ?? searchResults[0];
+              if (target) {
+                openLogModalForFood(target);
               } else if (query.trim()) {
                 openCustomFoodModal(undefined, query.trim());
               }
             }}
-            className="w-full h-11 pl-10 pr-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm"
+            className="w-full h-11 pl-10 pr-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                foodSearchRef.current?.focus();
+              }}
+              aria-label="Clear food search"
+              className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.8} />
+            </button>
+          )}
         </div>
+
+        {query.trim() && (
+          <div className="text-[11px] text-[var(--muted)] px-0.5 tabular-nums">
+            {searchResults.length} {searchResults.length === 1 ? 'match' : 'matches'}
+          </div>
+        )}
 
         <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border)] max-h-72 overflow-y-auto">
           {foods.length === 0 ? (
@@ -542,7 +579,7 @@ export const FoodTab: React.FC<FoodTabProps> = ({
               </button>
             </div>
           ) : (
-            searchResults.map((f) => {
+            searchResults.map((f, idx) => {
               const rates = getFoodPerGramRates(f);
               const fixedGrams = normalizeDefaultGrams(f.defaultGrams);
               const fixedTotals =
@@ -553,10 +590,14 @@ export const FoodTab: React.FC<FoodTabProps> = ({
                       grams: fixedGrams,
                     })
                   : null;
+              const isHighlighted = Boolean(query.trim()) && idx === highlightedFoodIdx;
               return (
                 <div
                   key={f.id}
-                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--bg)]"
+                  onMouseEnter={() => setHighlightedFoodIdx(idx)}
+                  className={`flex items-center justify-between gap-3 px-4 py-3 transition-colors ${
+                    isHighlighted ? 'bg-[var(--bg)]' : 'hover:bg-[var(--bg)]'
+                  }`}
                 >
                   <button
                     type="button"
@@ -564,7 +605,9 @@ export const FoodTab: React.FC<FoodTabProps> = ({
                     className="flex-1 min-w-0 text-left cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-sm font-medium truncate">{f.name}</span>
+                      <span className="text-sm font-medium truncate">
+                        <HighlightText text={f.name} query={query} />
+                      </span>
                       {fixedGrams !== undefined && (
                         <span
                           className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--accent-ink)] tabular-nums shrink-0"

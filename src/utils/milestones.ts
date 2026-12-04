@@ -8,9 +8,10 @@ import {
   type DetailedPRRecord,
   type PRMilestone,
 } from './calculations';
+import { searchExercises } from './search';
 
 export type TrophyTier = 'gold' | 'silver' | 'bronze';
-export type MilestoneSortMode = 'recent' | 'gain' | 'count';
+export type MilestoneSortMode = 'recent' | 'gain' | 'count' | 'heaviest';
 
 export interface MilestoneBreakthrough {
   id: string;
@@ -32,6 +33,9 @@ export interface TrophyWallSummary {
   totalLiftsTracked: number;
   totalPRsBroken: number;
   totalMilestonesLogged: number;
+  totalSessionsTracked: number;
+  tierCounts: Record<TrophyTier, number>;
+  heaviestLift: DetailedPRRecord | null;
   latestBreakthrough: MilestoneBreakthrough | null;
   mostImproved: DetailedPRRecord | null;
   mostConquered: DetailedPRRecord | null;
@@ -40,14 +44,35 @@ export interface TrophyWallSummary {
     record: DetailedPRRecord;
     tier: TrophyTier;
     headlineValue: string;
+    startValue: string;
+    deltaLabel: string;
     journeyText: string;
   }>;
+}
+
+export interface SparklinePoint {
+  date: string;
+  rawValue: number;
+  normX: number;
+  normY: number;
+  isPR: boolean;
+  label: string;
 }
 
 export function getTrophyTier(record: Pick<DetailedPRRecord, 'prCount'>): TrophyTier {
   if (record.prCount >= 3) return 'gold';
   if (record.prCount >= 2) return 'silver';
   return 'bronze';
+}
+
+/**
+ * Consistent human-readable count of personal records beaten for a lift.
+ * Distinguishes the initial benchmark (prCount === 1) from actual PR breakthroughs.
+ */
+export function formatPRCountLabel(prCount: number): string {
+  const broken = Math.max(0, prCount - 1);
+  if (broken === 0) return 'Benchmark';
+  return `${broken} ${broken === 1 ? 'PR broken' : 'PRs broken'}`;
 }
 
 export function formatMilestoneMark(
@@ -112,6 +137,38 @@ export function getNormalizedGainScore(record: DetailedPRRecord): number {
   return record.weightGainKg * 2 + Math.max(0, record.repsGain) * 0.35;
 }
 
+/**
+ * Builds normalized coordinates (0..1) from real logged session points for inline SVG sparklines.
+ */
+export function buildSparklineSeries(record: DetailedPRRecord, unit: Unit): SparklinePoint[] {
+  const pts = record.sessionPoints || [];
+  if (pts.length === 0) return [];
+
+  const values = pts.map((p) => {
+    if (record.isTimed) return p.reps;
+    if (record.isRepsOnly) return p.reps;
+    return p.est1RmKg ?? p.weightKg;
+  });
+
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+  const span = maxVal - minVal;
+
+  return pts.map((p, idx) => {
+    const rawValue = values[idx];
+    const normX = pts.length === 1 ? 0.5 : idx / (pts.length - 1);
+    const normY = span > 0 ? (rawValue - minVal) / span : 0.6;
+    return {
+      date: p.date,
+      rawValue,
+      normX,
+      normY,
+      isPR: p.isPR,
+      label: formatMilestoneMark(p, record.isTimed, record.isRepsOnly, unit),
+    };
+  });
+}
+
 export function buildBreakthroughFeed(
   records: DetailedPRRecord[],
   unit: Unit
@@ -164,6 +221,22 @@ export function buildTrophyWallData(
 
   const totalPRsBroken = records.reduce((sum, r) => sum + Math.max(0, r.prCount - 1), 0);
   const totalMilestonesLogged = breakthroughs.length;
+  const totalSessionsTracked = records.reduce((sum, r) => sum + r.sessionsCount, 0);
+
+  const tierCounts: Record<TrophyTier, number> = { gold: 0, silver: 0, bronze: 0 };
+  for (const r of records) {
+    tierCounts[getTrophyTier(r)] += 1;
+  }
+
+  const weightedRecords = records.filter((r) => !r.isTimed && !r.isRepsOnly && r.weightKg > 0);
+  const heaviestLift =
+    [...weightedRecords].sort(
+      (a, b) =>
+        b.weightKg - a.weightKg ||
+        (b.est1RmKg ?? 0) - (a.est1RmKg ?? 0) ||
+        b.reps - a.reps ||
+        b.date.localeCompare(a.date)
+    )[0] ?? null;
 
   const actualImprovements = breakthroughs.filter((b) => b.isImprovement);
   const latestBreakthrough = actualImprovements[0] ?? breakthroughs[0] ?? null;
@@ -182,7 +255,7 @@ export function buildTrophyWallData(
   );
   const mostConquered = sortedByCount[0] ?? null;
 
-  // Curate up to 3 distinct Crown Trophies for the Top Shelf
+  // Curate up to 3 distinct Standout Lifts with honest, non-duplicate role labels
   const crownTrophies: TrophyWallSummary['crownTrophies'] = [];
   const usedIds = new Set<string>();
 
@@ -191,7 +264,11 @@ export function buildTrophyWallData(
     usedIds.add(rec.exerciseId);
     const headlineValue = formatMilestoneMark(rec, rec.isTimed, rec.isRepsOnly, unit);
     const startValue = formatMilestoneMark(
-      { weightKg: rec.firstWeightKg, weightType: rec.history[0]?.weightType ?? rec.weightType, reps: rec.firstReps },
+      {
+        weightKg: rec.firstWeightKg,
+        weightType: rec.history[0]?.weightType ?? rec.weightType,
+        reps: rec.firstReps,
+      },
       rec.isTimed,
       rec.isRepsOnly,
       unit
@@ -200,28 +277,53 @@ export function buildTrophyWallData(
     const journeyText =
       rec.prCount > 1
         ? `From ${startValue} · ${gainText}`
-        : `First benchmark set`;
+        : rec.sessionsCount > 1
+        ? `${rec.sessionsCount} sessions logged`
+        : 'First benchmark set';
 
     crownTrophies.push({
       role,
       record: rec,
       tier: getTrophyTier(rec),
       headlineValue,
+      startValue,
+      deltaLabel: gainText,
       journeyText,
     });
   };
 
+  // 1. Latest PR broken (or latest benchmark if none beaten yet)
   if (latestBreakthrough) {
     const latestRec = records.find((r) => r.exerciseId === latestBreakthrough.exerciseId) ?? null;
-    pushCrown(latestBreakthrough.isImprovement ? 'Latest PR broken' : 'Latest benchmark', latestRec);
+    pushCrown(latestBreakthrough.isImprovement ? 'Latest PR' : 'Latest benchmark', latestRec);
   }
-  pushCrown('Biggest climb', mostImproved);
-  pushCrown('Most conquered', mostConquered);
 
-  // Fill up to 3 crown slots if distinct records remain
+  // 2. Biggest climb — pick the highest-gaining lift not already showcased
+  const nextBiggestClimber =
+    sortedByGain.find((r) => !usedIds.has(r.exerciseId) && getNormalizedGainScore(r) > 0) ?? null;
+  if (nextBiggestClimber) {
+    pushCrown('Biggest climb', nextBiggestClimber);
+  }
+
+  // 3. Most PRs beaten (only if genuinely broken at least once), else Most logged
+  const nextMostConquered =
+    sortedByCount.find((r) => !usedIds.has(r.exerciseId) && r.prCount >= 2) ?? null;
+  if (nextMostConquered) {
+    pushCrown('Most PRs beaten', nextMostConquered);
+  } else {
+    const nextMostLogged =
+      [...records]
+        .sort((a, b) => b.sessionsCount - a.sessionsCount || b.date.localeCompare(a.date))
+        .find((r) => !usedIds.has(r.exerciseId) && r.sessionsCount >= 2) ?? null;
+    if (nextMostLogged) {
+      pushCrown('Most logged', nextMostLogged);
+    }
+  }
+
+  // Fill remaining shelf slots (up to 3) with distinct top benchmarks
   for (const r of records) {
     if (crownTrophies.length >= 3) break;
-    pushCrown('Top record', r);
+    pushCrown(r.prCount > 1 ? 'Top record' : 'Benchmark', r);
   }
 
   const categoryOrder: ExerciseCategory[] = [
@@ -246,6 +348,9 @@ export function buildTrophyWallData(
       totalLiftsTracked: records.length,
       totalPRsBroken,
       totalMilestonesLogged,
+      totalSessionsTracked,
+      tierCounts,
+      heaviestLift,
       latestBreakthrough,
       mostImproved,
       mostConquered,
@@ -257,12 +362,19 @@ export function buildTrophyWallData(
 export function filterAndSortMilestones(
   records: DetailedPRRecord[],
   category: ExerciseCategory | 'All',
-  sortBy: MilestoneSortMode
+  sortBy: MilestoneSortMode,
+  rawQuery = ''
 ): DetailedPRRecord[] {
-  const filtered =
+  const byCategory =
     category === 'All' ? records : records.filter((r) => r.category === category);
 
-  const copy = [...filtered];
+  const trimmed = rawQuery.trim();
+  // When searching, rank by search relevance first (so exact/top search match is always #1)
+  if (trimmed) {
+    return searchExercises(byCategory, trimmed);
+  }
+
+  const copy = [...byCategory];
   if (sortBy === 'gain') {
     return copy.sort(
       (a, b) =>
@@ -278,6 +390,13 @@ export function filterAndSortMilestones(
         getNormalizedGainScore(b) - getNormalizedGainScore(a) ||
         b.date.localeCompare(a.date)
     );
+  }
+  if (sortBy === 'heaviest') {
+    return copy.sort((a, b) => {
+      const aStrength = a.isTimed ? 0 : (a.est1RmKg ?? a.weightKg);
+      const bStrength = b.isTimed ? 0 : (b.est1RmKg ?? b.weightKg);
+      return bStrength - aStrength || b.reps - a.reps || b.date.localeCompare(a.date);
+    });
   }
   // Default: 'recent'
   return copy.sort(
