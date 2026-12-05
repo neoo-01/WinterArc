@@ -726,7 +726,6 @@ export const AuthGateAndShell: React.FC = () => {
               }
               animate={{ opacity: 1, x: 0 }}
               transition={TAB_ENTER_TRANSITION}
-              style={{ willChange: 'transform, opacity' }}
             >
               {activeTab === 'dashboard' && (
                 <DashboardTab

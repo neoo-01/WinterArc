@@ -306,6 +306,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setPendingRepFocus(null);
     setCopyingSourceDate(null);
     setCopiedAnimActive(false);
+    setRestTrigger(null);
   }, [selectedDate]);
 
   useEffect(() => {

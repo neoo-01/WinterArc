@@ -93,36 +93,69 @@ function writeStoredPrefs(prefs: StoredRestPrefs) {
   }
 }
 
-function playRestCompleteChime() {
+let sharedAudioCtx: AudioContext | null = null;
+
+function getOrCreateAudioContext(): AudioContext | null {
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
 
-    const playTone = (freq: number, startOffset: number, duration: number, peakGain: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + startOffset);
-      gain.gain.setValueAtTime(0.0001, now + startOffset);
-      gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + startOffset);
-      osc.stop(now + startOffset + duration + 0.02);
+/** Unlock AudioContext inside a direct user gesture so completion chime plays reliably on mobile & desktop */
+function unlockRestAudioContext() {
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+  } catch {
+    // Audio unavailable
+  }
+}
+
+function playRestCompleteChime() {
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+
+    const scheduleNotes = () => {
+      const now = ctx.currentTime;
+      const playTone = (freq: number, startOffset: number, duration: number, peakGain: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(0.0001, now + startOffset);
+        gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + duration + 0.02);
+      };
+
+      // Gentle, crisp two-note interval chime (A5 -> E6)
+      playTone(880, 0, 0.22, 0.12);
+      playTone(1318.5, 0.14, 0.32, 0.14);
     };
 
-    // Gentle, crisp two-note interval chime (A5 -> E6)
-    playTone(880, 0, 0.22, 0.12);
-    playTone(1318.5, 0.14, 0.32, 0.14);
-
-    window.setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 650);
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(scheduleNotes)
+        .catch(() => {});
+    } else {
+      scheduleNotes();
+    }
   } catch {
     // Audio playback unavailable
   }
@@ -158,7 +191,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   const barRef = useRef<HTMLDivElement | null>(null);
   const dockWrapRef = useRef<HTMLDivElement | null>(null);
   const completedHandledRef = useRef(Boolean(initialRestoredRef.current?.completed));
-  const lastTriggerIdRef = useRef<number>(0);
+  const lastTriggerIdRef = useRef<number>(trigger?.id ?? 0);
 
   // Persist active/paused/completed countdown so switching tabs never loses rest progress
   useEffect(() => {
@@ -166,8 +199,21 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   }, [snapshot]);
 
   useEffect(() => {
-    const slot = document.getElementById('floating-dock-top-slot');
-    setDockSlot(slot);
+    let rafId = 0;
+    const resolveSlot = () => {
+      const slot = document.getElementById('floating-dock-top-slot');
+      if (slot) {
+        setDockSlot(slot);
+      } else {
+        rafId = window.requestAnimationFrame(() => {
+          setDockSlot(document.getElementById('floating-dock-top-slot'));
+        });
+      }
+    };
+    resolveSlot();
+    return () => {
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   useEffect(() => {
@@ -198,6 +244,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
 
   const startTimer = useCallback(
     (seconds: number, rememberDefault = true) => {
+      unlockRestAudioContext();
       const clamped = clampRestSeconds(seconds);
       if (rememberDefault) {
         updatePrefs({ defaultSeconds: clamped });
@@ -278,6 +325,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
 
   const handleTogglePause = () => {
     if (!snapshot) return;
+    unlockRestAudioContext();
     const now = Date.now();
     setNowMs(now);
     if (snapshot.running) {
@@ -289,6 +337,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
 
   const handleAdjust = (deltaSeconds: number) => {
     if (!snapshot) return;
+    unlockRestAudioContext();
     const now = Date.now();
     setNowMs(now);
     const next = adjustRestTimerState(snapshot, deltaSeconds, now);
@@ -453,7 +502,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
       <motion.button
         type="button"
         data-floating-rest-trigger="true"
-        whileTap={{ scale: 0.93 }}
+        whileTap={{ scale: 0.92 }}
         onClick={handleFloatingFabClick}
         aria-label={
           isActive
@@ -468,7 +517,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
             ? 'Rest timer controls'
             : `Start ${formatPresetLabel(prefs.defaultSeconds)} rest timer`
         }
-        className={`h-11 w-11 md:h-10 md:w-10 rounded-2xl border shadow-sm flex items-center justify-center cursor-pointer transition-colors ${
+        className={`relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border shadow-sm flex items-center justify-center cursor-pointer transition-colors ${
           completed
             ? 'border-[#6B7F4E] bg-[#6B7F4E] text-white'
             : isActive
@@ -476,10 +525,39 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
             : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--bg)] hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)]'
         }`}
       >
+        {isActive && !completed && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 40 40"
+            className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
+          >
+            <circle
+              cx="20"
+              cy="20"
+              r="16.5"
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.22"
+              strokeWidth="2"
+            />
+            <circle
+              cx="20"
+              cy="20"
+              r="16.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeDasharray={103.67}
+              strokeDashoffset={103.67 * (progressPct / 100)}
+              className="transition-[stroke-dashoffset] duration-300 ease-linear"
+            />
+          </svg>
+        )}
         {completed ? (
-          <Check className="w-4 h-4" strokeWidth={2.2} />
+          <Check className="w-4 h-4 relative z-10" strokeWidth={2.2} />
         ) : (
-          <Timer className="w-4 h-4" strokeWidth={1.85} />
+          <Timer className="w-4 h-4 relative z-10" strokeWidth={1.85} />
         )}
       </motion.button>
     </div>
@@ -712,76 +790,89 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
         )}
       </div>
 
-      {/* Floating Compact Countdown Pill when scrolled away during active rest */}
-      <AnimatePresence>
-        {showFloatingPill && (
-          <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 14, scale: 0.94 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            role="status"
-            aria-label="Active rest timer"
-            className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 rounded-full border px-3.5 py-2 shadow-lg flex items-center gap-2.5 bg-[var(--surface)] ${
-              completed ? 'border-[#6B7F4E]' : 'border-[var(--accent-ink)]'
-            }`}
-          >
-            <Timer
-              className={`w-3.5 h-3.5 shrink-0 ${
-                completed ? 'text-[#6B7F4E]' : 'text-[var(--accent-ink)]'
-              }`}
-              strokeWidth={1.8}
-            />
-            <span
-              className={`text-sm font-semibold tabular-nums ${
-                completed ? 'text-[#6B7F4E]' : 'text-[var(--text)]'
-              }`}
-            >
-              {completed ? 'Rest done' : formatRestClock(remainingSec)}
-            </span>
-            {!completed && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleAdjust(15)}
-                  className="h-6 px-2 rounded-full border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium tabular-nums cursor-pointer"
+      {/* Floating Compact Countdown Pill portaled to document.body so ancestor transitions never clip or offset it */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showFloatingPill && (
+              <motion.div
+                key="floating-rest-pill-bar"
+                initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 14, scale: 0.96 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none fixed inset-x-0 md:pl-60 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-[44] flex justify-center px-4"
+              >
+                <div
+                  role="status"
+                  aria-label="Active rest timer"
+                  className={`pointer-events-auto rounded-full border px-3.5 py-2 shadow-lg flex items-center gap-2.5 bg-[var(--surface)] ${
+                    completed ? 'border-[#6B7F4E]' : 'border-[var(--accent-ink)]'
+                  }`}
                 >
-                  +15s
-                </button>
-                <button
-                  type="button"
-                  onClick={handleTogglePause}
-                  aria-label={snapshot?.running ? 'Pause rest timer' : 'Resume rest timer'}
-                  className="h-6 w-6 rounded-full border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center cursor-pointer"
-                >
-                  {snapshot?.running ? (
-                    <Pause className="w-3 h-3" strokeWidth={1.9} />
-                  ) : (
-                    <Play className="w-3 h-3" strokeWidth={1.9} />
+                  <Timer
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      completed ? 'text-[#6B7F4E]' : 'text-[var(--accent-ink)]'
+                    }`}
+                    strokeWidth={1.8}
+                  />
+                  <span
+                    data-floating-rest-clock="true"
+                    className={`text-sm font-semibold tabular-nums ${
+                      completed ? 'text-[#6B7F4E]' : 'text-[var(--text)]'
+                    }`}
+                  >
+                    {completed ? 'Rest done' : formatRestClock(remainingSec)}
+                  </span>
+                  {!completed && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleAdjust(15)}
+                        className="h-6 px-2 rounded-full border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium tabular-nums cursor-pointer hover:border-[var(--accent-ink)] transition-colors"
+                      >
+                        +15s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleTogglePause}
+                        aria-label={snapshot?.running ? 'Pause rest timer' : 'Resume rest timer'}
+                        className="h-6 w-6 rounded-full border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center cursor-pointer hover:border-[var(--accent-ink)] transition-colors"
+                      >
+                        {snapshot?.running ? (
+                          <Pause className="w-3 h-3" strokeWidth={1.9} />
+                        ) : (
+                          <Play className="w-3 h-3" strokeWidth={1.9} />
+                        )}
+                      </button>
+                    </>
                   )}
-                </button>
-              </>
+                  <button
+                    type="button"
+                    onClick={handleDismiss}
+                    aria-label="Dismiss floating rest timer"
+                    className="h-6 w-6 rounded-full flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" strokeWidth={1.8} />
+                  </button>
+                </div>
+              </motion.div>
             )}
-            <button
-              type="button"
-              onClick={handleDismiss}
-              aria-label="Dismiss floating rest timer"
-              className="h-6 w-6 rounded-full flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" strokeWidth={1.8} />
-            </button>
-          </motion.div>
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
 
-      {/* Always-available Quick Rest Timer button anchored above the scroll buttons (Workout tab only) */}
+      {/* Always-available Quick Rest Timer button anchored at top of floating dock (Workout tab only) */}
       {dockSlot
         ? createPortal(floatingQuickButton, dockSlot)
-        : (
-          <div className="fixed right-4 bottom-[calc(11.25rem+env(safe-area-inset-bottom))] md:bottom-[7.5rem] z-[45]">
-            {floatingQuickButton}
-          </div>
-        )}
+        : typeof document !== 'undefined'
+        ? createPortal(
+            <div className="fixed right-4 bottom-[calc(11.25rem+env(safe-area-inset-bottom))] md:bottom-[7.5rem] z-[45]">
+              {floatingQuickButton}
+            </div>,
+            document.body
+          )
+        : null}
     </>
   );
 };

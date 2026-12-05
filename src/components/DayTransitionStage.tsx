@@ -34,7 +34,6 @@ export const DayTransitionStage: React.FC<DayTransitionStageProps> = ({
       initial={direction === 0 ? false : { opacity: 0, x: enterX }}
       animate={{ opacity: 1, x: 0 }}
       transition={DAY_SLIDE_TRANSITION}
-      style={{ willChange: 'transform, opacity' }}
       className={className}
     >
       {children}
