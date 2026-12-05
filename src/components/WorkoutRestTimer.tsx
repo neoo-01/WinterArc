@@ -539,10 +539,9 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
         )}
       </AnimatePresence>
 
-      <motion.button
+      <button
         type="button"
         data-floating-rest-trigger="true"
-        whileTap={{ scale: 0.92 }}
         onClick={handleFloatingFabClick}
         aria-label={
           isActive
@@ -557,7 +556,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
             ? 'Rest timer controls'
             : `Start ${formatPresetLabel(prefs.defaultSeconds)} rest timer`
         }
-        className={`relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border shadow-sm flex items-center justify-center cursor-pointer transition-colors ${
+        className={`wa-dock-btn relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border shadow-sm flex items-center justify-center cursor-pointer ${
           completed
             ? 'border-[#6B7F4E] bg-[#6B7F4E] text-white'
             : isActive
@@ -599,7 +598,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
         ) : (
           <Timer className="w-4 h-4 relative z-10" strokeWidth={1.85} />
         )}
-      </motion.button>
+      </button>
     </div>
   );
 

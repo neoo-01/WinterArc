@@ -26,6 +26,8 @@ interface JumpFeedback {
   direction: 'next' | 'prev';
 }
 
+const DOCK_EASE = [0.22, 1, 0.36, 1] as const;
+
 export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab }) => {
   const [state, setState] = useState({
     scrollable: false,
@@ -34,18 +36,29 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
   });
   const [exerciseCount, setExerciseCount] = useState(0);
   const [hasActiveWorkout, setHasActiveWorkout] = useState(false);
-  const [nextPulse, setNextPulse] = useState(0);
-  const [prevPulse, setPrevPulse] = useState(0);
-  const [addPulse, setAddPulse] = useState(0);
   const [jumpFeedback, setJumpFeedback] = useState<JumpFeedback | null>(null);
+  const [nextRippleId, setNextRippleId] = useState(0);
+  const [prevRippleId, setPrevRippleId] = useState(0);
+  const [addRippleId, setAddRippleId] = useState(0);
 
   const lastJumpRef = useRef<LastExerciseJump | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const pulseCleanupRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
+  const nextIconRef = useRef<HTMLSpanElement | null>(null);
+  const prevIconRef = useRef<HTMLSpanElement | null>(null);
+  const addIconRef = useRef<HTMLSpanElement | null>(null);
 
   const getExerciseCards = useCallback((): HTMLElement[] => {
     if (typeof document === 'undefined') return [];
     return Array.from(document.querySelectorAll<HTMLElement>('[data-exercise-card]'));
+  }, []);
+
+  const triggerIconAnimation = useCallback((el: HTMLElement | null, className: string) => {
+    if (!el) return;
+    el.classList.remove(className);
+    window.requestAnimationFrame(() => {
+      el.classList.add(className);
+    });
   }, []);
 
   useEffect(() => {
@@ -159,15 +172,17 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
       pulseCleanupRef.current.el.classList.remove('wa-exercise-focus-pulse');
       pulseCleanupRef.current = null;
     }
-    void targetEl.offsetWidth;
-    targetEl.classList.add('wa-exercise-focus-pulse');
-    const cleanupTimer = window.setTimeout(() => {
-      targetEl.classList.remove('wa-exercise-focus-pulse');
-      if (pulseCleanupRef.current?.el === targetEl) {
-        pulseCleanupRef.current = null;
-      }
-    }, 860);
-    pulseCleanupRef.current = { el: targetEl, timer: cleanupTimer };
+    // Schedule focus class on next animation frame so smooth scrolling begins with zero forced reflow
+    window.requestAnimationFrame(() => {
+      targetEl.classList.add('wa-exercise-focus-pulse');
+      const cleanupTimer = window.setTimeout(() => {
+        targetEl.classList.remove('wa-exercise-focus-pulse');
+        if (pulseCleanupRef.current?.el === targetEl) {
+          pulseCleanupRef.current = null;
+        }
+      }, 820);
+      pulseCleanupRef.current = { el: targetEl, timer: cleanupTimer };
+    });
   }, []);
 
   const jumpExercise = (direction: 'next' | 'prev') => {
@@ -197,9 +212,11 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
 
     lastJumpRef.current = { index: target.targetIndex, timestamp: now };
     if (direction === 'next') {
-      setNextPulse((prev) => prev + 1);
+      setNextRippleId((prev) => prev + 1);
+      triggerIconAnimation(nextIconRef.current, 'wa-anim-nudge-right');
     } else {
-      setPrevPulse((prev) => prev + 1);
+      setPrevRippleId((prev) => prev + 1);
+      triggerIconAnimation(prevIconRef.current, 'wa-anim-nudge-left');
     }
 
     const targetScrollY = computeExerciseScrollTop(
@@ -226,11 +243,12 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
     }
     feedbackTimerRef.current = window.setTimeout(() => {
       setJumpFeedback((prev) => (prev?.id === nextFeedbackId ? null : prev));
-    }, 1600);
+    }, 1500);
   };
 
   const handleAddExerciseAfterSelected = () => {
-    setAddPulse((prev) => prev + 1);
+    setAddRippleId((prev) => prev + 1);
+    triggerIconAnimation(addIconRef.current, 'wa-anim-plus-pop');
     const cards = getExerciseCards();
     const now = Date.now();
     const tops = cards.map((card) => card.getBoundingClientRect().top);
@@ -250,219 +268,209 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
       afterIndex: currentIndex,
       afterName: currentName,
     };
-    window.dispatchEvent(new CustomEvent<InsertExerciseAfterDetail>(INSERT_EXERCISE_AFTER_EVENT, { detail }));
+    window.dispatchEvent(
+      new CustomEvent<InsertExerciseAfterDetail>(INSERT_EXERCISE_AFTER_EVENT, { detail })
+    );
   };
 
   const showExerciseNavBtns = activeTab === 'workout' && exerciseCount >= 2;
   const showAddExerciseBtn = activeTab === 'workout' && hasActiveWorkout;
 
   return (
-    <div
-      data-floating-dock="true"
-      className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-[45] flex flex-col items-end gap-2 pointer-events-none"
-    >
+    <>
+      {/* Left Floating Dock: Page Scroll-to-Top / Scroll-to-Bottom (clears desktop left sidebar cleanly) */}
       <div
-        id="floating-dock-top-slot"
-        className="pointer-events-auto flex flex-col items-end gap-2"
-      />
+        data-floating-scroll-dock="true"
+        className="fixed left-4 md:left-[16rem] bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-[45] flex flex-col items-start pointer-events-none"
+      >
+        <AnimatePresence>
+          {state.scrollable && (
+            <motion.div
+              key="scroll-nav-capsule"
+              data-scroll-nav-group="true"
+              initial={{ opacity: 0, y: 10, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.94 }}
+              transition={{ duration: 0.22, ease: DOCK_EASE }}
+              role="group"
+              aria-label="Page scroll shortcuts"
+              className="pointer-events-auto flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden divide-y divide-[var(--border)]"
+            >
+              <button
+                type="button"
+                disabled={state.atTop}
+                onClick={() => scrollToPos(0)}
+                aria-label="Scroll to top"
+                title="Back to top"
+                className="wa-dock-capsule-btn group h-11 w-11 md:h-10 md:w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
+              >
+                <span className="wa-dock-icon inline-flex items-center justify-center group-hover:-translate-y-0.5">
+                  <ArrowUp className="w-4 h-4" strokeWidth={1.8} />
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={state.atBottom}
+                onClick={() => scrollToPos(document.documentElement.scrollHeight)}
+                aria-label="Scroll to bottom"
+                title="Jump to bottom"
+                className="wa-dock-capsule-btn group h-11 w-11 md:h-10 md:w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
+              >
+                <span className="wa-dock-icon inline-flex items-center justify-center group-hover:translate-y-0.5">
+                  <ArrowDown className="w-4 h-4" strokeWidth={1.8} />
+                </span>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
-      <AnimatePresence>
-        {showExerciseNavBtns && (
-          <motion.div
-            key="exercise-jump-controls"
-            initial={{ opacity: 0, y: 12, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.9 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto relative flex flex-col items-end gap-2"
-          >
-            {/* Single unified HUD chip that glides smoothly between Next (→) and Previous (←) */}
-            <AnimatePresence>
-              {jumpFeedback && (
-                <motion.div
-                  key="next-exercise-hud"
-                  data-next-exercise-feedback="true"
-                  initial={{
-                    opacity: 0,
-                    x: 10,
-                    y: jumpFeedback.direction === 'prev' ? 52 : 4,
-                    scale: 0.95,
-                  }}
-                  animate={{
-                    opacity: 1,
-                    x: 0,
-                    y: jumpFeedback.direction === 'prev' ? 52 : 4,
-                    scale: 1,
-                  }}
-                  exit={{ opacity: 0, x: 6, scale: 0.97 }}
-                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                  aria-live="polite"
-                  className="pointer-events-none absolute top-0 right-[calc(100%+0.5rem)] flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm px-2.5 py-1.5 shadow-sm"
+      {/* Right Floating Dock: Focused Workout Controls (Quick Timer -> Next/Prev Exercise -> Add After) */}
+      <div
+        data-floating-dock="true"
+        className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-[45] flex flex-col items-end gap-2.5 pointer-events-none"
+      >
+        <div
+          id="floating-dock-top-slot"
+          className="pointer-events-auto flex flex-col items-end gap-2"
+        />
+
+        <AnimatePresence>
+          {showExerciseNavBtns && (
+            <motion.div
+              key="exercise-jump-controls"
+              initial={{ opacity: 0, y: 10, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.94 }}
+              transition={{ duration: 0.22, ease: DOCK_EASE }}
+              className="pointer-events-auto relative flex flex-col items-end"
+            >
+              {/* Single unified HUD label gliding cleanly beside Next (→) or Previous (←) */}
+              <AnimatePresence>
+                {jumpFeedback && (
+                  <motion.div
+                    key="next-exercise-hud"
+                    data-next-exercise-feedback="true"
+                    initial={{
+                      opacity: 0,
+                      x: 8,
+                      y: jumpFeedback.direction === 'prev' ? 46 : 4,
+                      scale: 0.96,
+                    }}
+                    animate={{
+                      opacity: 1,
+                      x: 0,
+                      y: jumpFeedback.direction === 'prev' ? 46 : 4,
+                      scale: 1,
+                    }}
+                    exit={{ opacity: 0, x: 6, scale: 0.97 }}
+                    transition={{ duration: 0.22, ease: DOCK_EASE }}
+                    aria-live="polite"
+                    className="pointer-events-none absolute top-0 right-[calc(100%+0.5rem)] flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 shadow-sm"
+                  >
+                    <span className="text-[11px] font-semibold tabular-nums text-[var(--accent-ink)]">
+                      {jumpFeedback.index}/{jumpFeedback.total}
+                    </span>
+                    <span className="max-w-[140px] sm:max-w-[180px] truncate text-xs font-medium text-[var(--text)]">
+                      {jumpFeedback.name}
+                    </span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Unified Next (→) / Previous (←) capsule mirroring the left scroll capsule */}
+              <div
+                role="group"
+                aria-label="Exercise navigation shortcuts"
+                className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden divide-y divide-[var(--border)]"
+              >
+                <button
+                  type="button"
+                  data-next-exercise-btn="true"
+                  onClick={() => jumpExercise('next')}
+                  aria-label="Next exercise"
+                  title="Next exercise"
+                  className="wa-dock-capsule-btn group relative h-11 w-11 md:h-10 md:w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer overflow-hidden"
                 >
-                  <span className="text-[11px] font-semibold tabular-nums text-[var(--accent-ink)]">
-                    {jumpFeedback.index}/{jumpFeedback.total}
+                  {nextRippleId > 0 && (
+                    <span
+                      key={nextRippleId}
+                      aria-hidden="true"
+                      className="wa-anim-dock-ripple pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)]"
+                    />
+                  )}
+                  <span
+                    ref={nextIconRef}
+                    className="wa-dock-icon relative z-10 inline-flex items-center justify-center group-hover:translate-x-0.5"
+                  >
+                    <ArrowRight className="w-4 h-4" strokeWidth={2} />
                   </span>
-                  <span className="max-w-[140px] sm:max-w-[180px] truncate text-xs font-medium text-[var(--text)]">
-                    {jumpFeedback.name}
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                </button>
 
-            {/* Next Exercise (→) */}
-            <motion.button
-              type="button"
-              data-next-exercise-btn="true"
-              onClick={() => jumpExercise('next')}
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.9 }}
-              transition={{ type: 'spring', stiffness: 460, damping: 28 }}
-              aria-label="Next exercise"
-              title="Next exercise"
-              className="group relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-sm glow-btn hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] hover:border-[var(--accent)] flex items-center justify-center cursor-pointer overflow-hidden"
+                <button
+                  type="button"
+                  data-prev-exercise-btn="true"
+                  onClick={() => jumpExercise('prev')}
+                  aria-label="Previous exercise"
+                  title="Previous exercise"
+                  className="wa-dock-capsule-btn group relative h-11 w-11 md:h-10 md:w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer overflow-hidden"
+                >
+                  {prevRippleId > 0 && (
+                    <span
+                      key={prevRippleId}
+                      aria-hidden="true"
+                      className="wa-anim-dock-ripple pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)]"
+                    />
+                  )}
+                  <span
+                    ref={prevIconRef}
+                    className="wa-dock-icon relative z-10 inline-flex items-center justify-center group-hover:-translate-x-0.5"
+                  >
+                    <ArrowLeft className="w-4 h-4" strokeWidth={2} />
+                  </span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Add New Exercise After Selected (+) directly below Next & Previous */}
+        <AnimatePresence>
+          {showAddExerciseBtn && (
+            <motion.div
+              key="add-exercise-after-control"
+              initial={{ opacity: 0, y: 10, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.94 }}
+              transition={{ duration: 0.22, ease: DOCK_EASE }}
+              className="pointer-events-auto"
             >
-              <AnimatePresence>
-                {nextPulse > 0 && (
-                  <motion.span
-                    key={`next-ring-${nextPulse}`}
-                    initial={{ scale: 0.4, opacity: 0.45 }}
-                    animate={{ scale: 1.85, opacity: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+              <button
+                type="button"
+                data-add-exercise-after-btn="true"
+                onClick={handleAddExerciseAfterSelected}
+                aria-label="Add exercise after current"
+                title="Add exercise after current"
+                className="wa-dock-btn group relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border border-[var(--accent-ink)]/40 bg-[var(--surface)] text-[var(--accent-ink)] shadow-sm hover:bg-[var(--bg)] hover:border-[var(--accent-ink)] flex items-center justify-center cursor-pointer overflow-hidden"
+              >
+                {addRippleId > 0 && (
+                  <span
+                    key={addRippleId}
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-2xl bg-[var(--accent)]"
+                    className="wa-anim-dock-ripple pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)]"
                   />
                 )}
-              </AnimatePresence>
-              <motion.span
-                key={`next-arrow-${nextPulse}`}
-                initial={nextPulse > 0 ? { x: -10, opacity: 0 } : false}
-                animate={{ x: 0, opacity: 1 }}
-                transition={{ type: 'spring', stiffness: 480, damping: 24 }}
-                className="relative z-10 flex items-center justify-center transition-transform duration-150 group-hover:translate-x-0.5"
-              >
-                <ArrowRight className="w-4 h-4" strokeWidth={2} />
-              </motion.span>
-            </motion.button>
-
-            {/* Previous Exercise (←) directly below Next */}
-            <motion.button
-              type="button"
-              data-prev-exercise-btn="true"
-              onClick={() => jumpExercise('prev')}
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.9 }}
-              transition={{ type: 'spring', stiffness: 460, damping: 28 }}
-              aria-label="Previous exercise"
-              title="Previous exercise"
-              className="group relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-sm glow-btn hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] hover:border-[var(--accent)] flex items-center justify-center cursor-pointer overflow-hidden"
-            >
-              <AnimatePresence>
-                {prevPulse > 0 && (
-                  <motion.span
-                    key={`prev-ring-${prevPulse}`}
-                    initial={{ scale: 0.4, opacity: 0.45 }}
-                    animate={{ scale: 1.85, opacity: 0 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-2xl bg-[var(--accent)]"
-                  />
-                )}
-              </AnimatePresence>
-              <motion.span
-                key={`prev-arrow-${prevPulse}`}
-                initial={prevPulse > 0 ? { x: 10, opacity: 0 } : false}
-                animate={{ x: 0, opacity: 1 }}
-                transition={{ type: 'spring', stiffness: 480, damping: 24 }}
-                className="relative z-10 flex items-center justify-center transition-transform duration-150 group-hover:-translate-x-0.5"
-              >
-                <ArrowLeft className="w-4 h-4" strokeWidth={2} />
-              </motion.span>
-            </motion.button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Add New Exercise After Selected (+) directly below Next & Previous */}
-      <AnimatePresence>
-        {showAddExerciseBtn && (
-          <motion.button
-            key="add-exercise-after-control"
-            type="button"
-            data-add-exercise-after-btn="true"
-            initial={{ opacity: 0, y: 12, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.9 }}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.9 }}
-            transition={{ type: 'spring', stiffness: 460, damping: 28 }}
-            onClick={handleAddExerciseAfterSelected}
-            aria-label="Add exercise after current"
-            title="Add exercise after current"
-            className="pointer-events-auto group relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border border-[var(--accent-ink)]/40 bg-[var(--surface)] text-[var(--accent-ink)] shadow-sm glow-btn hover:bg-[var(--bg)] hover:border-[var(--accent-ink)] flex items-center justify-center cursor-pointer overflow-hidden"
-          >
-            <AnimatePresence>
-              {addPulse > 0 && (
-                <motion.span
-                  key={`add-ring-${addPulse}`}
-                  initial={{ scale: 0.4, opacity: 0.45 }}
-                  animate={{ scale: 1.85, opacity: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-2xl bg-[var(--accent)]"
-                />
-              )}
-            </AnimatePresence>
-            <motion.span
-              key={`add-plus-${addPulse}`}
-              initial={addPulse > 0 ? { rotate: -90, scale: 0.7 } : false}
-              animate={{ rotate: 0, scale: 1 }}
-              transition={{ type: 'spring', stiffness: 480, damping: 22 }}
-              className="relative z-10 flex items-center justify-center transition-transform duration-150 group-hover:rotate-90"
-            >
-              <Plus className="w-4 h-4" strokeWidth={2.2} />
-            </motion.span>
-          </motion.button>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {state.scrollable && (
-          <motion.div
-            data-scroll-nav-group="true"
-            initial={{ opacity: 0, y: 12, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.94 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            role="group"
-            aria-label="Page scroll shortcuts"
-            className="pointer-events-auto flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden divide-y divide-[var(--border)]"
-          >
-            <button
-              type="button"
-              disabled={state.atTop}
-              onClick={() => scrollToPos(0)}
-              aria-label="Scroll to top"
-              title="Back to top"
-              className="h-11 w-11 md:h-10 md:w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
-            >
-              <ArrowUp className="w-4 h-4" strokeWidth={1.8} />
-            </button>
-            <button
-              type="button"
-              disabled={state.atBottom}
-              onClick={() => scrollToPos(document.documentElement.scrollHeight)}
-              aria-label="Scroll to bottom"
-              title="Jump to bottom"
-              className="h-11 w-11 md:h-10 md:w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
-            >
-              <ArrowDown className="w-4 h-4" strokeWidth={1.8} />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+                <span
+                  ref={addIconRef}
+                  className="wa-dock-icon relative z-10 inline-flex items-center justify-center group-hover:rotate-90"
+                >
+                  <Plus className="w-4 h-4" strokeWidth={2.2} />
+                </span>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </>
   );
 };
