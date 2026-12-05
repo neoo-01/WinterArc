@@ -5,6 +5,7 @@ import {
   consumeSkipIntroAfterPwaUpdate,
 } from '../utils/pwaAutoUpdate';
 import { getBrowserLocalPreviewMode } from '../utils/previewAuth';
+import { hasFreshResumeSession } from '../utils/sessionKeepAlive';
 
 export type IntroPhase = 'assemble' | 'zoom' | 'done';
 
@@ -34,7 +35,9 @@ export const WinterArcIntro: React.FC<WinterArcIntroProps> = ({
     );
   };
 
-  const [justUpdatedSkip] = useState<boolean>(() => consumeSkipIntroAfterPwaUpdate());
+  const [justUpdatedSkip] = useState<boolean>(
+    () => consumeSkipIntroAfterPwaUpdate() || hasFreshResumeSession()
+  );
 
   const [minTimeElapsed, setMinTimeElapsed] = useState<boolean>(
     () => isInstantSkipParam() || prefersReducedMotion() || justUpdatedSkip

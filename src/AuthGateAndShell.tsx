@@ -41,6 +41,12 @@ import { compareDateDirection, type DayDirection } from './utils/dayTransition';
 import { hasRecentPwaUpdateHandoff } from './utils/pwaAutoUpdate';
 import { getBrowserLocalPreviewMode } from './utils/previewAuth';
 import {
+  hasFreshResumeSession,
+  readStoredResumeSession,
+  startScreenWakeLockKeepAlive,
+  writeStoredResumeSession,
+} from './utils/sessionKeepAlive';
+import {
   buildSettingsPatchForEnabledTabs,
   getMobileNavGridColsClass,
   isTabVisible,
@@ -158,7 +164,8 @@ function isIntroSkippedViaUrl(): boolean {
 function preloadAllChunksInBatches(): Promise<void> {
   if (allChunksLoaded) return Promise.resolve();
   if (!preloadPromise) {
-    const gapMs = isIntroSkippedViaUrl() || hasRecentPwaUpdateHandoff() ? 0 : 420;
+    const gapMs =
+      isIntroSkippedViaUrl() || hasRecentPwaUpdateHandoff() || hasFreshResumeSession() ? 0 : 420;
     preloadPromise = (async () => {
       if (gapMs > 0) await waitBatchGap(120);
       for (let i = 0; i < CHUNK_BATCHES.length; i += 1) {
@@ -252,19 +259,40 @@ export const AuthGateAndShell: React.FC = () => {
   const { user, authReady, dataReady, profile, settings, syncNote, saveSettings } = useGymData();
   const isOnline = useOnlineStatus();
 
-  const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const initialResumeRef = useRef(readStoredResumeSession());
+  const scrollRestoredRef = useRef(false);
+
+  const [activeTab, setActiveTab] = useState<TabId>(
+    () => initialResumeRef.current?.activeTab ?? 'dashboard'
+  );
+  const activeTabRef = useRef<TabId>(activeTab);
+  activeTabRef.current = activeTab;
   const [navDirection, setNavDirection] = useState<number>(0);
-  const [selectedDate, setSelectedDate] = useState<string>(() => toLocalDateKey());
+  const [selectedDate, setSelectedDate] = useState<string>(
+    () => initialResumeRef.current?.selectedDate ?? toLocalDateKey()
+  );
   const selectedDateRef = useRef<string>(selectedDate);
   selectedDateRef.current = selectedDate;
   const [dateDirection, setDateDirection] = useState<DayDirection>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [introPhase, setIntroPhase] = useState<'assemble' | 'zoom' | 'done'>('assemble');
+  const [introPhase, setIntroPhase] = useState<'assemble' | 'zoom' | 'done'>(() =>
+    initialResumeRef.current !== null || isIntroSkippedViaUrl() ? 'done' : 'assemble'
+  );
   const [chunksReady, setChunksReady] = useState<boolean>(() => allChunksLoaded);
   const [, setChunkTick] = useState<number>(0);
 
+  // Keep screen awake while the app is open & visible so mobile OS does not sleep or discard active sessions/timers
+  useEffect(() => {
+    return startScreenWakeLockKeepAlive();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
+    if (activeTabRef.current !== 'dashboard') {
+      ensureTabChunkLoaded(activeTabRef.current, () => {
+        if (!cancelled) setChunkTick((n) => n + 1);
+      });
+    }
     void preloadAllChunksInBatches().then(() => {
       if (!cancelled) {
         setChunksReady(true);
@@ -274,6 +302,73 @@ export const AuthGateAndShell: React.FC = () => {
       cancelled = true;
     };
   }, []);
+
+  // Persist active tab, date, and scroll position so backgrounded mobile tabs resume seamlessly without losing place
+  useEffect(() => {
+    if (!authReady || !user || !dataReady) return;
+    const persistNow = () => {
+      writeStoredResumeSession({
+        activeTab: activeTabRef.current,
+        selectedDate: selectedDateRef.current,
+        scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+        updatedAtMs: Date.now(),
+      });
+    };
+
+    persistNow();
+
+    let scrollTimer: number | null = null;
+    const onScroll = () => {
+      if (scrollTimer !== null) return;
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        persistNow();
+      }, 300);
+    };
+    const onHide = () => {
+      if (scrollTimer !== null) {
+        window.clearTimeout(scrollTimer);
+        scrollTimer = null;
+      }
+      persistNow();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        onHide();
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('freeze', onHide);
+
+    return () => {
+      if (scrollTimer !== null) window.clearTimeout(scrollTimer);
+      window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('freeze', onHide);
+    };
+  }, [authReady, user, dataReady, activeTab, selectedDate]);
+
+  // Restore saved scroll position once after a background discard/reload finishes mounting
+  useEffect(() => {
+    if (scrollRestoredRef.current) return;
+    const saved = initialResumeRef.current;
+    if (!saved || saved.scrollY <= 0) {
+      scrollRestoredRef.current = true;
+      return;
+    }
+    if (!authReady || !user || !dataReady || !chunksReady) return;
+    scrollRestoredRef.current = true;
+    const targetY = saved.scrollY;
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      });
+    });
+  }, [authReady, user, dataReady, chunksReady]);
 
   const handleChangeDate = (nextDate: string) => {
     const current = selectedDateRef.current;
@@ -467,6 +562,7 @@ export const AuthGateAndShell: React.FC = () => {
 
   // Redirect back to Dashboard if the currently active tab is hidden from Settings
   useEffect(() => {
+    if (!settings) return;
     if (!isTabVisible(settings, activeTab)) {
       setActiveTab('dashboard');
     }

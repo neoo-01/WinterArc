@@ -69,31 +69,72 @@ function loadStoredBrahmaTimer(defaultMinutes: number): BrahmaTimerSnapshot {
   return createIdleBrahmaTimer(defaultMinutes);
 }
 
-function playGentleBrahmaChime(): void {
+let sharedBrahmaAudioCtx: AudioContext | null = null;
+
+function getOrCreateBrahmaAudioCtx(): AudioContext | null {
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const notes = [528, 660];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.28);
-      gain.gain.setValueAtTime(0.0001, now + idx * 0.28);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.28 + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.28 + 1.3);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.28);
-      osc.stop(now + idx * 0.28 + 1.35);
-    });
-    window.setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 2000);
+    if (!AudioCtx) return null;
+    if (!sharedBrahmaAudioCtx || sharedBrahmaAudioCtx.state === 'closed') {
+      sharedBrahmaAudioCtx = new AudioCtx();
+    }
+    return sharedBrahmaAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function unlockBrahmaAudioContext(): void {
+  try {
+    const ctx = getOrCreateBrahmaAudioCtx();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+  } catch {
+    // Ignore audio unlock errors
+  }
+}
+
+function saveStoredBrahmaTimer(snap: BrahmaTimerSnapshot): void {
+  try {
+    if (snap.status === 'idle') {
+      window.localStorage.removeItem(BRAHMA_TIMER_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(BRAHMA_TIMER_STORAGE_KEY, JSON.stringify(snap));
+    }
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+}
+
+function playGentleBrahmaChime(): void {
+  try {
+    const ctx = getOrCreateBrahmaAudioCtx();
+    if (!ctx) return;
+    const schedule = () => {
+      const now = ctx.currentTime;
+      const notes = [528, 660];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.28);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.28);
+        gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.28 + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.28 + 1.3);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.28);
+        osc.stop(now + idx * 0.28 + 1.35);
+      });
+    };
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(schedule).catch(() => {});
+    } else {
+      schedule();
+    }
   } catch {
     // Ignore autoplay-blocked audio contexts
   }
@@ -183,17 +224,29 @@ export const NaamJapTab: React.FC<NaamJapTabProps> = ({
     );
   }, [defaultBrahmaMinutes]);
 
+  const brahmaTimerRef = useRef(brahmaTimer);
+  brahmaTimerRef.current = brahmaTimer;
+
   useEffect(() => {
-    try {
-      if (brahmaTimer.status === 'idle') {
-        window.localStorage.removeItem(BRAHMA_TIMER_STORAGE_KEY);
-      } else {
-        window.localStorage.setItem(BRAHMA_TIMER_STORAGE_KEY, JSON.stringify(brahmaTimer));
-      }
-    } catch {
-      // Ignore storage quota/privacy mode errors
-    }
+    saveStoredBrahmaTimer(brahmaTimer);
   }, [brahmaTimer]);
+
+  useEffect(() => {
+    const flushTimer = () => {
+      saveStoredBrahmaTimer(brahmaTimerRef.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushTimer();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushTimer);
+    document.addEventListener('freeze', flushTimer);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushTimer);
+      document.removeEventListener('freeze', flushTimer);
+    };
+  }, []);
 
   useEffect(() => {
     if (brahmaTimer.status === 'completed' && prevTimerStatusRef.current === 'running') {
@@ -212,7 +265,12 @@ export const NaamJapTab: React.FC<NaamJapTabProps> = ({
       lastWholeSec = remSec;
       setTimerNowMs(now);
       if (remSec <= 0) {
-        setBrahmaTimer((prev) => reconcileBrahmaTimer(prev, now));
+        setBrahmaTimer((prev) => {
+          const reconciled = reconcileBrahmaTimer(prev, now);
+          brahmaTimerRef.current = reconciled;
+          saveStoredBrahmaTimer(reconciled);
+          return reconciled;
+        });
       }
     };
     sync();
@@ -220,10 +278,15 @@ export const NaamJapTab: React.FC<NaamJapTabProps> = ({
     const onVisibility = () => {
       if (document.visibilityState === 'visible') sync();
     };
+    const onResume = () => sync();
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onResume);
+    window.addEventListener('focus', onResume);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onResume);
+      window.removeEventListener('focus', onResume);
     };
   }, [brahmaTimer.status, brahmaTimer.endTimeMs]);
 
@@ -302,9 +365,13 @@ export const NaamJapTab: React.FC<NaamJapTabProps> = ({
   );
 
   const handleStartBrahmaSession = () => {
+    unlockBrahmaAudioContext();
     const now = Date.now();
+    const nextSnap = startBrahmaTimer(sessionMins, now);
+    brahmaTimerRef.current = nextSnap;
+    saveStoredBrahmaTimer(nextSnap);
     setTimerNowMs(now);
-    setBrahmaTimer(startBrahmaTimer(sessionMins, now));
+    setBrahmaTimer(nextSnap);
     // Starting a live session on today automatically marks today as Yes so you don't tap twice
     if (selectedDate === todayKey && latestDayLogRef.current.brahmaMuhurat !== 'yes') {
       handleSetBrahmaStatus('yes');
@@ -312,16 +379,24 @@ export const NaamJapTab: React.FC<NaamJapTabProps> = ({
   };
 
   const handlePauseOrResumeBrahma = () => {
+    unlockBrahmaAudioContext();
     const now = Date.now();
     setTimerNowMs(now);
-    setBrahmaTimer((prev) =>
-      prev.status === 'running' ? pauseBrahmaTimer(prev, now) : resumeBrahmaTimer(prev, now)
-    );
+    setBrahmaTimer((prev) => {
+      const next =
+        prev.status === 'running' ? pauseBrahmaTimer(prev, now) : resumeBrahmaTimer(prev, now);
+      brahmaTimerRef.current = next;
+      saveStoredBrahmaTimer(next);
+      return next;
+    });
   };
 
   const handleResetBrahmaTimer = () => {
+    const next = createIdleBrahmaTimer(sessionMins);
+    brahmaTimerRef.current = next;
+    saveStoredBrahmaTimer(next);
     setTimerNowMs(Date.now());
-    setBrahmaTimer(createIdleBrahmaTimer(sessionMins));
+    setBrahmaTimer(next);
   };
 
   const brahmaRemainingMs = computeBrahmaRemainingMs(brahmaTimer, timerNowMs);

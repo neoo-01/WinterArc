@@ -931,6 +931,10 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const pendingWorkoutWritesRef = useRef<
     Map<string, { timer: number; uid: string; docData: WorkoutLog }>
   >(new Map());
+  const pendingNaamJapWritesRef = useRef<
+    Map<string, { seq: number; docData: NaamJapDayLog }>
+  >(new Map());
+  const nextNaamJapWriteSeqRef = useRef(0);
   const hasLoadedSettings = settings !== null;
 
   // Sync theme and palette gradient customization to DOM:
@@ -1275,6 +1279,12 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         (snap) => {
           const map: Record<string, WorkoutLog> = {};
           for (const d of snap.docs) map[d.id] = d.data() as WorkoutLog;
+          // Preserve any locally edited workouts waiting in the debounce queue so background reconnects never clobber recent edits
+          for (const [dateKey, pending] of pendingWorkoutWritesRef.current.entries()) {
+            if (pending.uid === uid) {
+              map[dateKey] = pending.docData;
+            }
+          }
           setWorkouts(map);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/workouts`)
@@ -1372,6 +1382,12 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         (snap) => {
           const map: Record<string, NaamJapDayLog> = {};
           for (const d of snap.docs) map[d.id] = d.data() as NaamJapDayLog;
+          // Preserve in-flight local mala taps so background reconnect snapshots never snap the counter backward
+          for (const [dateKey, pending] of pendingNaamJapWritesRef.current.entries()) {
+            if (pending.docData.uid === uid) {
+              map[dateKey] = pending.docData;
+            }
+          }
           setNaamJapLogs(map);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/naamJapLogs`)
@@ -1637,9 +1653,11 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('freeze', onPageHide);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('freeze', onPageHide);
       void flushPendingWorkoutWrites();
     };
   }, [flushPendingWorkoutWrites, isDemoMode]);
@@ -2162,7 +2180,16 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return next;
       });
       if (!isDemoMode) {
-        await writeDocSafe(['users', user.uid, 'naamJapLogs', docData.date], docData);
+        const seq = ++nextNaamJapWriteSeqRef.current;
+        pendingNaamJapWritesRef.current.set(docData.date, { seq, docData });
+        try {
+          await writeDocSafe(['users', user.uid, 'naamJapLogs', docData.date], docData);
+        } finally {
+          const currentPending = pendingNaamJapWritesRef.current.get(docData.date);
+          if (currentPending?.seq === seq) {
+            pendingNaamJapWritesRef.current.delete(docData.date);
+          }
+        }
       }
     },
     [user, isDemoMode, persistDemoState, writeDocSafe]

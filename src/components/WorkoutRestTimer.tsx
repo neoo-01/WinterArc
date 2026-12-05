@@ -192,11 +192,33 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   const dockWrapRef = useRef<HTMLDivElement | null>(null);
   const completedHandledRef = useRef(Boolean(initialRestoredRef.current?.completed));
   const lastTriggerIdRef = useRef<number>(trigger?.id ?? 0);
+  const snapshotRef = useRef<RestTimerSnapshot | null>(snapshot);
+  snapshotRef.current = snapshot;
 
-  // Persist active/paused/completed countdown so switching tabs never loses rest progress
+  // Persist active/paused/completed countdown so switching tabs or backgrounding never loses rest progress
   useEffect(() => {
     writeStoredActiveState(snapshot);
   }, [snapshot]);
+
+  // Immediately flush timer state when page backgrounds, freezes, or enters bfcache
+  useEffect(() => {
+    const flushNow = () => {
+      writeStoredActiveState(snapshotRef.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushNow();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('freeze', flushNow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('freeze', flushNow);
+    };
+  }, []);
 
   useEffect(() => {
     let rafId = 0;
@@ -250,10 +272,13 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
         updatePrefs({ defaultSeconds: clamped });
       }
       const now = Date.now();
+      const nextSnap = startRestTimerState(clamped, now);
       completedHandledRef.current = false;
+      snapshotRef.current = nextSnap;
+      writeStoredActiveState(nextSnap);
       setCompleted(false);
       setNowMs(now);
-      setSnapshot(startRestTimerState(clamped, now));
+      setSnapshot(nextSnap);
     },
     [updatePrefs]
   );
@@ -316,10 +341,15 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     const onVisible = () => {
       if (document.visibilityState === 'visible') tick();
     };
+    const onResume = () => tick();
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', onResume);
+    window.addEventListener('focus', onResume);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', onResume);
+      window.removeEventListener('focus', onResume);
     };
   }, [snapshot, prefs.soundEnabled]);
 
@@ -329,9 +359,15 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     const now = Date.now();
     setNowMs(now);
     if (snapshot.running) {
-      setSnapshot(pauseRestTimerState(snapshot, now));
+      const next = pauseRestTimerState(snapshot, now);
+      snapshotRef.current = next;
+      writeStoredActiveState(next);
+      setSnapshot(next);
     } else if (snapshot.pausedRemainingMs > 0) {
-      setSnapshot(resumeRestTimerState(snapshot, now));
+      const next = resumeRestTimerState(snapshot, now);
+      snapshotRef.current = next;
+      writeStoredActiveState(next);
+      setSnapshot(next);
     }
   };
 
@@ -348,6 +384,8 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
       completedHandledRef.current = true;
       setCompleted(true);
     }
+    snapshotRef.current = next;
+    writeStoredActiveState(next);
     setSnapshot(next);
   };
 
@@ -357,6 +395,8 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
 
   const handleDismiss = () => {
     completedHandledRef.current = false;
+    snapshotRef.current = null;
+    writeStoredActiveState(null);
     setCompleted(false);
     setSnapshot(null);
     setQuickMenuOpen(false);

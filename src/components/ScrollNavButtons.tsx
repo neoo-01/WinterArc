@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowDown, ArrowRight, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus } from 'lucide-react';
 import type { TabId } from '../types';
 import {
   DEFAULT_EXERCISE_SCROLL_OFFSET_PX,
+  INSERT_EXERCISE_AFTER_EVENT,
+  type InsertExerciseAfterDetail,
+  type LastExerciseJump,
   computeExerciseScrollTop,
+  findCurrentExerciseIndex,
   resolveNextExerciseJump,
+  resolvePrevExerciseJump,
 } from '../utils/exerciseNavigation';
 
 interface ScrollNavButtonsProps {
@@ -18,6 +23,7 @@ interface JumpFeedback {
   total: number;
   name: string;
   wrapped: boolean;
+  direction: 'next' | 'prev';
 }
 
 export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab }) => {
@@ -27,10 +33,13 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
     atBottom: false,
   });
   const [exerciseCount, setExerciseCount] = useState(0);
-  const [jumpPulse, setJumpPulse] = useState(0);
+  const [hasActiveWorkout, setHasActiveWorkout] = useState(false);
+  const [nextPulse, setNextPulse] = useState(0);
+  const [prevPulse, setPrevPulse] = useState(0);
+  const [addPulse, setAddPulse] = useState(0);
   const [jumpFeedback, setJumpFeedback] = useState<JumpFeedback | null>(null);
 
-  const lastJumpRef = useRef<{ index: number; timestamp: number } | null>(null);
+  const lastJumpRef = useRef<LastExerciseJump | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const pulseCleanupRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
 
@@ -65,9 +74,14 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
 
       if (activeTab === 'workout') {
         const count = document.querySelectorAll('[data-exercise-card]').length;
+        const activeSessionPresent = Boolean(
+          document.querySelector('[data-workout-active-session="true"]')
+        );
         setExerciseCount((prev) => (prev === count ? prev : count));
+        setHasActiveWorkout((prev) => (prev === activeSessionPresent ? prev : activeSessionPresent));
       } else {
         setExerciseCount((prev) => (prev === 0 ? prev : 0));
+        setHasActiveWorkout((prev) => (prev ? false : prev));
       }
     };
 
@@ -139,40 +153,12 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
     });
   };
 
-  const handleNextExercise = () => {
-    const cards = getExerciseCards();
-    if (cards.length === 0) return;
-
-    const now = Date.now();
-    const tops = cards.map((card) => card.getBoundingClientRect().top);
-    const target = resolveNextExerciseJump(
-      tops,
-      lastJumpRef.current,
-      now,
-      DEFAULT_EXERCISE_SCROLL_OFFSET_PX
-    );
-    if (!target) return;
-
-    const targetEl = cards[target.targetIndex];
-    if (!targetEl) return;
-
-    lastJumpRef.current = { index: target.targetIndex, timestamp: now };
-    setJumpPulse((prev) => prev + 1);
-
-    const targetScrollY = computeExerciseScrollTop(
-      window.scrollY,
-      tops[target.targetIndex],
-      DEFAULT_EXERCISE_SCROLL_OFFSET_PX
-    );
-    scrollToPos(targetScrollY);
-
-    // Trigger clean arrival focus pulse on the destination exercise card
+  const focusExerciseCard = useCallback((targetEl: HTMLElement) => {
     if (pulseCleanupRef.current) {
       window.clearTimeout(pulseCleanupRef.current.timer);
       pulseCleanupRef.current.el.classList.remove('wa-exercise-focus-pulse');
       pulseCleanupRef.current = null;
     }
-    // Force reflow if re-triggering on the same card
     void targetEl.offsetWidth;
     targetEl.classList.add('wa-exercise-focus-pulse');
     const cleanupTimer = window.setTimeout(() => {
@@ -182,9 +168,50 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
       }
     }, 860);
     pulseCleanupRef.current = { el: targetEl, timer: cleanupTimer };
+  }, []);
 
-    // Show brief kinetic label to the left of the button confirming destination
-    const rawName = targetEl.getAttribute('aria-label')?.trim() || `Exercise ${target.targetIndex + 1}`;
+  const jumpExercise = (direction: 'next' | 'prev') => {
+    const cards = getExerciseCards();
+    if (cards.length === 0) return;
+
+    const now = Date.now();
+    const tops = cards.map((card) => card.getBoundingClientRect().top);
+    const target =
+      direction === 'next'
+        ? resolveNextExerciseJump(
+            tops,
+            lastJumpRef.current,
+            now,
+            DEFAULT_EXERCISE_SCROLL_OFFSET_PX
+          )
+        : resolvePrevExerciseJump(
+            tops,
+            lastJumpRef.current,
+            now,
+            DEFAULT_EXERCISE_SCROLL_OFFSET_PX
+          );
+    if (!target) return;
+
+    const targetEl = cards[target.targetIndex];
+    if (!targetEl) return;
+
+    lastJumpRef.current = { index: target.targetIndex, timestamp: now };
+    if (direction === 'next') {
+      setNextPulse((prev) => prev + 1);
+    } else {
+      setPrevPulse((prev) => prev + 1);
+    }
+
+    const targetScrollY = computeExerciseScrollTop(
+      window.scrollY,
+      tops[target.targetIndex],
+      DEFAULT_EXERCISE_SCROLL_OFFSET_PX
+    );
+    scrollToPos(targetScrollY);
+    focusExerciseCard(targetEl);
+
+    const rawName =
+      targetEl.getAttribute('aria-label')?.trim() || `Exercise ${target.targetIndex + 1}`;
     const nextFeedbackId = now;
     setJumpFeedback({
       id: nextFeedbackId,
@@ -192,6 +219,7 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
       total: target.total,
       name: rawName,
       wrapped: target.wrapped,
+      direction,
     });
     if (feedbackTimerRef.current !== null) {
       window.clearTimeout(feedbackTimerRef.current);
@@ -201,12 +229,37 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
     }, 1600);
   };
 
-  const showNextExerciseBtn = activeTab === 'workout' && exerciseCount >= 2;
+  const handleAddExerciseAfterSelected = () => {
+    setAddPulse((prev) => prev + 1);
+    const cards = getExerciseCards();
+    const now = Date.now();
+    const tops = cards.map((card) => card.getBoundingClientRect().top);
+    const currentIndex = findCurrentExerciseIndex(
+      tops,
+      lastJumpRef.current,
+      now,
+      DEFAULT_EXERCISE_SCROLL_OFFSET_PX
+    );
+    const currentName =
+      currentIndex !== null
+        ? cards[currentIndex]?.getAttribute('aria-label')?.trim() ||
+          `Exercise ${currentIndex + 1}`
+        : null;
+
+    const detail: InsertExerciseAfterDetail = {
+      afterIndex: currentIndex,
+      afterName: currentName,
+    };
+    window.dispatchEvent(new CustomEvent<InsertExerciseAfterDetail>(INSERT_EXERCISE_AFTER_EVENT, { detail }));
+  };
+
+  const showExerciseNavBtns = activeTab === 'workout' && exerciseCount >= 2;
+  const showAddExerciseBtn = activeTab === 'workout' && hasActiveWorkout;
 
   return (
     <div
       data-floating-dock="true"
-      className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-[45] flex flex-col items-end gap-2.5 pointer-events-none"
+      className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-[45] flex flex-col items-end gap-2 pointer-events-none"
     >
       <div
         id="floating-dock-top-slot"
@@ -214,26 +267,37 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
       />
 
       <AnimatePresence>
-        {showNextExerciseBtn && (
+        {showExerciseNavBtns && (
           <motion.div
-            key="next-exercise-control"
+            key="exercise-jump-controls"
             initial={{ opacity: 0, y: 12, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.9 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto relative flex items-center"
+            className="pointer-events-auto relative flex flex-col items-end gap-2"
           >
+            {/* Single unified HUD chip that glides smoothly between Next (→) and Previous (←) */}
             <AnimatePresence>
               {jumpFeedback && (
                 <motion.div
                   key="next-exercise-hud"
                   data-next-exercise-feedback="true"
-                  initial={{ opacity: 0, x: 10, scale: 0.95 }}
-                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  initial={{
+                    opacity: 0,
+                    x: 10,
+                    y: jumpFeedback.direction === 'prev' ? 52 : 4,
+                    scale: 0.95,
+                  }}
+                  animate={{
+                    opacity: 1,
+                    x: 0,
+                    y: jumpFeedback.direction === 'prev' ? 52 : 4,
+                    scale: 1,
+                  }}
                   exit={{ opacity: 0, x: 6, scale: 0.97 }}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
                   aria-live="polite"
-                  className="pointer-events-none absolute right-[calc(100%+0.5rem)] flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm px-2.5 py-1.5 shadow-sm"
+                  className="pointer-events-none absolute top-0 right-[calc(100%+0.5rem)] flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm px-2.5 py-1.5 shadow-sm"
                 >
                   <span className="text-[11px] font-semibold tabular-nums text-[var(--accent-ink)]">
                     {jumpFeedback.index}/{jumpFeedback.total}
@@ -245,10 +309,11 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
               )}
             </AnimatePresence>
 
+            {/* Next Exercise (→) */}
             <motion.button
               type="button"
               data-next-exercise-btn="true"
-              onClick={handleNextExercise}
+              onClick={() => jumpExercise('next')}
               whileHover={{ scale: 1.04 }}
               whileTap={{ scale: 0.9 }}
               transition={{ type: 'spring', stiffness: 460, damping: 28 }}
@@ -257,9 +322,9 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
               className="group relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-sm glow-btn hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] hover:border-[var(--accent)] flex items-center justify-center cursor-pointer overflow-hidden"
             >
               <AnimatePresence>
-                {jumpPulse > 0 && (
+                {nextPulse > 0 && (
                   <motion.span
-                    key={`ring-${jumpPulse}`}
+                    key={`next-ring-${nextPulse}`}
                     initial={{ scale: 0.4, opacity: 0.45 }}
                     animate={{ scale: 1.85, opacity: 0 }}
                     exit={{ opacity: 0 }}
@@ -270,8 +335,8 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
                 )}
               </AnimatePresence>
               <motion.span
-                key={`arrow-${jumpPulse}`}
-                initial={jumpPulse > 0 ? { x: -10, opacity: 0 } : false}
+                key={`next-arrow-${nextPulse}`}
+                initial={nextPulse > 0 ? { x: -10, opacity: 0 } : false}
                 animate={{ x: 0, opacity: 1 }}
                 transition={{ type: 'spring', stiffness: 480, damping: 24 }}
                 className="relative z-10 flex items-center justify-center transition-transform duration-150 group-hover:translate-x-0.5"
@@ -279,7 +344,87 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
                 <ArrowRight className="w-4 h-4" strokeWidth={2} />
               </motion.span>
             </motion.button>
+
+            {/* Previous Exercise (←) directly below Next */}
+            <motion.button
+              type="button"
+              data-prev-exercise-btn="true"
+              onClick={() => jumpExercise('prev')}
+              whileHover={{ scale: 1.04 }}
+              whileTap={{ scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+              aria-label="Previous exercise"
+              title="Previous exercise"
+              className="group relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-sm glow-btn hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] hover:border-[var(--accent)] flex items-center justify-center cursor-pointer overflow-hidden"
+            >
+              <AnimatePresence>
+                {prevPulse > 0 && (
+                  <motion.span
+                    key={`prev-ring-${prevPulse}`}
+                    initial={{ scale: 0.4, opacity: 0.45 }}
+                    animate={{ scale: 1.85, opacity: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-2xl bg-[var(--accent)]"
+                  />
+                )}
+              </AnimatePresence>
+              <motion.span
+                key={`prev-arrow-${prevPulse}`}
+                initial={prevPulse > 0 ? { x: 10, opacity: 0 } : false}
+                animate={{ x: 0, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 480, damping: 24 }}
+                className="relative z-10 flex items-center justify-center transition-transform duration-150 group-hover:-translate-x-0.5"
+              >
+                <ArrowLeft className="w-4 h-4" strokeWidth={2} />
+              </motion.span>
+            </motion.button>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Add New Exercise After Selected (+) directly below Next & Previous */}
+      <AnimatePresence>
+        {showAddExerciseBtn && (
+          <motion.button
+            key="add-exercise-after-control"
+            type="button"
+            data-add-exercise-after-btn="true"
+            initial={{ opacity: 0, y: 12, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.9 }}
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.9 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+            onClick={handleAddExerciseAfterSelected}
+            aria-label="Add exercise after current"
+            title="Add exercise after current"
+            className="pointer-events-auto group relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border border-[var(--accent-ink)]/40 bg-[var(--surface)] text-[var(--accent-ink)] shadow-sm glow-btn hover:bg-[var(--bg)] hover:border-[var(--accent-ink)] flex items-center justify-center cursor-pointer overflow-hidden"
+          >
+            <AnimatePresence>
+              {addPulse > 0 && (
+                <motion.span
+                  key={`add-ring-${addPulse}`}
+                  initial={{ scale: 0.4, opacity: 0.45 }}
+                  animate={{ scale: 1.85, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-2xl bg-[var(--accent)]"
+                />
+              )}
+            </AnimatePresence>
+            <motion.span
+              key={`add-plus-${addPulse}`}
+              initial={addPulse > 0 ? { rotate: -90, scale: 0.7 } : false}
+              animate={{ rotate: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 480, damping: 22 }}
+              className="relative z-10 flex items-center justify-center transition-transform duration-150 group-hover:rotate-90"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.2} />
+            </motion.span>
+          </motion.button>
         )}
       </AnimatePresence>
 
