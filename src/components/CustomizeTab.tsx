@@ -106,38 +106,53 @@ export const CustomizeTab: React.FC = () => {
       {/* Theme Mode */}
       <section className="surface-card border border-[var(--border)] p-5 space-y-3">
         <h2 className="text-sm font-semibold">Appearance</h2>
-        <div className="grid grid-cols-3 gap-2.5">
-          {(
-            [
-              { id: 'light', label: 'Light' },
-              { id: 'dark', label: 'Dark' },
-              { id: 'system', label: 'Device' },
-            ] as const
-          ).map((mode) => {
-            const active = currentTheme === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                onClick={() => saveSettings({ theme: mode.id })}
-                className={`relative h-11 rounded-xl border text-xs font-medium cursor-pointer transition-colors overflow-hidden ${
-                  active
-                    ? 'border-[var(--accent)] text-[var(--accent-fg)]'
-                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent-ink)]'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="customize-theme-pill"
-                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                    className="absolute inset-0 accent-fill"
-                  />
-                )}
-                <span className="relative z-10">{mode.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {(() => {
+          const modes = [
+            { id: 'light', label: 'Light' },
+            { id: 'dark', label: 'Dark' },
+            { id: 'system', label: 'Device' },
+          ] as const;
+          const activeIndex = Math.max(
+            0,
+            modes.findIndex((m) => m.id === currentTheme)
+          );
+          return (
+            <div
+              role="radiogroup"
+              aria-label="Appearance"
+              data-segmented-track="theme"
+              className="relative grid grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 overflow-hidden transition-colors duration-200"
+            >
+              <div aria-hidden="true" className="pointer-events-none absolute inset-1">
+                <motion.div
+                  initial={false}
+                  animate={{ x: `${activeIndex * 100}%` }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 38, mass: 0.85 }}
+                  className="h-full w-1/3 rounded-lg accent-fill will-change-transform"
+                />
+              </div>
+              {modes.map((mode) => {
+                const active = currentTheme === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => saveSettings({ theme: mode.id })}
+                    className={`relative z-10 h-9 rounded-lg text-xs font-medium cursor-pointer transition-colors duration-200 ${
+                      active
+                        ? 'text-[var(--accent-fg)]'
+                        : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
       </section>
 
       {/* Palette Gradients */}
@@ -361,36 +376,51 @@ export const CustomizeTab: React.FC = () => {
       {/* Corner Radius */}
       <section className="surface-card border border-[var(--border)] p-5 space-y-3">
         <h2 className="text-sm font-semibold">Corner roundness</h2>
-        <div className="grid grid-cols-3 gap-2.5">
-          {[
+        {(() => {
+          const radiusOpts = [
             { label: 'Crisp (8px)', value: 8 },
             { label: 'Balanced (12px)', value: 12 },
             { label: 'Soft (16px)', value: 16 },
-          ].map((opt) => {
-            const active = currentRadius === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => saveSettings({ cardRadius: opt.value })}
-                className={`relative h-11 rounded-xl border text-xs font-medium cursor-pointer transition-colors overflow-hidden ${
-                  active
-                    ? 'border-[var(--accent)] text-[var(--accent-fg)]'
-                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent-ink)]'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="customize-radius-pill"
-                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                    className="absolute inset-0 accent-fill"
-                  />
-                )}
-                <span className="relative z-10">{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
+          ] as const;
+          const matchedIndex = radiusOpts.findIndex((opt) => opt.value === currentRadius);
+          const activeIndex = matchedIndex >= 0 ? matchedIndex : 1;
+          return (
+            <div
+              role="radiogroup"
+              aria-label="Corner roundness"
+              data-segmented-track="radius"
+              className="relative grid grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 overflow-hidden transition-colors duration-200"
+            >
+              <div aria-hidden="true" className="pointer-events-none absolute inset-1">
+                <motion.div
+                  initial={false}
+                  animate={{ x: `${activeIndex * 100}%` }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 38, mass: 0.85 }}
+                  className="h-full w-1/3 rounded-lg accent-fill will-change-transform"
+                />
+              </div>
+              {radiusOpts.map((opt) => {
+                const active = currentRadius === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => saveSettings({ cardRadius: opt.value })}
+                    className={`relative z-10 h-9 rounded-lg text-xs font-medium cursor-pointer transition-colors duration-200 ${
+                      active
+                        ? 'text-[var(--accent-fg)]'
+                        : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
       </section>
     </div>
   );

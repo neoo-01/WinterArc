@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   CornerDownRight,
   GripVertical,
@@ -141,6 +142,7 @@ export interface SortableExerciseCardProps {
   copyEntranceIndex: number | null;
   onExpandNote: (exerciseId: string) => void;
   onMove: (fromIdx: number, toIdx: number) => void;
+  onSwapExercise: (exIdx: number) => void;
   onResetSets: (exIdx: number) => void;
   onRemoveExercise: (exIdx: number) => void;
   onAddSet: (exIdx: number) => void;
@@ -177,6 +179,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
     copyEntranceIndex,
     onExpandNote,
     onMove,
+    onSwapExercise,
     onResetSets,
     onRemoveExercise,
     onAddSet,
@@ -244,7 +247,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
             : 'border-[var(--border)]'
         }`}
       >
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -262,9 +265,9 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
               size="sm"
             />
 
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h2 className="text-base font-semibold truncate">{ex.name}</h2>
-              <p className="text-xs text-[var(--muted)] tabular-nums">
+              <p className="text-xs text-[var(--muted)] tabular-nums truncate">
                 {lastTime
                   ? `Last time: ${formatSetSummary(lastTime, unit, logMode)}`
                   : `${ex.category} · ${
@@ -274,49 +277,66 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
             </div>
           </div>
 
-          <div className="flex items-center gap-0.5 shrink-0">
-            {totalCount > 1 && (
-              <>
-                <button
-                  type="button"
-                  disabled={exIdx === 0}
-                  onClick={() => onMove(exIdx, exIdx - 1)}
-                  aria-label={`Move ${ex.name} up`}
-                  title="Move up"
-                  className="h-9 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
-                >
-                  <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.7} />
-                </button>
-                <button
-                  type="button"
-                  disabled={exIdx === totalCount - 1}
-                  onClick={() => onMove(exIdx, exIdx + 1)}
-                  aria-label={`Move ${ex.name} down`}
-                  title="Move down"
-                  className="h-9 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
-                >
-                  <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.7} />
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => onResetSets(exIdx)}
-              aria-label={`Reset sets for ${ex.name}`}
-              title="Reset sets"
-              className="h-9 px-2 rounded-xl flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
-              <span className="hidden sm:inline">Reset</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onRemoveExercise(exIdx)}
-              aria-label={`Remove ${ex.name} from workout`}
-              className="h-9 w-9 rounded-xl flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" strokeWidth={1.6} />
-            </button>
+          <div className="flex items-center justify-between sm:justify-end gap-1 pl-10 sm:pl-0 shrink-0">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-swap-exercise-btn="true"
+                onClick={() => onSwapExercise(exIdx)}
+                aria-label={`Swap ${ex.name}`}
+                title="Swap exercise"
+                className="h-8 sm:h-9 px-2.5 sm:px-2 rounded-xl border border-[var(--border)] sm:border-transparent bg-[var(--bg)] sm:bg-transparent flex items-center gap-1.5 sm:gap-1 text-xs font-medium text-[var(--text)] sm:text-[var(--muted)] hover:text-[var(--accent-ink)] hover:border-[var(--accent-ink)]/50 sm:hover:border-transparent hover:bg-[var(--bg)] transition-colors cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--accent-ink)] sm:text-current" strokeWidth={1.75} />
+                <span>Swap</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onResetSets(exIdx)}
+                aria-label={`Reset sets for ${ex.name}`}
+                title="Reset sets"
+                className="h-8 sm:h-9 px-2 rounded-xl flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                <span>Reset</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-0.5">
+              {totalCount > 1 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={exIdx === 0}
+                    onClick={() => onMove(exIdx, exIdx - 1)}
+                    aria-label={`Move ${ex.name} up`}
+                    title="Move up"
+                    className="h-8 w-8 sm:h-9 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.7} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exIdx === totalCount - 1}
+                    onClick={() => onMove(exIdx, exIdx + 1)}
+                    aria-label={`Move ${ex.name} down`}
+                    title="Move down"
+                    className="h-8 w-8 sm:h-9 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.7} />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => onRemoveExercise(exIdx)}
+                aria-label={`Remove ${ex.name} from workout`}
+                title="Remove exercise"
+                className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] hover:bg-[var(--bg)] transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" strokeWidth={1.6} />
+              </button>
+            </div>
           </div>
         </div>
 

@@ -459,7 +459,6 @@ const MagneticVisualTile: React.FC<{
   const visualBoxRef = useRef<HTMLDivElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
   const frostVeilRef = useRef<HTMLDivElement | null>(null);
-  const rimRef = useRef<HTMLDivElement | null>(null);
   const touchHoveringRef = useRef(false);
   const appliedRateRef = useRef(1);
   const tapTimerRef = useRef<number | null>(null);
@@ -477,33 +476,28 @@ const MagneticVisualTile: React.FC<{
       const card = cardRef.current;
       const sheen = sheenRef.current;
       const frostVeil = frostVeilRef.current;
-      const rim = rimRef.current;
       if (!wrap || !card) return;
       const rect = wrap.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
       const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
-      const pull = computeMagneticOffset(nx, ny, 4.5);
+      const pull = computeMagneticOffset(nx, ny, 3.2);
       card.style.transition = 'transform 110ms ease-out, border-color 200ms ease';
-      card.style.transform = `translate3d(${pull.x}px, ${pull.y - 2}px, 0)`;
+      card.style.transform = `translate3d(${pull.x}px, ${pull.y}px, 0)`;
       card.setAttribute('data-frost-active', 'true');
 
       const px = (((nx + 1) * 0.5) * 100).toFixed(1);
       const py = (((ny + 1) * 0.5) * 100).toFixed(1);
       if (sheen) {
         sheen.style.opacity = '1';
-        sheen.style.background = `radial-gradient(200px circle at ${px}% ${py}%, rgba(236, 248, 255, 0.22) 0%, color-mix(in srgb, ${item.accentTint} 18%, transparent) 42%, transparent 74%)`;
+        sheen.style.background = `radial-gradient(220px circle at ${px}% ${py}%, rgba(236, 248, 255, 0.16) 0%, color-mix(in srgb, ${item.accentTint} 14%, transparent) 42%, transparent 74%)`;
       }
       if (frostVeil) {
-        const frostMask = `radial-gradient(195px circle at ${px}% ${py}%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.48) 46%, transparent 78%)`;
+        const frostMask = `radial-gradient(205px circle at ${px}% ${py}%, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.45) 46%, transparent 78%)`;
         frostVeil.style.opacity = '1';
         frostVeil.style.webkitMaskImage = frostMask;
         frostVeil.style.maskImage = frostMask;
-      }
-      if (rim) {
-        rim.style.opacity = '1';
-        rim.style.background = `radial-gradient(210px circle at ${px}% ${py}%, rgba(255, 255, 255, 0.92) 0%, color-mix(in srgb, ${item.accentTint} 82%, white 18%) 40%, transparent 68%)`;
       }
 
       syncRate(1.85);
@@ -515,7 +509,6 @@ const MagneticVisualTile: React.FC<{
     const card = cardRef.current;
     const sheen = sheenRef.current;
     const frostVeil = frostVeilRef.current;
-    const rim = rimRef.current;
     if (card) {
       card.style.transition =
         'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), border-color 240ms ease';
@@ -524,7 +517,6 @@ const MagneticVisualTile: React.FC<{
     }
     if (sheen) sheen.style.opacity = '0';
     if (frostVeil) frostVeil.style.opacity = '0';
-    if (rim) rim.style.opacity = '0';
     syncRate(1);
   }, [syncRate]);
 
@@ -597,42 +589,26 @@ const MagneticVisualTile: React.FC<{
         onPointerEnter={handlePointerEnter}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
+        onPointerCancel={handlePointerLeave}
         onClick={handleTap}
+        className="-m-1 p-1"
       >
         <div
           ref={cardRef}
           data-magnetic-tile={item.id}
           data-touch-hover={tileActive ? 'true' : undefined}
-          style={{ willChange: 'transform' }}
+          style={{ willChange: 'transform', backfaceVisibility: 'hidden' }}
           className={`group wa-frost-card relative overflow-hidden rounded-2xl border border-[var(--border)]/90 bg-[var(--surface)]/80 backdrop-blur-md hover:border-[var(--accent-ink)]/45 shadow-[0_4px_16px_-10px_rgba(16,24,36,0.08),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_10px_24px_-14px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.09)] px-3 py-3 sm:px-4 sm:py-4 flex items-center gap-2.5 sm:gap-4 cursor-default select-none transition-colors ${tileActive ? 'wa-tile-active border-[var(--accent-ink)]/45' : ''}`}
         >
-          {/* Clipped interior frost sheen + localized frozen condensation veil + razor-thin icy rim */}
+          {/* Localized frosted condensation veil behind tile content */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
           >
             <div
-              ref={sheenRef}
-              style={{ opacity: 0, transition: 'opacity 260ms ease' }}
-              className="absolute inset-0"
-            />
-            <div
               ref={frostVeilRef}
               style={{ opacity: 0, transition: 'opacity 340ms ease' }}
               className="wa-frost-condensation absolute inset-0 rounded-[inherit]"
-            />
-            <div
-              ref={rimRef}
-              style={{
-                opacity: 0,
-                transition: 'opacity 220ms ease',
-                padding: '1px',
-                WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                WebkitMaskComposite: 'xor',
-                mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                maskComposite: 'exclude',
-              }}
-              className="absolute inset-0 rounded-[inherit]"
             />
           </div>
 
@@ -652,6 +628,18 @@ const MagneticVisualTile: React.FC<{
             <div className="text-[11px] sm:text-xs text-[var(--muted)] truncate mt-0.5">
               {item.tag}
             </div>
+          </div>
+
+          {/* Seamless top-surface ambient frost sheen */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-20"
+          >
+            <div
+              ref={sheenRef}
+              style={{ opacity: 0, transition: 'opacity 260ms ease' }}
+              className="absolute inset-0"
+            />
           </div>
         </div>
       </div>

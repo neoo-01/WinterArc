@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeEdgeSafeTiltScale,
   computeMagneticOffset,
   computeTiltTransform,
   computeWinterWind,
@@ -39,6 +40,20 @@ test('computeTiltTransform maps normalized pointer coordinates and clamps extrem
   const clamped = computeTiltTransform(4.2, -9.5, 5);
   assert.equal(clamped.rotateX, 5);
   assert.equal(clamped.rotateY, 5);
+});
+
+test('computeEdgeSafeTiltScale keeps receding edges anchored without excessive zoom', () => {
+  assert.equal(computeEdgeSafeTiltScale(448, 765, 0, 0, 1600), 1);
+
+  const mediumBottomScale = computeEdgeSafeTiltScale(448, 765, -2.2, 0, 1600);
+  const rad = (2.2 * Math.PI) / 180;
+  const projectedHalfHeight =
+    (765 * 0.5) * Math.cos(rad) * (1600 / (1600 + 765 * 0.5 * Math.sin(rad))) * mediumBottomScale;
+  assert.ok(
+    Math.abs(projectedHalfHeight - 765 * 0.5) < 0.25,
+    'bottom edge should stay within 0.25px of wrapper bottom'
+  );
+  assert.ok(mediumBottomScale > 1 && mediumBottomScale <= 1.022);
 });
 
 test('computeMagneticOffset produces bounded symmetric offsets', () => {

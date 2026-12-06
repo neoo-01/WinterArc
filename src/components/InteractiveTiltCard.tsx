@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { hasAmbientMotionChoice } from '../utils/ambientMotion';
 import {
+  computeEdgeSafeTiltScale,
   computeTiltTransform,
   getCalibratedTiltMaxDeg,
   type TiltCardSize,
 } from '../utils/pointerMotion';
 import { isPointInsideRect, subscribeTouchPointer } from '../utils/touchPointer';
+
+const TILT_PERSPECTIVE_PX = 1600;
 
 export interface InteractiveTiltCardProps {
   /** Calibrates tilt strength by footprint: compact (4.4°), medium (2.2°), large (1.35°) */
@@ -56,12 +59,15 @@ function isTiltSuppressed(): boolean {
 }
 
 /**
- * Reusable Apple-style interactive 3D tilt + precision border-light & soft glass sheen surface.
+ * Reusable Apple-style interactive 3D tilt + seamless ambient glass sheen surface.
  *
  * Key architectural guarantees:
- * - The OUTER wrapper never transforms, so `getBoundingClientRect()` stays 100% stable
- *   near both the top and bottom edges (zero edge jitter or clipped bottom hover).
- * - Precision 1px edge highlight traces the card rim closest to the pointer without muddy fog.
+ * - The OUTER wrapper never transforms, so `getBoundingClientRect()` stays 100% stable.
+ * - Minimal perspective-compensation scale (`computeEdgeSafeTiltScale`) keeps receding edges
+ *   (especially the bottom edge under negative rotateX) anchored flush with the wrapper so
+ *   hover never drops out at the bottom edge.
+ * - Soft top-layer specular sheen blends seamlessly to all edges without any harsh 1px inner
+ *   mask seam line; the card's native border gently illuminates via `data-tilt-active`.
  * - Supports both desktop mouse pointers and single-finger mobile touch-as-hover glides.
  */
 export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
@@ -88,12 +94,11 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   const surfaceRef = useRef<HTMLElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
   const frostVeilRef = useRef<HTMLDivElement | null>(null);
-  const rimRef = useRef<HTMLDivElement | null>(null);
   const touchHoveringRef = useRef(false);
 
   const maxDeg = getCalibratedTiltMaxDeg(size);
-  const sheenSize = size === 'large' ? 320 : size === 'medium' ? 260 : 210;
-  const sheenStrength = size === 'large' ? '10%' : size === 'medium' ? '12%' : '14%';
+  const sheenSize = size === 'large' ? 360 : size === 'medium' ? 300 : 250;
+  const sheenStrength = size === 'large' ? '8%' : size === 'medium' ? '9%' : '11%';
 
   const applyTiltAtClientPoint = useCallback(
     (clientX: number, clientY: number) => {
@@ -102,7 +107,6 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
       const surface = surfaceRef.current;
       const sheen = sheenRef.current;
       const frostVeil = frostVeilRef.current;
-      const rim = rimRef.current;
       if (!wrapper || !surface) return;
 
       // Measure the FIXED outer wrapper so top & bottom edges behave symmetrically
@@ -111,9 +115,17 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
       const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
       const tilt = computeTiltTransform(nx, ny, maxDeg);
+      const edgeScale = computeEdgeSafeTiltScale(
+        rect.width,
+        rect.height,
+        tilt.rotateX,
+        tilt.rotateY,
+        TILT_PERSPECTIVE_PX
+      );
 
       surface.style.transition = 'transform 110ms ease-out, border-color 220ms ease';
-      surface.style.transform = `perspective(1200px) rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) translate3d(0, -1px, 0)`;
+      surface.style.transform = `perspective(${TILT_PERSPECTIVE_PX}px) rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) scale3d(${edgeScale}, ${edgeScale}, 1)`;
+      surface.setAttribute('data-tilt-active', 'true');
       if (frostOnHover) {
         surface.setAttribute('data-frost-active', 'true');
       }
@@ -121,20 +133,14 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
       if (sheen) {
         sheen.style.opacity = '1';
         sheen.style.background = frostOnHover
-          ? `radial-gradient(${sheenSize + 30}px circle at ${tilt.spotX}% ${tilt.spotY}%, rgba(236, 248, 255, 0.22) 0%, color-mix(in srgb, ${sheenColor} 20%, transparent) 38%, transparent 72%)`
-          : `radial-gradient(${sheenSize}px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} ${sheenStrength}, white 6%), transparent 68%)`;
+          ? `radial-gradient(${sheenSize + 36}px circle at ${tilt.spotX}% ${tilt.spotY}%, rgba(236, 248, 255, 0.16) 0%, color-mix(in srgb, ${sheenColor} 14%, transparent) 38%, transparent 72%)`
+          : `radial-gradient(${sheenSize}px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} ${sheenStrength}, white 4%), transparent 72%)`;
       }
       if (frostVeil && frostOnHover) {
-        const frostMask = `radial-gradient(235px circle at ${tilt.spotX}% ${tilt.spotY}%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.5) 46%, transparent 78%)`;
+        const frostMask = `radial-gradient(245px circle at ${tilt.spotX}% ${tilt.spotY}%, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.45) 46%, transparent 78%)`;
         frostVeil.style.opacity = '1';
         frostVeil.style.webkitMaskImage = frostMask;
         frostVeil.style.maskImage = frostMask;
-      }
-      if (rim) {
-        rim.style.opacity = '1';
-        rim.style.background = frostOnHover
-          ? `radial-gradient(260px circle at ${tilt.spotX}% ${tilt.spotY}%, rgba(255, 255, 255, 0.92) 0%, color-mix(in srgb, ${sheenColor} 82%, white 18%) 38%, transparent 70%)`
-          : `radial-gradient(240px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} 72%, white 28%), transparent 65%)`;
       }
     },
     [disabled, frostOnHover, maxDeg, sheenColor, sheenSize, sheenStrength]
@@ -144,16 +150,14 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
     const surface = surfaceRef.current;
     const sheen = sheenRef.current;
     const frostVeil = frostVeilRef.current;
-    const rim = rimRef.current;
     if (surface) {
-      surface.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), border-color 260ms ease';
-      surface.style.transform =
-        'perspective(1200px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0)';
+      surface.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), border-color 260ms ease';
+      surface.style.transform = `perspective(${TILT_PERSPECTIVE_PX}px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)`;
+      surface.removeAttribute('data-tilt-active');
       surface.removeAttribute('data-frost-active');
     }
     if (sheen) sheen.style.opacity = '0';
     if (frostVeil) frostVeil.style.opacity = '0';
-    if (rim) rim.style.opacity = '0';
   }, []);
 
   useEffect(() => {
@@ -197,39 +201,34 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
     style: {
       ...style,
       willChange: 'transform',
+      backfaceVisibility: 'hidden' as const,
+      WebkitBackfaceVisibility: 'hidden' as const,
     },
     className: `relative ${overflowVisible ? 'overflow-visible' : 'overflow-hidden'} ${className}`,
   };
 
-  const sheenOverlay = (
+  const frostBackgroundLayer = frostOnHover ? (
     <div
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-0"
     >
       <div
-        ref={sheenRef}
-        style={{ opacity: 0, transition: 'opacity 300ms ease' }}
-        className="absolute inset-0"
+        ref={frostVeilRef}
+        style={{ opacity: 0, transition: 'opacity 360ms ease' }}
+        className="wa-frost-condensation absolute inset-0 rounded-[inherit]"
       />
-      {frostOnHover && (
-        <div
-          ref={frostVeilRef}
-          style={{ opacity: 0, transition: 'opacity 360ms ease' }}
-          className="wa-frost-condensation absolute inset-0 rounded-[inherit]"
-        />
-      )}
+    </div>
+  ) : null;
+
+  const sheenOverlay = (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-20"
+    >
       <div
-        ref={rimRef}
-        style={{
-          opacity: 0,
-          transition: 'opacity 240ms ease',
-          padding: '1px',
-          WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-          WebkitMaskComposite: 'xor',
-          mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-          maskComposite: 'exclude',
-        }}
-        className="absolute inset-0 rounded-[inherit]"
+        ref={sheenRef}
+        style={{ opacity: 0, transition: 'opacity 280ms ease' }}
+        className="absolute inset-0"
       />
     </div>
   );
@@ -240,6 +239,7 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
       data-tilt-wrapper={size}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
+      onPointerCancel={handlePointerLeave}
       className={wrapperClassName}
     >
       {as === 'form' ? (
@@ -251,8 +251,9 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
           onSubmit={onSubmit}
           {...sharedSurfaceProps}
         >
-          {sheenOverlay}
+          {frostBackgroundLayer}
           {children}
+          {sheenOverlay}
         </form>
       ) : (
         <div
@@ -261,8 +262,9 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
           }}
           {...sharedSurfaceProps}
         >
-          {sheenOverlay}
+          {frostBackgroundLayer}
           {children}
+          {sheenOverlay}
         </div>
       )}
     </div>

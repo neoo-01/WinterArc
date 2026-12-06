@@ -949,6 +949,14 @@ html[data-ambient-motion="off"] .wa-reveal-sheen {
   border-color: color-mix(in srgb, var(--accent) 60%, white 22%) !important;
 }
 
+[data-tilt-card][data-tilt-active="true"]:not(.wa-frost-card) {
+  border-color: color-mix(in srgb, var(--accent-ink) 38%, var(--border));
+}
+
+.dark [data-tilt-card][data-tilt-active="true"]:not(.wa-frost-card) {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wa-dumbbell-lift,
   .wa-dumbbell-shadow,

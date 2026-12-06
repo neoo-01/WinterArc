@@ -87,6 +87,37 @@ export function computeTiltTransform(
 }
 
 /**
+ * Computes the minimal perspective-compensation scale (`>= 1`) so that when a card
+ * tilts in 3D around its center (`rotateX`, `rotateY`), the receding edge (such as
+ * the bottom edge when hovering near the bottom) never pulls inward away from the
+ * pointer and drops hover.
+ */
+export function computeEdgeSafeTiltScale(
+  widthPx: number,
+  heightPx: number,
+  rotateXDeg: number,
+  rotateYDeg: number,
+  perspectivePx = 1600
+): number {
+  const p = Math.max(200, Number.isFinite(perspectivePx) ? perspectivePx : 1600);
+  const w = Math.max(0, Number.isFinite(widthPx) ? widthPx : 0);
+  const h = Math.max(0, Number.isFinite(heightPx) ? heightPx : 0);
+  const radX = (Math.abs(Number.isFinite(rotateXDeg) ? rotateXDeg : 0) * Math.PI) / 180;
+  const radY = (Math.abs(Number.isFinite(rotateYDeg) ? rotateYDeg : 0) * Math.PI) / 180;
+
+  if (radX < 1e-4 && radY < 1e-4) return 1;
+
+  const farZY = h * 0.5 * Math.sin(radX);
+  const projY = Math.cos(radX) * (p / (p + farZY));
+  const farZX = w * 0.5 * Math.sin(radY);
+  const projX = Math.cos(radY) * (p / (p + farZX));
+
+  const minProj = Math.min(projX, projY);
+  if (minProj <= 0.5) return 1.022;
+  return Number(Math.min(1.022, Math.max(1, 1 / minProj)).toFixed(4));
+}
+
+/**
  * Computes a refined magnetic translation offset for buttons and interactive tiles.
  */
 export function computeMagneticOffset(

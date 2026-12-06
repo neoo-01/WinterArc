@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   ArrowUpDown,
   Award,
@@ -86,6 +87,7 @@ import {
   computeExerciseScrollTop,
   insertExerciseAfterIndex,
 } from '../utils/exerciseNavigation';
+import { buildSwappedWorkoutExercise, swapExerciseAtIndex } from '../utils/exerciseSwap';
 
 function formatPastSessionDate(dateKey: string): string {
   const dt = parseLocalDateKey(dateKey);
@@ -168,6 +170,12 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   const [insertAfterTarget, setInsertAfterTarget] = useState<{
     index: number;
     name: string;
+  } | null>(null);
+  const [swapTarget, setSwapTarget] = useState<{
+    index: number;
+    exerciseId: string;
+    name: string;
+    category: ExerciseCategory;
   } | null>(null);
   const [pickerQuery, setPickerQuery] = useState('');
   const [pickerCategory, setPickerCategory] = useState<ExerciseCategory | 'All'>('All');
@@ -303,6 +311,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setUndoBanner(null);
     setPickerOpen(false);
     setInsertAfterTarget(null);
+    setSwapTarget(null);
     setPickerQuery('');
     setCreateExOpen(false);
     setAddSessionModalOpen(false);
@@ -327,6 +336,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       if (e.key === 'Escape') {
         setPickerOpen(false);
         setInsertAfterTarget(null);
+        setSwapTarget(null);
         setCreateExOpen(false);
         setAddSessionModalOpen(false);
         setSummaryModalOpen(false);
@@ -404,6 +414,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setEditingName(false);
     setNameDraft('');
     setPendingRepFocus(null);
+    setSwapTarget(null);
+    setInsertAfterTarget(null);
   };
 
   const persistWorkout = useCallback(
@@ -489,6 +501,9 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setActiveSessionIdx(0);
     await persistWorkout([], 'in_progress', 'Workout');
     setConfirmClearDay(false);
+    setSwapTarget(null);
+    setInsertAfterTarget(null);
+    setPickerCategory('All');
     setPickerOpen(true);
   };
 
@@ -516,6 +531,9 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setEditingName(false);
     setConfirmClearDay(false);
     if (options.openPicker) {
+      setSwapTarget(null);
+      setInsertAfterTarget(null);
+      setPickerCategory('All');
       setPickerOpen(true);
     }
     const createdLabel = getSessionDisplayName(nextSessions[newIndex], newIndex);
@@ -611,30 +629,66 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     );
   };
 
-  const focusInsertedExerciseCard = useCallback((insertedIndex: number) => {
-    window.requestAnimationFrame(() => {
+  const focusExerciseCardAtIndex = useCallback(
+    (targetIndex: number, scrollIntoView: boolean) => {
       window.requestAnimationFrame(() => {
-        const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-exercise-card]'));
-        const targetEl = cards[insertedIndex];
-        if (!targetEl) return;
-        const prefersReduced =
-          typeof window !== 'undefined' &&
-          window.matchMedia &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const top = computeExerciseScrollTop(
-          window.scrollY,
-          targetEl.getBoundingClientRect().top,
-          DEFAULT_EXERCISE_SCROLL_OFFSET_PX
-        );
-        window.scrollTo({ top, behavior: prefersReduced ? 'auto' : 'smooth' });
-        targetEl.classList.remove('wa-exercise-focus-pulse');
-        void targetEl.offsetWidth;
-        targetEl.classList.add('wa-exercise-focus-pulse');
-        window.setTimeout(() => {
+        window.requestAnimationFrame(() => {
+          const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-exercise-card]'));
+          const targetEl = cards[targetIndex];
+          if (!targetEl) return;
+          const rect = targetEl.getBoundingClientRect();
+          const outOfView = rect.top < 64 || rect.top > window.innerHeight - 160;
+          if (scrollIntoView || outOfView) {
+            const prefersReduced =
+              typeof window !== 'undefined' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const top = computeExerciseScrollTop(
+              window.scrollY,
+              rect.top,
+              DEFAULT_EXERCISE_SCROLL_OFFSET_PX
+            );
+            window.scrollTo({ top, behavior: prefersReduced ? 'auto' : 'smooth' });
+          }
           targetEl.classList.remove('wa-exercise-focus-pulse');
-        }, 860);
+          window.requestAnimationFrame(() => {
+            targetEl.classList.add('wa-exercise-focus-pulse');
+            window.setTimeout(() => {
+              targetEl.classList.remove('wa-exercise-focus-pulse');
+            }, 820);
+          });
+        });
       });
+    },
+    []
+  );
+
+  const closePicker = useCallback(() => {
+    setPickerOpen(false);
+    setInsertAfterTarget(null);
+    setSwapTarget(null);
+  }, []);
+
+  const openAddPicker = useCallback(() => {
+    setSwapTarget(null);
+    setInsertAfterTarget(null);
+    setPickerCategory('All');
+    setPickerOpen(true);
+  }, []);
+
+  const openSwapPicker = useCallback((exIdx: number) => {
+    const target = activeExercisesRef.current[exIdx];
+    if (!target) return;
+    setInsertAfterTarget(null);
+    setSwapTarget({
+      index: exIdx,
+      exerciseId: target.exerciseId,
+      name: target.name,
+      category: target.category,
     });
+    setPickerQuery('');
+    setPickerCategory(target.category);
+    setPickerOpen(true);
   }, []);
 
   useEffect(() => {
@@ -642,6 +696,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       const customEvt = evt as CustomEvent<InsertExerciseAfterDetail>;
       const detail = customEvt.detail;
       const list = activeExercisesRef.current;
+      setSwapTarget(null);
+      setPickerCategory('All');
       if (
         detail &&
         typeof detail.afterIndex === 'number' &&
@@ -688,9 +744,73 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setPickerOpen(false);
     setPickerQuery('');
     setInsertAfterTarget(null);
+    setSwapTarget(null);
     if (afterIdx !== null) {
-      focusInsertedExerciseCard(insertedIndex);
+      focusExerciseCardAtIndex(insertedIndex, true);
     }
+  };
+
+  const swapExerciseInSession = async (
+    swapIndex: number,
+    replacement: Omit<ExerciseItem, 'uid'>
+  ) => {
+    const workoutSnap = currentWorkoutRef.current;
+    const sess = activeSessionRef.current;
+    const list = activeExercisesRef.current;
+    if (!workoutSnap || !sess) {
+      closePicker();
+      return;
+    }
+
+    const existing = list[swapIndex];
+    if (!existing || existing.exerciseId === replacement.id) {
+      closePicker();
+      return;
+    }
+
+    const replacementEntry = buildSwappedWorkoutExercise(
+      replacement,
+      priorExerciseIndexRef.current.get(replacement.id)
+    );
+    const { items: next, swapped, previous } = swapExerciseAtIndex(
+      list,
+      swapIndex,
+      replacementEntry
+    );
+    if (!swapped || !previous) {
+      closePicker();
+      return;
+    }
+
+    const currentLabel = sess.label || workoutSnap.templateLabel || '';
+    const isAutoLabel =
+      !currentLabel ||
+      isGenericWorkoutLabel(currentLabel) ||
+      /^session\s*\d+$/i.test(currentLabel.trim());
+    const resolvedLabel = !isAutoLabel ? currentLabel : deriveMuscleGroupLabel(next);
+
+    setUndoBanner({
+      label: `Swapped ${previous.name} → ${replacement.name}`,
+      snapshot: workoutSnap,
+    });
+    await persistActiveSession(
+      next,
+      sess.status === 'done' ? 'done' : 'in_progress',
+      resolvedLabel
+    );
+    setPickerOpen(false);
+    setPickerQuery('');
+    setInsertAfterTarget(null);
+    setSwapTarget(null);
+    focusExerciseCardAtIndex(swapIndex, false);
+  };
+
+  const commitPickedExercise = async (ex: Omit<ExerciseItem, 'uid'>) => {
+    if (swapTarget) {
+      await swapExerciseInSession(swapTarget.index, ex);
+      return;
+    }
+    await addExerciseToSession(ex);
   };
 
   const openCreateExerciseModal = (prefillName = '', defaultAddToWorkout?: boolean) => {
@@ -698,7 +818,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       currentWorkout && currentWorkout.status !== 'rest' && currentWorkout.status !== 'skipped'
     );
     setNewExName(prefillName);
-    setNewExCategory('Chest');
+    setNewExCategory(swapTarget?.category ?? 'Chest');
     setNewExType('Machine');
     setNewExMachineName('');
     setNewExImageUrl('');
@@ -735,9 +855,15 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setCreateExOpen(false);
 
     if (addCreatedToWorkout) {
-      await addExerciseToSession(createdExercise);
-      showSessionToast(`Created "${trimmedName}" and added to workout`, false);
+      if (swapTarget) {
+        await swapExerciseInSession(swapTarget.index, createdExercise);
+      } else {
+        await addExerciseToSession(createdExercise);
+        showSessionToast(`Created "${trimmedName}" and added to workout`, false);
+      }
     } else {
+      setSwapTarget(null);
+      setInsertAfterTarget(null);
       showSessionToast(`Created "${trimmedName}" in your exercise library`, false);
     }
   };
@@ -1124,8 +1250,15 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   );
 
   useEffect(() => {
-    setPickerHighlightIdx(0);
-  }, [pickerQuery, pickerCategory]);
+    if (swapTarget) {
+      const firstSwapIdx = filteredPickerExercises.findIndex(
+        (ex) => ex.id !== swapTarget.exerciseId
+      );
+      setPickerHighlightIdx(firstSwapIdx >= 0 ? firstSwapIdx : 0);
+    } else {
+      setPickerHighlightIdx(0);
+    }
+  }, [pickerQuery, pickerCategory, swapTarget, filteredPickerExercises]);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -1679,7 +1812,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               <div className="grid grid-cols-2 max-w-sm mx-auto gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setPickerOpen(true)}
+                  onClick={openAddPicker}
                   className="h-11 px-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <Dumbbell className="w-4 h-4 text-[var(--muted)]" strokeWidth={1.7} />
@@ -1816,6 +1949,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                       copyEntranceIndex={copiedAnimActive ? idx : null}
                       onExpandNote={handleExpandNote}
                       onMove={handleMoveExercise}
+                      onSwapExercise={openSwapPicker}
                       onResetSets={resetExerciseSets}
                       onRemoveExercise={removeExerciseFromSession}
                       onAddSet={addSetToExercise}
@@ -1836,7 +1970,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               <div className="grid grid-cols-2 max-w-sm gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => setPickerOpen(true)}
+                  onClick={openAddPicker}
                   className="h-11 px-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <Dumbbell className="w-4 h-4 text-[var(--muted)]" strokeWidth={1.7} />
@@ -1898,10 +2032,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               {...MODAL_BACKDROP_MOTION}
               style={MODAL_BACKDROP_STYLE}
               className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-              onClick={() => {
-                setPickerOpen(false);
-                setInsertAfterTarget(null);
-              }}
+              onClick={closePicker}
             >
               <motion.div
                 {...MODAL_CARD_MOTION}
@@ -1913,14 +2044,27 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                   size="medium"
                   role="dialog"
                   aria-modal="true"
-                  aria-label="Add exercise to workout"
+                  aria-label={swapTarget ? `Swap ${swapTarget.name}` : 'Add exercise to workout'}
                   className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 max-h-[85vh] flex flex-col shadow-xl"
                 >
                   <div className="relative z-10 flex flex-col min-h-0 flex-1 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h3 className="text-base font-semibold">Add exercise</h3>
-                {insertAfterTarget && (
+                <h3 className="text-base font-semibold">
+                  {swapTarget ? 'Swap exercise' : 'Add exercise'}
+                </h3>
+                {swapTarget && (
+                  <div
+                    data-swap-target-banner="true"
+                    className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--accent-ink)]"
+                  >
+                    <ArrowLeftRight className="w-3 h-3 shrink-0" strokeWidth={1.8} />
+                    <span className="truncate">
+                      Replacing <strong className="font-semibold">{swapTarget.name}</strong>
+                    </span>
+                  </div>
+                )}
+                {!swapTarget && insertAfterTarget && (
                   <div
                     data-insert-after-banner="true"
                     className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--accent-ink)]"
@@ -1947,10 +2091,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setPickerOpen(false);
-                    setInsertAfterTarget(null);
-                  }}
+                  onClick={closePicker}
                   aria-label="Close picker"
                   className="h-9 w-9 rounded-xl flex items-center justify-center text-[var(--muted)] cursor-pointer"
                 >
@@ -1971,8 +2112,14 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                   inputMode="search"
                   autoComplete="off"
                   spellCheck={false}
-                  aria-label="Search exercises to add"
-                  placeholder="Search exercises (e.g. db bench, quads, rdl)..."
+                  aria-label={
+                    swapTarget ? `Search replacement for ${swapTarget.name}` : 'Search exercises to add'
+                  }
+                  placeholder={
+                    swapTarget
+                      ? 'Search replacement exercise...'
+                      : 'Search exercises (e.g. db bench, quads, rdl)...'
+                  }
                   value={pickerQuery}
                   onChange={(e) => setPickerQuery(e.target.value)}
                   onKeyDown={(e) => {
@@ -1993,10 +2140,14 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                     }
                     if (e.key !== 'Enter') return;
                     e.preventDefault();
-                    const picked =
+                    const candidate =
                       filteredPickerExercises[pickerHighlightIdx] ?? filteredPickerExercises[0];
+                    const picked =
+                      swapTarget && candidate?.id === swapTarget.exerciseId
+                        ? filteredPickerExercises.find((item) => item.id !== swapTarget.exerciseId)
+                        : candidate;
                     if (picked) {
-                      addExerciseToSession(picked);
+                      void commitPickedExercise(picked);
                     } else if (pickerQuery.trim()) {
                       openCreateExerciseModal(pickerQuery.trim(), true);
                     }
@@ -2099,7 +2250,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                 filteredPickerExercises.map((ex, idx) => {
                   const mode = getExerciseLogMode(ex);
                   const isHighlighted = idx === pickerHighlightIdx;
-                  const alreadyAdded = activeSessionExerciseIds.has(ex.id);
+                  const isCurrentSwapExercise = Boolean(swapTarget && ex.id === swapTarget.exerciseId);
+                  const alreadyAdded = !isCurrentSwapExercise && activeSessionExerciseIds.has(ex.id);
                   return (
                     <button
                       key={ex.id}
@@ -2107,10 +2259,21 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                         pickerItemRefs.current[idx] = el;
                       }}
                       type="button"
-                      onMouseEnter={() => setPickerHighlightIdx(idx)}
-                      onClick={() => addExerciseToSession(ex)}
-                      className={`w-full flex items-center justify-between gap-3 p-3 text-left cursor-pointer transition-colors ${
-                        isHighlighted ? 'bg-[var(--bg)]' : 'hover:bg-[var(--bg)]'
+                      disabled={isCurrentSwapExercise}
+                      onMouseEnter={() => {
+                        if (!isCurrentSwapExercise) setPickerHighlightIdx(idx);
+                      }}
+                      onClick={() => {
+                        if (!isCurrentSwapExercise) {
+                          void commitPickedExercise(ex);
+                        }
+                      }}
+                      className={`w-full flex items-center justify-between gap-3 p-3 text-left transition-colors ${
+                        isCurrentSwapExercise
+                          ? 'opacity-50 cursor-default bg-[var(--bg)]/50'
+                          : isHighlighted
+                          ? 'bg-[var(--bg)] cursor-pointer'
+                          : 'hover:bg-[var(--bg)] cursor-pointer'
                       }`}
                     >
                       <div className="min-w-0">
@@ -2126,7 +2289,12 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                               · <HighlightText text={ex.machineName} query={pickerQuery} />
                             </>
                           ) : null}
-                          {alreadyAdded ? (
+                          {isCurrentSwapExercise ? (
+                            <>
+                              {' '}
+                              · <span className="font-medium text-[var(--muted)]">Current</span>
+                            </>
+                          ) : alreadyAdded ? (
                             <>
                               {' '}
                               · <span className="text-[var(--accent-ink)] font-medium">In session</span>
@@ -2134,7 +2302,18 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                           ) : null}
                         </div>
                       </div>
-                      <Plus className="w-4 h-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.6} />
+                      {isCurrentSwapExercise ? (
+                        <span className="text-[11px] font-medium text-[var(--muted)] shrink-0">
+                          Current
+                        </span>
+                      ) : swapTarget ? (
+                        <ArrowLeftRight
+                          className="w-4 h-4 text-[var(--accent-ink)] shrink-0"
+                          strokeWidth={1.7}
+                        />
+                      ) : (
+                        <Plus className="w-4 h-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.6} />
+                      )}
                     </button>
                   );
                 })
@@ -2156,7 +2335,11 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               {...MODAL_BACKDROP_MOTION}
               style={MODAL_BACKDROP_STYLE}
               className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-              onClick={() => setCreateExOpen(false)}
+              onClick={() => {
+                setCreateExOpen(false);
+                setSwapTarget(null);
+                setInsertAfterTarget(null);
+              }}
             >
               <motion.div
                 {...MODAL_CARD_MOTION}
@@ -2178,7 +2361,11 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                 <h3 className="text-lg font-semibold">Create custom exercise</h3>
                 <button
                   type="button"
-                  onClick={() => setCreateExOpen(false)}
+                  onClick={() => {
+                    setCreateExOpen(false);
+                    setSwapTarget(null);
+                    setInsertAfterTarget(null);
+                  }}
                   aria-label="Close custom exercise form"
                   className="h-9 w-9 rounded-xl flex items-center justify-center text-[var(--muted)] cursor-pointer"
                 >
@@ -2301,14 +2488,22 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                     onChange={(e) => setAddCreatedToWorkout(e.target.checked)}
                     className="h-4 w-4 rounded accent-[var(--accent-ink)] cursor-pointer"
                   />
-                  <span>Also add to this day&apos;s workout</span>
+                  <span>
+                    {swapTarget
+                      ? `Replace ${swapTarget.name} with this exercise`
+                      : "Also add to this day's workout"}
+                  </span>
                 </label>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setCreateExOpen(false)}
+                  onClick={() => {
+                    setCreateExOpen(false);
+                    setSwapTarget(null);
+                    setInsertAfterTarget(null);
+                  }}
                   className="h-11 px-4 rounded-xl border border-[var(--border)] text-sm font-medium cursor-pointer"
                 >
                   Cancel
