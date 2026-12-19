@@ -950,11 +950,19 @@ html[data-ambient-motion="off"] .wa-reveal-sheen {
 }
 
 [data-tilt-card][data-tilt-active="true"]:not(.wa-frost-card) {
-  border-color: color-mix(in srgb, var(--accent-ink) 38%, var(--border));
+  border-color: color-mix(in srgb, var(--ui-glow) 46%, var(--border));
 }
 
 .dark [data-tilt-card][data-tilt-active="true"]:not(.wa-frost-card) {
-  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+  border-color: color-mix(in srgb, var(--ui-glow) 50%, var(--border));
+}
+
+html[data-ui-glow="off"] [data-tilt-sheen="ui-glow"] {
+  opacity: 0 !important;
+}
+
+html[data-ui-glow="off"] [data-tilt-card][data-tilt-active="true"]:not(.wa-frost-card) {
+  border-color: color-mix(in srgb, var(--text) 18%, var(--border));
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -6,6 +6,7 @@ import type {
   SleepLog,
   Unit,
   WaterDayLog,
+  WeightInputMode,
   WeightLog,
   WeightType,
   WorkoutDrop,
@@ -122,16 +123,25 @@ export function formatDurationSeconds(totalSeconds: number): string {
 }
 
 export function formatSetWeight(
-  set: Pick<WorkoutSet, 'weightType' | 'weightKg'>,
+  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'loadMode' | 'perSideKg' | 'barWeightKg'>,
   unit: Unit
 ): string {
   if (set.weightType === 'bodyweight') {
     return set.weightKg > 0 ? `BW + ${formatWeight(set.weightKg, unit)}` : 'Bodyweight';
   }
-  if (set.weightType === 'machine_only') {
-    return set.weightKg > 0 ? formatWeight(set.weightKg, unit) : 'No plates';
+  if (set.weightKg <= 0) {
+    return 'No plates';
   }
-  return set.weightKg > 0 ? formatWeight(set.weightKg, unit) : 'No plates';
+  if (set.loadMode === 'plates') {
+    const perSide =
+      typeof set.perSideKg === 'number' && Number.isFinite(set.perSideKg)
+        ? set.perSideKg
+        : Math.max(0, (set.weightKg - (set.barWeightKg || 0)) / 2);
+    const sideNum = displayWeightNumber(perSide, unit);
+    const hasBar = (set.barWeightKg || 0) > 0;
+    return `${formatWeight(set.weightKg, unit)} (${sideNum}/side${hasBar ? ' + bar' : ''})`;
+  }
+  return formatWeight(set.weightKg, unit);
 }
 
 export function computeSuggestedDropWeightKg(prevWeightKg: number, unit: Unit): number {
@@ -154,7 +164,7 @@ export function computeSuggestedDropWeightKg(prevWeightKg: number, unit: Unit): 
 }
 
 function formatSingleStageSummary(
-  stage: Pick<WorkoutDrop, 'weightType' | 'weightKg' | 'reps'>,
+  stage: Pick<WorkoutDrop, 'weightType' | 'weightKg' | 'reps' | 'loadMode' | 'perSideKg' | 'barWeightKg'>,
   unit: Unit,
   mode: ExerciseLogMode
 ): string {
@@ -169,7 +179,7 @@ function formatSingleStageSummary(
 }
 
 export function formatSetSummary(
-  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'drops'>,
+  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'drops' | 'loadMode' | 'perSideKg' | 'barWeightKg'>,
   unit: Unit,
   modeOrRepsOnly: ExerciseLogMode | boolean = false
 ): string {
@@ -355,6 +365,9 @@ export interface TopSetRecord {
   weightType: WeightType;
   weightKg: number;
   reps: number;
+  loadMode?: WeightInputMode;
+  perSideKg?: number;
+  barWeightKg?: number;
 }
 
 export function hasCompletedWorkout(w: WorkoutLog | undefined): boolean {
@@ -375,7 +388,9 @@ export function getCompletedWorkoutExercises(w: WorkoutLog | undefined): Workout
   return w.status === 'done' && Array.isArray(w.exercises) ? w.exercises : [];
 }
 
-export function getTopSet(sets: WorkoutSet[]): Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'> | null {
+export function getTopSet(
+  sets: WorkoutSet[]
+): Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'loadMode' | 'perSideKg' | 'barWeightKg'> | null {
   const valid = sets.filter((s) => s.reps > 0);
   if (valid.length === 0) return null;
   return valid.reduce((best, cur) => {
@@ -388,7 +403,7 @@ export function getTopSet(sets: WorkoutSet[]): Pick<WorkoutSet, 'weightType' | '
 function getTopSetForMode(
   sets: WorkoutSet[],
   isTimed: boolean
-): Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'> | null {
+): Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'loadMode' | 'perSideKg' | 'barWeightKg'> | null {
   const valid = sets.filter((s) => s.reps > 0);
   if (valid.length === 0) return null;
   if (isTimed) {
@@ -419,11 +434,16 @@ export function getLastTimeForExercise(
     const timed = isTimedExercise({ exerciseId, name: matchingExercises[0]?.name });
     const top = getTopSetForMode(matchingSets, timed);
     if (top) {
+      const exMode = matchingExercises[0]?.weightInputMode;
+      const loadMode = top.loadMode ?? exMode;
       return {
         date: d,
         weightType: top.weightType,
         weightKg: top.weightKg,
         reps: top.reps,
+        ...(loadMode ? { loadMode } : {}),
+        ...(top.perSideKg !== undefined ? { perSideKg: top.perSideKg } : {}),
+        ...(top.barWeightKg !== undefined ? { barWeightKg: top.barWeightKg } : {}),
       };
     }
   }
@@ -498,6 +518,7 @@ export interface PriorWeightTypeStats {
 
 export interface PriorExerciseStats {
   lastTime: TopSetRecord | null;
+  lastSets?: WorkoutSet[];
   bestTimedReps: number;
   maxWeightAtBestTimedReps: number;
   byWeightType: Partial<Record<WeightType, PriorWeightTypeStats>>;
@@ -522,15 +543,21 @@ export function buildPriorExerciseIndex(
     if (completedExercises.length === 0) continue;
 
     // Collect sets per exercise on this date to compute exact top set for lastTime
-    const daySetsByEx = new Map<string, { name: string; sets: WorkoutSet[] }>();
+    const daySetsByEx = new Map<
+      string,
+      { name: string; weightInputMode?: WeightInputMode; sets: WorkoutSet[] }
+    >();
     for (const ex of completedExercises) {
       if (!ex || !Array.isArray(ex.sets) || ex.sets.length === 0) continue;
       let bucket = daySetsByEx.get(ex.exerciseId);
       if (!bucket) {
-        bucket = { name: ex.name || '', sets: [] };
+        bucket = { name: ex.name || '', weightInputMode: ex.weightInputMode, sets: [] };
         daySetsByEx.set(ex.exerciseId, bucket);
-      } else if (!bucket.name && ex.name) {
-        bucket.name = ex.name;
+      } else {
+        if (!bucket.name && ex.name) bucket.name = ex.name;
+        if (!bucket.weightInputMode && ex.weightInputMode) {
+          bucket.weightInputMode = ex.weightInputMode;
+        }
       }
       for (const s of ex.sets) {
         if (s.reps > 0) {
@@ -539,7 +566,7 @@ export function buildPriorExerciseIndex(
       }
     }
 
-    for (const [exerciseId, { name, sets: validSets }] of daySetsByEx.entries()) {
+    for (const [exerciseId, { name, weightInputMode, sets: validSets }] of daySetsByEx.entries()) {
       if (validSets.length === 0) continue;
       let stats = index.get(exerciseId);
       if (!stats) {
@@ -556,12 +583,20 @@ export function buildPriorExerciseIndex(
         const timed = isTimedExercise({ exerciseId, name });
         const top = getTopSetForMode(validSets, timed);
         if (top) {
+          const loadMode = top.loadMode ?? weightInputMode;
           stats.lastTime = {
             date: d,
             weightType: top.weightType,
             weightKg: top.weightKg,
             reps: top.reps,
+            ...(loadMode ? { loadMode } : {}),
+            ...(top.perSideKg !== undefined ? { perSideKg: top.perSideKg } : {}),
+            ...(top.barWeightKg !== undefined ? { barWeightKg: top.barWeightKg } : {}),
           };
+          stats.lastSets = validSets.map((s) => ({
+            ...s,
+            ...(s.loadMode ? { loadMode: s.loadMode } : weightInputMode ? { loadMode: weightInputMode } : {}),
+          }));
         }
       }
 
@@ -1187,6 +1222,7 @@ export function cloneWorkoutExercisesForCopy(
     category: ex.category,
     type: ex.type,
     imageUrl: ex.imageUrl || '',
+    ...(ex.weightInputMode ? { weightInputMode: ex.weightInputMode } : {}),
     sets: ex.sets.map((s, setIdx) => {
       const clonedDrops =
         Array.isArray(s.drops) && s.drops.length > 0
@@ -1195,6 +1231,9 @@ export function cloneWorkoutExercisesForCopy(
               weightType: d.weightType,
               weightKg: d.weightKg,
               reps: d.reps,
+              ...(d.loadMode ? { loadMode: d.loadMode } : {}),
+              ...(d.perSideKg !== undefined ? { perSideKg: d.perSideKg } : {}),
+              ...(d.barWeightKg !== undefined ? { barWeightKg: d.barWeightKg } : {}),
             }))
           : undefined;
       return {
@@ -1202,6 +1241,9 @@ export function cloneWorkoutExercisesForCopy(
         weightType: s.weightType,
         weightKg: s.weightKg,
         reps: s.reps,
+        ...(s.loadMode ? { loadMode: s.loadMode } : {}),
+        ...(s.perSideKg !== undefined ? { perSideKg: s.perSideKg } : {}),
+        ...(s.barWeightKg !== undefined ? { barWeightKg: s.barWeightKg } : {}),
         ...(clonedDrops ? { drops: clonedDrops } : {}),
       };
     }),

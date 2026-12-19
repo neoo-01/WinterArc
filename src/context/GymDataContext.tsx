@@ -47,6 +47,7 @@ import type {
   UserProfile,
   UserSettings,
   WaterDayLog,
+  WeightInputMode,
   WeightLog,
   WeightType,
   WorkoutDrop,
@@ -54,6 +55,14 @@ import type {
   WorkoutLog,
   WorkoutSet,
 } from '../types';
+import {
+  buildInclineChestPressExercise,
+  findDuplicateCustomInclineExercise,
+  INCLINE_CHEST_PRESS_ID,
+  migrateTemplatesChestPressToIncline,
+  migrateWorkoutsChestPressToIncline,
+  needsChestPressToInclineMigration,
+} from '../utils/exerciseMigration';
 import {
   addDaysToKey,
   calculateSuggestedTargets,
@@ -85,6 +94,11 @@ import {
   shouldResetLocalPreviewStorage,
   type LocalPreviewMode,
 } from '../utils/previewAuth';
+import {
+  clearCachedWorkspace,
+  readCachedWorkspace,
+  writeCachedWorkspace,
+} from '../utils/workspaceCache';
 
 interface GymDataContextValue {
   user: { uid: string; email: string | null; displayName: string | null } | null;
@@ -539,10 +553,21 @@ function createDemoPreviewState(previewMode: Exclude<LocalPreviewMode, 'none'>) 
       uid,
       status: 'done',
       templateLabel: 'Chest, Biceps, Triceps, Forearms',
-      totalSets: 4,
-      totalVolumeKg: 840,
+      totalSets: 6,
+      totalVolumeKg: 1420,
       updatedAt: nowIso,
       exercises: [
+        {
+          exerciseId: 'incline_chest_press',
+          name: 'Incline Chest Press',
+          category: 'Chest',
+          type: 'Machine',
+          weightInputMode: 'plates',
+          sets: [
+            { id: 'y0a', weightType: 'weight', weightKg: 20, loadMode: 'plates', perSideKg: 10, reps: 12 },
+            { id: 'y0b', weightType: 'weight', weightKg: 30, loadMode: 'plates', perSideKg: 15, reps: 10 },
+          ],
+        },
         {
           exerciseId: 'incline_db_press',
           name: 'Incline Dumbbell Press',
@@ -833,9 +858,23 @@ function sanitizeWeightType(val: unknown): WeightType {
     : 'weight';
 }
 
+function sanitizeLoadMode(val: unknown): WeightInputMode | undefined {
+  return val === 'plates' || val === 'total' ? val : undefined;
+}
+
+function sanitizeOptionalWeight(val: unknown, max: number = 500): number | undefined {
+  if (val === undefined || val === null) return undefined;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return Math.min(max, Math.round(n * 100) / 100);
+}
+
 function sanitizeWorkoutDrop(drop: WorkoutDrop, fallbackId: string): WorkoutDrop {
   const rawWeight = Number(drop?.weightKg);
   const rawReps = Number(drop?.reps);
+  const loadMode = sanitizeLoadMode(drop?.loadMode);
+  const perSideKg = loadMode === 'plates' ? sanitizeOptionalWeight(drop?.perSideKg, 500) : undefined;
+  const barWeightKg = loadMode === 'plates' ? sanitizeOptionalWeight(drop?.barWeightKg, 100) : undefined;
   return {
     id: (typeof drop?.id === 'string' && drop.id.trim() ? drop.id : fallbackId).slice(0, 64),
     weightType: sanitizeWeightType(drop?.weightType),
@@ -843,12 +882,18 @@ function sanitizeWorkoutDrop(drop: WorkoutDrop, fallbackId: string): WorkoutDrop
       ? Math.min(1000, Math.max(0, Math.round(rawWeight * 100) / 100))
       : 0,
     reps: Number.isFinite(rawReps) ? Math.min(3600, Math.max(0, Math.round(rawReps))) : 0,
+    ...(loadMode ? { loadMode } : {}),
+    ...(perSideKg !== undefined ? { perSideKg } : {}),
+    ...(barWeightKg !== undefined && barWeightKg > 0 ? { barWeightKg } : {}),
   };
 }
 
 function sanitizeWorkoutSet(set: WorkoutSet, fallbackId: string): WorkoutSet {
   const rawWeight = Number(set?.weightKg);
   const rawReps = Number(set?.reps);
+  const loadMode = sanitizeLoadMode(set?.loadMode);
+  const perSideKg = loadMode === 'plates' ? sanitizeOptionalWeight(set?.perSideKg, 500) : undefined;
+  const barWeightKg = loadMode === 'plates' ? sanitizeOptionalWeight(set?.barWeightKg, 100) : undefined;
   const cleanDrops =
     Array.isArray(set?.drops) && set.drops.length > 0
       ? set.drops
@@ -863,25 +908,34 @@ function sanitizeWorkoutSet(set: WorkoutSet, fallbackId: string): WorkoutSet {
       ? Math.min(1000, Math.max(0, Math.round(rawWeight * 100) / 100))
       : 0,
     reps: Number.isFinite(rawReps) ? Math.min(3600, Math.max(0, Math.round(rawReps))) : 0,
+    ...(loadMode ? { loadMode } : {}),
+    ...(perSideKg !== undefined ? { perSideKg } : {}),
+    ...(barWeightKg !== undefined && barWeightKg > 0 ? { barWeightKg } : {}),
     ...(cleanDrops ? { drops: cleanDrops } : {}),
   };
 }
 
 function sanitizeWorkoutExercises(list: WorkoutExercise[] | undefined): WorkoutExercise[] {
   if (!Array.isArray(list)) return [];
-  return list.slice(0, 50).map((ex, exIdx) => ({
-    exerciseId: String(ex.exerciseId || `ex_${exIdx + 1}`).slice(0, 128),
-    name: String(ex.name || 'Exercise').slice(0, 120),
-    category: ex.category,
-    type: ex.type,
-    ...(ex.imageUrl !== undefined ? { imageUrl: String(ex.imageUrl).slice(0, 1024) } : {}),
-    ...(ex.notes !== undefined ? { notes: String(ex.notes).slice(0, 500) } : {}),
-    sets: Array.isArray(ex.sets)
-      ? ex.sets
-          .slice(0, 40)
-          .map((s, sIdx) => sanitizeWorkoutSet(s, `s_${exIdx + 1}_${sIdx + 1}`))
-      : [],
-  }));
+  return list.slice(0, 50).map((ex, exIdx) => {
+    const weightInputMode = sanitizeLoadMode(ex.weightInputMode);
+    return {
+      exerciseId: String(ex.exerciseId || `ex_${exIdx + 1}`).slice(0, 128),
+      name: String(ex.name || 'Exercise').slice(0, 120),
+      category: ex.category,
+      type: ex.type,
+      ...(ex.imageUrl !== undefined ? { imageUrl: String(ex.imageUrl).slice(0, 1024) } : {}),
+      ...(ex.notes !== undefined ? { notes: String(ex.notes).slice(0, 500) } : {}),
+      ...(ex.targetNote !== undefined ? { targetNote: String(ex.targetNote).slice(0, 300) } : {}),
+      ...(ex.completed === true ? { completed: true } : {}),
+      ...(weightInputMode ? { weightInputMode } : {}),
+      sets: Array.isArray(ex.sets)
+        ? ex.sets
+            .slice(0, 40)
+            .map((s, sIdx) => sanitizeWorkoutSet(s, `s_${exIdx + 1}_${sIdx + 1}`))
+        : [],
+    };
+  });
 }
 
 const WORKOUT_WRITE_DEBOUNCE_MS = 400;
@@ -916,6 +970,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const seedingRef = useRef<string | null>(null);
   const syncedDefaultExercisesUidRef = useRef<string | null>(null);
+  const migratedChestPressUidRef = useRef<string | null>(null);
   const deletingAccountRef = useRef<boolean>(false);
 
   const workoutsRef = useRef(workouts);
@@ -1087,7 +1142,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [isDemoMode]
   );
 
-  // Real Firebase Auth listener
+  // Real Firebase Auth listener — immediately hydrate from local snapshot cache so resumes show zero loading spinner
   useEffect(() => {
     if (isDemoMode) return;
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -1109,6 +1164,24 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setDataReady(false);
         seedingRef.current = null;
         syncedDefaultExercisesUidRef.current = null;
+        return;
+      }
+
+      const cached = readCachedWorkspace(u.uid);
+      if (cached) {
+        setProfile(cached.profile);
+        setSettings(cached.settings);
+        if (cached.exercises.length > 0) setExercises(cached.exercises);
+        if (Object.keys(cached.templates).length > 0) setTemplates(cached.templates);
+        setWorkouts(cached.workouts);
+        setFoods(cached.foods);
+        setFoodLogs(cached.foodLogs);
+        setBottles(cached.bottles);
+        setWaterLogs(cached.waterLogs);
+        setSleepLogs(cached.sleepLogs);
+        setWeightLogs(cached.weightLogs);
+        setNaamJapLogs(cached.naamJapLogs);
+        setDataReady(true);
       }
     });
     return () => unsub();
@@ -1225,18 +1298,126 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       )
     );
 
+    let exercisesSnapLoaded = false;
+    let templatesSnapLoaded = false;
+    let workoutsSnapLoaded = false;
+    let latestExercisesSnap: ExerciseItem[] = [];
+    let latestTemplatesSnap: Record<DayKey, DayTemplate> = buildDefaultTemplatesMap(uid);
+    let latestWorkoutsSnap: Record<string, WorkoutLog> = {};
+
+    const maybeRunChestPressToInclineMigration = () => {
+      if (
+        deletingAccountRef.current ||
+        migratedChestPressUidRef.current === uid ||
+        !exercisesSnapLoaded ||
+        !templatesSnapLoaded ||
+        !workoutsSnapLoaded ||
+        latestExercisesSnap.length === 0
+      ) {
+        return;
+      }
+
+      if (!needsChestPressToInclineMigration(latestExercisesSnap)) {
+        migratedChestPressUidRef.current = uid;
+        return;
+      }
+
+      migratedChestPressUidRef.current = uid;
+      const legacyCustom = findDuplicateCustomInclineExercise(latestExercisesSnap);
+      const extraSourceIds = legacyCustom ? [legacyCustom.id] : [];
+      const inclineExercise = sanitizeExercise(buildInclineChestPressExercise(uid, legacyCustom));
+      const { workouts: migratedWorkouts, changedDates } = migrateWorkoutsChestPressToIncline(
+        latestWorkoutsSnap,
+        extraSourceIds
+      );
+      const { templates: migratedTemplates, changedDayKeys } = migrateTemplatesChestPressToIncline(
+        latestTemplatesSnap,
+        extraSourceIds
+      );
+
+      // Update local state immediately so PRs, Milestones, and Workout history reflect Incline Chest Press right away
+      if (changedDates.length > 0) {
+        workoutsRef.current = migratedWorkouts;
+        setWorkouts(migratedWorkouts);
+      }
+      if (changedDayKeys.length > 0) {
+        setTemplates(migratedTemplates);
+      }
+      setExercises((prev) => {
+        const mapped = prev.map((e) =>
+          legacyCustom && e.id === legacyCustom.id ? { ...e, hidden: true } : e
+        );
+        return mapped.some((e) => e.id === INCLINE_CHEST_PRESS_ID)
+          ? mapped
+          : [...mapped, inclineExercise];
+      });
+
+      // Persist workouts + templates first, then write incline_chest_press marker doc last so offline interruption retries safely
+      const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
+      for (const dateKey of changedDates) {
+        const w = migratedWorkouts[dateKey];
+        if (w) {
+          ops.push({
+            ref: doc(db, 'users', uid, 'workouts', dateKey),
+            data: w as unknown as Record<string, unknown>,
+          });
+        }
+      }
+      for (const dayKey of changedDayKeys) {
+        const tpl = migratedTemplates[dayKey];
+        if (tpl) {
+          ops.push({
+            ref: doc(db, 'users', uid, 'templates', dayKey),
+            data: tpl as unknown as Record<string, unknown>,
+          });
+        }
+      }
+      if (legacyCustom) {
+        ops.push({
+          ref: doc(db, 'users', uid, 'exercises', legacyCustom.id),
+          data: sanitizeExercise({ ...legacyCustom, hidden: true }) as unknown as Record<
+            string,
+            unknown
+          >,
+        });
+      }
+      ops.push({
+        ref: doc(db, 'users', uid, 'exercises', inclineExercise.id),
+        data: inclineExercise as unknown as Record<string, unknown>,
+      });
+
+      (async () => {
+        try {
+          for (let i = 0; i < ops.length; i += 400) {
+            const batch = writeBatch(db);
+            for (const op of ops.slice(i, i + 400)) {
+              batch.set(op.ref, op.data);
+            }
+            await batch.commit();
+          }
+        } catch {
+          migratedChestPressUidRef.current = null;
+        }
+      })();
+    };
+
     unsubs.push(
       onSnapshot(
         query(collection(db, 'users', uid, 'exercises'), where('uid', '==', uid)),
         (snap) => {
           const list = snap.docs.map((d) => d.data() as ExerciseItem);
+          latestExercisesSnap = list;
+          exercisesSnapLoaded = true;
           setExercises(list);
 
           // Backfill newly added default exercises once per session for already-seeded users
+          // (hold back incline_chest_press until atomic Chest Press -> Incline migration completes)
           if (!deletingAccountRef.current && list.length > 0 && syncedDefaultExercisesUidRef.current !== uid) {
             syncedDefaultExercisesUidRef.current = uid;
             const existingIds = new Set(list.map((e) => e.id));
-            const missing = DEFAULT_EXERCISES.filter((e) => !existingIds.has(e.id));
+            const missing = DEFAULT_EXERCISES.filter(
+              (e) => !existingIds.has(e.id) && e.id !== INCLINE_CHEST_PRESS_ID
+            );
             if (missing.length > 0) {
               for (let i = 0; i < missing.length; i += 400) {
                 const batch = writeBatch(db);
@@ -1253,6 +1434,8 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
               }
             }
           }
+
+          maybeRunChestPressToInclineMigration();
         },
         (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/exercises`)
       )
@@ -1267,7 +1450,10 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
             const tpl = d.data() as DayTemplate;
             map[tpl.id] = tpl;
           }
+          latestTemplatesSnap = map;
+          templatesSnapLoaded = true;
           setTemplates(map);
+          maybeRunChestPressToInclineMigration();
         },
         (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/templates`)
       )
@@ -1285,7 +1471,10 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
               map[dateKey] = pending.docData;
             }
           }
+          latestWorkoutsSnap = map;
+          workoutsSnapLoaded = true;
           setWorkouts(map);
+          maybeRunChestPressToInclineMigration();
         },
         (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/workouts`)
       )
@@ -1400,6 +1589,45 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [isDemoMode, authReady, fbUid, ensureSeeded]);
 
+  // Persist a debounced local snapshot of the signed-in workspace for instant zero-spinner resume
+  useEffect(() => {
+    if (isDemoMode || !fbUid || !dataReady || !settings || deletingAccountRef.current) return;
+    const timer = window.setTimeout(() => {
+      writeCachedWorkspace({
+        uid: fbUid,
+        profile,
+        settings,
+        exercises,
+        templates,
+        workouts,
+        foods,
+        foodLogs,
+        bottles,
+        waterLogs,
+        sleepLogs,
+        weightLogs,
+        naamJapLogs,
+      });
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [
+    isDemoMode,
+    fbUid,
+    dataReady,
+    profile,
+    settings,
+    exercises,
+    templates,
+    workouts,
+    foods,
+    foodLogs,
+    bottles,
+    waterLogs,
+    sleepLogs,
+    weightLogs,
+    naamJapLogs,
+  ]);
+
   const user = useMemo(() => {
     if (isDemoMode) {
       if (demoSignedOut) return null;
@@ -1460,13 +1688,14 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     }
     resetSignInThemeToDefault('system', true);
+    clearCachedWorkspace(fbUser?.uid);
     if (isDemoMode) {
       localStorage.removeItem(LOCAL_PREVIEW_STORAGE_KEY);
       window.location.href = '/';
       return;
     }
     await signOutFirebase();
-  }, [isDemoMode]);
+  }, [isDemoMode, fbUser?.uid]);
 
   const deleteAccount = useCallback(async () => {
     if (!user) return;
@@ -1483,6 +1712,7 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       } catch {
         // ignore storage errors
       }
+      clearCachedWorkspace(uid);
       resetSignInThemeToDefault('system', true);
       clearAmbientMotionPreference(uid);
       clearThemeOnboardingDone(uid);
@@ -2282,22 +2512,34 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
         : settings;
 
-      const nextExercises = Array.isArray(data.exercises)
+      let nextExercises = Array.isArray(data.exercises)
         ? data.exercises.map((e) => sanitizeExercise({ ...e, uid }))
         : exercises;
-      const nextTemplatesMap = { ...templates };
+      let nextTemplatesMap = { ...templates };
       if (Array.isArray(data.templates)) {
         for (const t of data.templates) {
           if (t?.id) nextTemplatesMap[t.id] = { ...t, uid };
         }
       }
-      const nextWorkoutsMap = { ...workouts };
+      let nextWorkoutsMap = { ...workouts };
       if (Array.isArray(data.workouts)) {
         for (const w of data.workouts) {
           if (w?.date && /^\d{4}-\d{2}-\d{2}$/.test(w.date)) {
             nextWorkoutsMap[w.date] = { ...w, uid, updatedAt: nowIso };
           }
         }
+      }
+      if (needsChestPressToInclineMigration(nextExercises)) {
+        const legacyCustom = findDuplicateCustomInclineExercise(nextExercises);
+        const extraSourceIds = legacyCustom ? [legacyCustom.id] : [];
+        nextWorkoutsMap = migrateWorkoutsChestPressToIncline(nextWorkoutsMap, extraSourceIds).workouts;
+        nextTemplatesMap = migrateTemplatesChestPressToIncline(nextTemplatesMap, extraSourceIds).templates;
+        nextExercises = [
+          ...nextExercises.map((e) =>
+            legacyCustom && e.id === legacyCustom.id ? { ...e, hidden: true } : e
+          ),
+          sanitizeExercise(buildInclineChestPressExercise(uid, legacyCustom)),
+        ];
       }
       const nextFoods = Array.isArray(data.customFoods)
         ? data.customFoods

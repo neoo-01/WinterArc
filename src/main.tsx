@@ -11,16 +11,18 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
     let lastUpdateCheckMs = Date.now();
 
-    registerSW({
+    const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
-        // Never force-reload an active session; the waiting SW activates cleanly on the next fresh visit.
+        // Never force-reload an active gym session; notify the shell with a quiet opt-in banner.
+        (window as unknown as { __winterArcApplyUpdate?: () => void }).__winterArcApplyUpdate = () => {
+          void updateSW(true);
+        };
+        window.dispatchEvent(new CustomEvent('winterarc:sw-update-ready'));
       },
       onOfflineReady() {},
       onRegisteredSW(_swUrl, reg) {
         if (!reg) return;
-        // Silently check for updates in the background; never force-reload mid-boot
-        // (updates apply cleanly on the user's next launch with zero double-loading).
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState !== 'visible') return;
           const now = Date.now();

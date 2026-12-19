@@ -262,7 +262,7 @@ export const CustomizeTab: React.FC = () => {
           <div>
             <h2 className="text-sm font-semibold">Hover &amp; button glow</h2>
             <p className="text-xs text-[var(--muted)]">
-              Pick the glow color for tabs, Dashboard cards, and buttons
+              Pick the glow color for tabs, cards, buttons, and pointer highlights
             </p>
           </div>
           <span className="text-xs font-medium text-[var(--muted)] whitespace-nowrap">

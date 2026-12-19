@@ -4,6 +4,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { MODAL_CARD_STYLE, POPOVER_MOTION } from '../utils/modalMotion';
 import { InteractiveTiltCard } from './InteractiveTiltCard';
 import {
+  Bell,
+  BellOff,
   Check,
   Pause,
   Play,
@@ -14,24 +16,33 @@ import {
   X,
 } from 'lucide-react';
 import {
-  DEFAULT_REST_SECONDS,
   REST_PRESET_SECONDS,
   type RestTimerSnapshot,
   adjustRestTimerState,
   clampRestSeconds,
   computeRemainingMs,
   computeRestProgress,
-  formatPresetLabel,
   formatRestClock,
+  formatTimerOptionLabel,
   parseStoredRestTimerSnapshot,
   pauseRestTimerState,
+  resolveDragPresetIndex,
   resumeRestTimerState,
   serializeRestTimerSnapshot,
   startRestTimerState,
 } from '../utils/restTimer';
+import {
+  cancelRestPushAlert,
+  ensurePushSubscription,
+  getNotificationPermissionState,
+  scheduleRestPushAlert,
+  showLocalRestNotification,
+  type PushSupportState,
+} from '../utils/pushNotifications';
 
-const PREFS_KEY = 'winterarc_rest_timer_prefs_v1';
+const PREFS_KEY = 'winterarc_rest_timer_prefs_v2';
 const ACTIVE_STATE_KEY = 'winterarc_rest_timer_active_v1';
+const HOLD_THRESHOLD_MS = 220;
 
 function readStoredActiveState(): { snapshot: RestTimerSnapshot; completed: boolean } | null {
   try {
@@ -55,33 +66,23 @@ function writeStoredActiveState(snapshot: RestTimerSnapshot | null) {
 }
 
 interface StoredRestPrefs {
-  defaultSeconds: number;
-  autoStart: boolean;
   soundEnabled: boolean;
+  notificationsEnabled: boolean;
 }
 
 function readStoredPrefs(): StoredRestPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) {
-      return {
-        defaultSeconds: DEFAULT_REST_SECONDS,
-        autoStart: true,
-        soundEnabled: true,
-      };
+      return { soundEnabled: true, notificationsEnabled: true };
     }
     const parsed = JSON.parse(raw) as Partial<StoredRestPrefs>;
     return {
-      defaultSeconds: clampRestSeconds(parsed.defaultSeconds ?? DEFAULT_REST_SECONDS),
-      autoStart: parsed.autoStart !== false,
       soundEnabled: parsed.soundEnabled !== false,
+      notificationsEnabled: parsed.notificationsEnabled !== false,
     };
   } catch {
-    return {
-      defaultSeconds: DEFAULT_REST_SECONDS,
-      autoStart: true,
-      soundEnabled: true,
-    };
+    return { soundEnabled: true, notificationsEnabled: true };
   }
 }
 
@@ -110,7 +111,6 @@ function getOrCreateAudioContext(): AudioContext | null {
   }
 }
 
-/** Unlock AudioContext inside a direct user gesture so completion chime plays reliably on mobile & desktop */
 function unlockRestAudioContext() {
   try {
     const ctx = getOrCreateAudioContext();
@@ -143,21 +143,28 @@ function playRestCompleteChime() {
         osc.stop(now + startOffset + duration + 0.02);
       };
 
-      // Gentle, crisp two-note interval chime (A5 -> E6)
-      playTone(880, 0, 0.22, 0.12);
-      playTone(1318.5, 0.14, 0.32, 0.14);
+      playTone(880, 0, 0.22, 0.14);
+      playTone(1318.5, 0.16, 0.34, 0.16);
+      playTone(1760, 0.36, 0.42, 0.14);
     };
 
     if (ctx.state === 'suspended') {
-      void ctx
-        .resume()
-        .then(scheduleNotes)
-        .catch(() => {});
+      void ctx.resume().then(scheduleNotes).catch(() => {});
     } else {
       scheduleNotes();
     }
   } catch {
     // Audio playback unavailable
+  }
+}
+
+function gentleHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Ignore vibration restrictions
+    }
   }
 }
 
@@ -173,7 +180,12 @@ interface WorkoutRestTimerProps {
 
 export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) => {
   const [prefs, setPrefs] = useState<StoredRestPrefs>(() => readStoredPrefs());
-  const initialRestoredRef = useRef<{ snapshot: RestTimerSnapshot; completed: boolean } | null | undefined>(undefined);
+  const [pushPermission, setPushPermission] = useState<PushSupportState>(() =>
+    getNotificationPermissionState()
+  );
+  const initialRestoredRef = useRef<{ snapshot: RestTimerSnapshot; completed: boolean } | null | undefined>(
+    undefined
+  );
   if (initialRestoredRef.current === undefined) {
     initialRestoredRef.current = readStoredActiveState();
   }
@@ -186,7 +198,11 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [isBarVisible, setIsBarVisible] = useState(true);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [dragSelectedIdx, setDragSelectedIdx] = useState<number | null>(1);
   const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
+  const [alertNotice, setAlertNotice] = useState<string | null>(null);
 
   const barRef = useRef<HTMLDivElement | null>(null);
   const dockWrapRef = useRef<HTMLDivElement | null>(null);
@@ -194,21 +210,39 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   const lastTriggerIdRef = useRef<number>(trigger?.id ?? 0);
   const snapshotRef = useRef<RestTimerSnapshot | null>(snapshot);
   snapshotRef.current = snapshot;
+  const activeTimerIdRef = useRef<string | null>(null);
+  const pushScheduledRef = useRef<boolean>(false);
+  const noticeTimerRef = useRef<number | null>(null);
 
-  // Persist active/paused/completed countdown so switching tabs or backgrounding never loses rest progress
+  // Pointer press-and-hold tracking refs
+  const holdTimerRef = useRef<number | null>(null);
+  const pointerDownPosRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const dragActiveRef = useRef<boolean>(false);
+  const dragSelectedIdxRef = useRef<number | null>(1);
+  const suppressNextClickRef = useRef<boolean>(false);
+
+  const showNotice = useCallback((msg: string) => {
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    setAlertNotice(msg);
+    noticeTimerRef.current = window.setTimeout(() => setAlertNotice(null), 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+      if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     writeStoredActiveState(snapshot);
   }, [snapshot]);
 
-  // Immediately flush timer state when page backgrounds, freezes, or enters bfcache
   useEffect(() => {
-    const flushNow = () => {
-      writeStoredActiveState(snapshotRef.current);
-    };
+    const flushNow = () => writeStoredActiveState(snapshotRef.current);
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        flushNow();
-      }
+      if (document.visibilityState === 'hidden') flushNow();
+      else setPushPermission(getNotificationPermissionState());
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', flushNow);
@@ -239,14 +273,18 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   }, []);
 
   useEffect(() => {
-    if (!quickMenuOpen) return;
+    if (!quickMenuOpen && !pickerOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (dockWrapRef.current && !dockWrapRef.current.contains(e.target as Node)) {
         setQuickMenuOpen(false);
+        setPickerOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setQuickMenuOpen(false);
+      if (e.key === 'Escape') {
+        setQuickMenuOpen(false);
+        setPickerOpen(false);
+      }
     };
     document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -254,7 +292,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [quickMenuOpen]);
+  }, [quickMenuOpen, pickerOpen]);
 
   const updatePrefs = useCallback((patch: Partial<StoredRestPrefs>) => {
     setPrefs((prev) => {
@@ -264,48 +302,92 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     });
   }, []);
 
-  const startTimer = useCallback(
-    (seconds: number, rememberDefault = true) => {
-      unlockRestAudioContext();
-      const clamped = clampRestSeconds(seconds);
-      if (rememberDefault) {
-        updatePrefs({ defaultSeconds: clamped });
+  const handleToggleNotifications = useCallback(async () => {
+    if (prefs.notificationsEnabled && pushPermission === 'granted') {
+      updatePrefs({ notificationsEnabled: false });
+      void cancelRestPushAlert();
+      pushScheduledRef.current = false;
+      showNotice('Background timer alerts muted');
+      return;
+    }
+
+    const res = await ensurePushSubscription();
+    setPushPermission(res.permission);
+    if (res.ok && res.permission === 'granted') {
+      updatePrefs({ notificationsEnabled: true });
+      showNotice(res.endpoint ? 'Push alerts enabled' : 'Browser alerts enabled');
+      const cur = snapshotRef.current;
+      if (cur?.running) {
+        const remSec = Math.ceil(computeRemainingMs(cur, Date.now()) / 1000);
+        if (remSec >= 10) {
+          const id = `t_${Date.now().toString(36)}`;
+          activeTimerIdRef.current = id;
+          pushScheduledRef.current = await scheduleRestPushAlert(remSec, id);
+        }
       }
+    } else if (res.permission === 'denied') {
+      showNotice('Notifications blocked in browser settings');
+    } else {
+      showNotice('Notifications unavailable on this browser');
+    }
+  }, [prefs.notificationsEnabled, pushPermission, showNotice, updatePrefs]);
+
+  const startTimer = useCallback(
+    (seconds: number) => {
+      unlockRestAudioContext();
+      gentleHaptic(12);
+      const clamped = clampRestSeconds(seconds);
       const now = Date.now();
       const nextSnap = startRestTimerState(clamped, now);
+      const timerId = `t_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+
+      activeTimerIdRef.current = timerId;
       completedHandledRef.current = false;
+      pushScheduledRef.current = false;
       snapshotRef.current = nextSnap;
       writeStoredActiveState(nextSnap);
       setCompleted(false);
       setNowMs(now);
       setSnapshot(nextSnap);
+      setPickerOpen(false);
+      setQuickMenuOpen(false);
+
+      if (prefs.notificationsEnabled && getNotificationPermissionState() === 'granted') {
+        void scheduleRestPushAlert(clamped, timerId).then((ok) => {
+          if (activeTimerIdRef.current === timerId) {
+            pushScheduledRef.current = ok;
+          }
+        });
+      }
     },
-    [updatePrefs]
+    [prefs.notificationsEnabled]
   );
 
-  // React to external triggers from WorkoutTab (set added / Enter on reps / per-set Rest button)
+  // Manual triggers only (never auto-start when adding sets or pressing Enter)
   useEffect(() => {
     if (!trigger || trigger.id === lastTriggerIdRef.current) return;
     lastTriggerIdRef.current = trigger.id;
-    if (trigger.mode === 'auto' && !prefs.autoStart) return;
-    startTimer(trigger.seconds ?? prefs.defaultSeconds, trigger.seconds !== undefined);
-  }, [trigger, prefs.autoStart, prefs.defaultSeconds, startTimer]);
+    if (trigger.mode !== 'manual') return;
+    if (trigger.seconds !== undefined) {
+      startTimer(trigger.seconds);
+    } else {
+      setQuickMenuOpen(false);
+      setPickerOpen(true);
+    }
+  }, [trigger, startTimer]);
 
-  // Observe whether the inline rest bar is visible in viewport so we show the floating pill only when scrolled away
   useEffect(() => {
     const el = barRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const obs = new IntersectionObserver(
-      ([entry]) => {
-        setIsBarVisible(entry.isIntersecting);
-      },
+      ([entry]) => setIsBarVisible(entry.isIntersecting),
       { threshold: 0.1 }
     );
     obs.observe(el);
     return () => obs.disconnect();
   }, []);
 
-  // Tick smoothly aligned to whole-second changes; timestamp math guarantees zero drift when backgrounded
+  // Zero-drift timestamp-based countdown ticker
   useEffect(() => {
     if (!snapshot?.running) return;
     let lastWholeSec = -1;
@@ -320,19 +402,19 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
         completedHandledRef.current = true;
         setCompleted(true);
         setSnapshot((prev) =>
-          prev
-            ? { ...prev, running: false, endTimeMs: null, pausedRemainingMs: 0 }
-            : prev
+          prev ? { ...prev, running: false, endTimeMs: null, pausedRemainingMs: 0 } : prev
         );
         if (prefs.soundEnabled) {
           playRestCompleteChime();
         }
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          try {
-            navigator.vibrate([140, 80, 140]);
-          } catch {
-            // Ignore vibration restrictions
-          }
+        gentleHaptic(220);
+        // Fire local SW notification as fallback if page is hidden and server push wasn't scheduled
+        if (
+          prefs.notificationsEnabled &&
+          document.visibilityState === 'hidden' &&
+          !pushScheduledRef.current
+        ) {
+          void showLocalRestNotification(Math.round(snapshot.totalDurationMs / 1000));
         }
       }
     };
@@ -341,17 +423,16 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     const onVisible = () => {
       if (document.visibilityState === 'visible') tick();
     };
-    const onResume = () => tick();
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('pageshow', onResume);
-    window.addEventListener('focus', onResume);
+    window.addEventListener('pageshow', tick);
+    window.addEventListener('focus', tick);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('pageshow', onResume);
-      window.removeEventListener('focus', onResume);
+      window.removeEventListener('pageshow', tick);
+      window.removeEventListener('focus', tick);
     };
-  }, [snapshot, prefs.soundEnabled]);
+  }, [snapshot, prefs.soundEnabled, prefs.notificationsEnabled]);
 
   const handleTogglePause = () => {
     if (!snapshot) return;
@@ -363,11 +444,23 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
       snapshotRef.current = next;
       writeStoredActiveState(next);
       setSnapshot(next);
+      void cancelRestPushAlert();
+      pushScheduledRef.current = false;
     } else if (snapshot.pausedRemainingMs > 0) {
       const next = resumeRestTimerState(snapshot, now);
+      const timerId = `t_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      activeTimerIdRef.current = timerId;
       snapshotRef.current = next;
       writeStoredActiveState(next);
       setSnapshot(next);
+      if (prefs.notificationsEnabled && getNotificationPermissionState() === 'granted') {
+        const remSec = Math.ceil(next.pausedRemainingMs / 1000);
+        if (remSec >= 10) {
+          void scheduleRestPushAlert(remSec, timerId).then((ok) => {
+            if (activeTimerIdRef.current === timerId) pushScheduledRef.current = ok;
+          });
+        }
+      }
     }
   };
 
@@ -377,36 +470,122 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     const now = Date.now();
     setNowMs(now);
     const next = adjustRestTimerState(snapshot, deltaSeconds, now);
-    if (computeRemainingMs(next, now) > 0) {
+    const nextRemMs = computeRemainingMs(next, now);
+    if (nextRemMs > 0) {
       completedHandledRef.current = false;
       setCompleted(false);
+      if (next.running && prefs.notificationsEnabled && getNotificationPermissionState() === 'granted') {
+        const timerId = `t_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+        activeTimerIdRef.current = timerId;
+        void scheduleRestPushAlert(Math.ceil(nextRemMs / 1000), timerId).then((ok) => {
+          if (activeTimerIdRef.current === timerId) pushScheduledRef.current = ok;
+        });
+      }
     } else {
       completedHandledRef.current = true;
       setCompleted(true);
+      void cancelRestPushAlert();
+      pushScheduledRef.current = false;
     }
     snapshotRef.current = next;
     writeStoredActiveState(next);
     setSnapshot(next);
   };
 
-  const handleReset = () => {
-    startTimer(prefs.defaultSeconds, false);
+  const handleRestartSame = () => {
+    if (!snapshot) {
+      setPickerOpen(true);
+      return;
+    }
+    startTimer(Math.round(snapshot.totalDurationMs / 1000));
   };
 
   const handleDismiss = () => {
     completedHandledRef.current = false;
+    activeTimerIdRef.current = null;
+    pushScheduledRef.current = false;
+    void cancelRestPushAlert();
     snapshotRef.current = null;
     writeStoredActiveState(null);
     setCompleted(false);
     setSnapshot(null);
     setQuickMenuOpen(false);
+    setPickerOpen(false);
+  };
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  const handleFabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    unlockRestAudioContext();
+    suppressNextClickRef.current = false;
+    pointerDownPosRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors
+    }
+
+    clearHoldTimer();
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTimerRef.current = null;
+      dragActiveRef.current = true;
+      dragSelectedIdxRef.current = 1;
+      suppressNextClickRef.current = true;
+      setQuickMenuOpen(false);
+      setPickerOpen(false);
+      setDragSelectedIdx(1);
+      setDragActive(true);
+      gentleHaptic(14);
+    }, HOLD_THRESHOLD_MS);
+  };
+
+  const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const origin = pointerDownPosRef.current;
+    if (!origin || origin.pointerId !== e.pointerId) return;
+    if (!dragActiveRef.current) return;
+
+    const deltaX = e.clientX - origin.x;
+    const deltaY = e.clientY - origin.y;
+    const nextIdx = resolveDragPresetIndex(deltaX, deltaY, REST_PRESET_SECONDS.length);
+    if (nextIdx !== dragSelectedIdxRef.current) {
+      dragSelectedIdxRef.current = nextIdx;
+      setDragSelectedIdx(nextIdx);
+      if (nextIdx !== null) gentleHaptic(8);
+    }
+  };
+
+  const endFabPointer = (cancelled: boolean) => {
+    clearHoldTimer();
+    const wasDragging = dragActiveRef.current;
+    const chosenIdx = dragSelectedIdxRef.current;
+    dragActiveRef.current = false;
+    pointerDownPosRef.current = null;
+
+    if (wasDragging) {
+      setDragActive(false);
+      if (!cancelled && chosenIdx !== null && REST_PRESET_SECONDS[chosenIdx] !== undefined) {
+        startTimer(REST_PRESET_SECONDS[chosenIdx]);
+      }
+    }
   };
 
   const handleFloatingFabClick = () => {
-    if (!snapshot) {
-      startTimer(prefs.defaultSeconds, false);
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
       return;
     }
+    if (!snapshot) {
+      setQuickMenuOpen(false);
+      setPickerOpen((prev) => !prev);
+      return;
+    }
+    setPickerOpen(false);
     setQuickMenuOpen((prev) => !prev);
   };
 
@@ -416,12 +595,93 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     ? Math.round(computeRestProgress(remainingMs, snapshot.totalDurationMs) * 100)
     : 0;
   const isActive = snapshot !== null;
-  const showFloatingPill = isActive && !isBarVisible && !quickMenuOpen;
+  const showFloatingPill = isActive && !isBarVisible && !quickMenuOpen && !dragActive;
+  const notifOn = prefs.notificationsEnabled && pushPermission === 'granted';
 
   const floatingQuickButton = (
     <div ref={dockWrapRef} className="relative flex flex-col items-end">
+      {/* Press-and-hold animated horizontal drag selector (left: 1:30 · center: 2:00 · right: 3:00) */}
       <AnimatePresence>
-        {quickMenuOpen && isActive && (
+        {dragActive && (
+          <motion.div
+            key="rest-drag-selector"
+            initial={{ opacity: 0, y: 12, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.92 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
+            role="radiogroup"
+            aria-label="Drag to select rest duration"
+            className="pointer-events-none absolute right-0 bottom-14 mb-1 flex items-center gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md p-1.5 shadow-xl"
+          >
+            {REST_PRESET_SECONDS.map((sec, idx) => {
+              const selected = dragSelectedIdx === idx;
+              return (
+                <motion.div
+                  key={sec}
+                  animate={{
+                    scale: selected ? 1.08 : 0.95,
+                    y: selected ? -3 : 0,
+                  }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 30 }}
+                  className={`h-10 min-w-[54px] px-2.5 rounded-xl flex flex-col items-center justify-center tabular-nums transition-colors ${
+                    selected
+                      ? 'accent-fill text-[var(--accent-fg)] shadow-sm'
+                      : 'bg-[var(--bg)] text-[var(--muted)] border border-[var(--border)]/70'
+                  }`}
+                >
+                  <span className="text-xs font-semibold leading-none">
+                    {formatTimerOptionLabel(sec)}
+                  </span>
+                </motion.div>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Tap vertical preset stack (never remembers last duration — always asks!) */}
+      <AnimatePresence>
+        {pickerOpen && !dragActive && (
+          <motion.div
+            key="rest-vertical-picker"
+            initial={{ opacity: 0, y: 10, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.75 }}
+            role="dialog"
+            aria-label="Choose rest duration"
+            className="mb-2 flex flex-col items-end gap-1.5"
+          >
+            <div className="text-[10px] font-medium text-[var(--muted)] px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] shadow-xs">
+              Pick rest · or hold & drag
+            </div>
+            {[...REST_PRESET_SECONDS].reverse().map((sec, idx) => (
+              <motion.button
+                key={sec}
+                type="button"
+                data-timer-stack-option={sec}
+                initial={{ opacity: 0, y: 10, scale: 0.92 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 460,
+                  damping: 30,
+                  delay: idx * 0.03,
+                }}
+                onClick={() => startTimer(sec)}
+                className="h-10 min-w-[88px] px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--text)] shadow-md hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)] active:scale-95 tabular-nums flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Timer className="w-3.5 h-3.5 text-[var(--accent-ink)]" strokeWidth={1.8} />
+                <span>{formatTimerOptionLabel(sec)}</span>
+              </motion.button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Active timer quick control popover */}
+      <AnimatePresence>
+        {quickMenuOpen && isActive && !dragActive && (
           <motion.div
             {...POPOVER_MOTION}
             style={MODAL_CARD_STYLE}
@@ -434,105 +694,95 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
               className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-lg p-3"
             >
               <div className="relative z-10 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-baseline gap-1.5 tabular-nums">
-                <span
-                  className={`text-lg font-semibold leading-none ${
-                    completed ? 'text-[#6B7F4E]' : 'text-[var(--text)]'
-                  }`}
-                >
-                  {completed ? '0:00' : formatRestClock(remainingSec)}
-                </span>
-                <span className="text-[11px] text-[var(--muted)]">
-                  {completed ? 'Done' : snapshot.running ? 'Resting' : 'Paused'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQuickMenuOpen(false)}
-                aria-label="Close quick timer controls"
-                className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" strokeWidth={1.7} />
-              </button>
-            </div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-baseline gap-1.5 tabular-nums">
+                    <span
+                      className={`text-lg font-semibold leading-none ${
+                        completed ? 'text-[#6B7F4E]' : 'text-[var(--text)]'
+                      }`}
+                    >
+                      {completed ? '0:00' : formatRestClock(remainingSec)}
+                    </span>
+                    <span className="text-[11px] text-[var(--muted)]">
+                      {completed ? 'Done' : snapshot.running ? 'Resting' : 'Paused'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQuickMenuOpen(false)}
+                    aria-label="Close quick timer controls"
+                    className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" strokeWidth={1.7} />
+                  </button>
+                </div>
 
-            <div className="grid grid-cols-4 gap-1">
-              {REST_PRESET_SECONDS.map((sec) => {
-                const isDefault = prefs.defaultSeconds === sec;
-                return (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => {
-                      startTimer(sec, true);
-                      setQuickMenuOpen(false);
-                    }}
-                    className={`h-7 rounded-lg border text-[11px] font-medium tabular-nums cursor-pointer transition-colors ${
-                      isDefault
-                        ? 'border-[var(--accent-ink)] bg-[var(--bg)] text-[var(--text)]'
-                        : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)]'
-                    }`}
-                  >
-                    {formatPresetLabel(sec)}
-                  </button>
-                );
-              })}
-            </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {REST_PRESET_SECONDS.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => startTimer(sec)}
+                      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs font-semibold tabular-nums text-[var(--text)] hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
+                    >
+                      {formatTimerOptionLabel(sec)}
+                    </button>
+                  ))}
+                </div>
 
-            <div className="flex items-center justify-between gap-1.5 pt-0.5">
-              {!completed ? (
-                <>
+                <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                  {!completed ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleAdjust(-15)}
+                        className="h-8 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium tabular-nums text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                      >
+                        -15s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAdjust(15)}
+                        className="h-8 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium tabular-nums text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                      >
+                        +15s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleTogglePause}
+                        aria-label={snapshot.running ? 'Pause rest timer' : 'Resume rest timer'}
+                        className="h-8 w-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center text-[var(--text)] hover:border-[var(--accent-ink)] cursor-pointer shrink-0"
+                      >
+                        {snapshot.running ? (
+                          <Pause className="w-3.5 h-3.5" strokeWidth={1.8} />
+                        ) : (
+                          <Play className="w-3.5 h-3.5" strokeWidth={1.8} />
+                        )}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleRestartSame();
+                        setQuickMenuOpen(false);
+                      }}
+                      className="h-8 flex-1 rounded-lg accent-fill text-[var(--accent-fg)] text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" strokeWidth={1.8} />
+                      <span>Again</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleAdjust(-15)}
-                    className="h-8 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium tabular-nums text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                    onClick={handleDismiss}
+                    aria-label="Stop rest timer"
+                    title="Stop timer"
+                    className="h-8 px-2.5 rounded-lg border border-[#B5523B]/35 bg-[var(--bg)] text-[11px] font-medium text-[#B5523B] hover:bg-[#B5523B]/10 cursor-pointer shrink-0"
                   >
-                    -15s
+                    Stop
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAdjust(15)}
-                    className="h-8 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium tabular-nums text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
-                  >
-                    +15s
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleTogglePause}
-                    aria-label={snapshot.running ? 'Pause rest timer' : 'Resume rest timer'}
-                    className="h-8 w-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center text-[var(--text)] hover:border-[var(--accent-ink)] cursor-pointer shrink-0"
-                  >
-                    {snapshot.running ? (
-                      <Pause className="w-3.5 h-3.5" strokeWidth={1.8} />
-                    ) : (
-                      <Play className="w-3.5 h-3.5" strokeWidth={1.8} />
-                    )}
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleReset();
-                    setQuickMenuOpen(false);
-                  }}
-                  className="h-8 flex-1 rounded-lg accent-fill text-[var(--accent-fg)] text-xs font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" strokeWidth={1.8} />
-                  <span>Restart</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleDismiss}
-                aria-label="Stop rest timer"
-                title="Stop timer"
-                className="h-8 px-2.5 rounded-lg border border-[#B5523B]/35 bg-[var(--bg)] text-[11px] font-medium text-[#B5523B] hover:bg-[#B5523B]/10 cursor-pointer shrink-0"
-              >
-                Stop
-              </button>
-            </div>
+                </div>
               </div>
             </InteractiveTiltCard>
           </motion.div>
@@ -542,25 +792,27 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
       <button
         type="button"
         data-floating-rest-trigger="true"
+        onPointerDown={handleFabPointerDown}
+        onPointerMove={handleFabPointerMove}
+        onPointerUp={() => endFabPointer(false)}
+        onPointerCancel={() => endFabPointer(true)}
         onClick={handleFloatingFabClick}
         aria-label={
           isActive
             ? completed
               ? 'Rest timer finished — open quick controls'
               : `Rest timer ${formatRestClock(remainingSec)} — open quick controls`
-            : `Start rest timer (${formatPresetLabel(prefs.defaultSeconds)})`
+            : 'Open rest timer options (1:30, 2:00, 3:00)'
         }
-        aria-expanded={isActive ? quickMenuOpen : undefined}
-        title={
-          isActive
-            ? 'Rest timer controls'
-            : `Start ${formatPresetLabel(prefs.defaultSeconds)} rest timer`
-        }
-        className={`wa-dock-btn relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border shadow-sm flex items-center justify-center cursor-pointer ${
+        aria-expanded={isActive ? quickMenuOpen : pickerOpen}
+        title="Tap to pick rest, or hold & drag left / center / right"
+        className={`wa-dock-btn relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border shadow-sm flex items-center justify-center cursor-pointer touch-none select-none ${
           completed
             ? 'border-[#6B7F4E] bg-[#6B7F4E] text-white'
             : isActive
             ? 'border-transparent accent-fill text-[var(--accent-fg)]'
+            : pickerOpen || dragActive
+            ? 'border-[var(--accent-ink)] bg-[var(--bg)] text-[var(--accent-ink)]'
             : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--bg)] hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)]'
         }`}
       >
@@ -653,33 +905,26 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-[var(--text)]">Rest timer</span>
                 <div className="flex items-center gap-1">
-                  {REST_PRESET_SECONDS.map((sec) => {
-                    const isDefault = prefs.defaultSeconds === sec;
-                    return (
-                      <button
-                        key={sec}
-                        type="button"
-                        data-rest-preset={sec}
-                        onClick={() => startTimer(sec, true)}
-                        className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium tabular-nums cursor-pointer transition-colors ${
-                          isDefault
-                            ? 'border-[var(--accent-ink)] bg-[var(--bg)] text-[var(--text)]'
-                            : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)]'
-                        }`}
-                      >
-                        {formatPresetLabel(sec)}
-                      </button>
-                    );
-                  })}
+                  {REST_PRESET_SECONDS.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      data-rest-preset={sec}
+                      onClick={() => startTimer(sec)}
+                      className="h-7 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-semibold tabular-nums text-[var(--text)] hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
+                    >
+                      {formatTimerOptionLabel(sec)}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
           </div>
 
-          {/* Right: Active controls OR Auto-start & Sound toggles */}
+          {/* Right: Active controls OR Sound + Push Alert toggles */}
           <div className="flex items-center gap-1.5 flex-wrap">
             {isActive ? (
               <>
@@ -717,13 +962,13 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
                 )}
                 <button
                   type="button"
-                  onClick={handleReset}
+                  onClick={handleRestartSame}
                   aria-label="Restart rest timer"
                   title="Restart"
                   className="h-8 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" strokeWidth={1.8} />
-                  <span>{completed ? 'Again' : 'Reset'}</span>
+                  <span>Again</span>
                 </button>
                 <button
                   type="button"
@@ -739,21 +984,21 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
               <>
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={prefs.autoStart}
-                  onClick={() => updatePrefs({ autoStart: !prefs.autoStart })}
+                  onClick={handleToggleNotifications}
+                  aria-label={notifOn ? 'Disable background push alerts' : 'Enable background push alerts'}
+                  title={notifOn ? 'Background alerts on' : 'Enable background alerts'}
                   className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    prefs.autoStart
+                    notifOn
                       ? 'border-[var(--accent-ink)] bg-[var(--bg)] text-[var(--accent-ink)]'
                       : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
                 >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      prefs.autoStart ? 'bg-[var(--accent-ink)]' : 'bg-[var(--muted)]/50'
-                    }`}
-                  />
-                  <span>Auto</span>
+                  {notifOn ? (
+                    <Bell className="w-3 h-3" strokeWidth={1.8} />
+                  ) : (
+                    <BellOff className="w-3 h-3" strokeWidth={1.8} />
+                  )}
+                  <span>{notifOn ? 'Alerts on' : 'Alerts'}</span>
                 </button>
                 <button
                   type="button"
@@ -773,7 +1018,10 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
           </div>
         </div>
 
-        {/* Hairline countdown progress bar while active */}
+        {alertNotice && (
+          <div className="text-[11px] text-[var(--muted)]">{alertNotice}</div>
+        )}
+
         {isActive && (
           <div className="space-y-2">
             <div className="h-1.5 w-full rounded-full bg-[var(--bg)] border border-[var(--border)]/70 overflow-hidden">
@@ -791,14 +1039,10 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
                   <button
                     key={sec}
                     type="button"
-                    onClick={() => startTimer(sec, true)}
-                    className={`h-6 px-2 rounded-md border text-[10px] font-medium tabular-nums cursor-pointer transition-colors ${
-                      prefs.defaultSeconds === sec
-                        ? 'border-[var(--accent-ink)] text-[var(--text)] bg-[var(--bg)]'
-                        : 'border-transparent hover:border-[var(--border)] hover:text-[var(--text)]'
-                    }`}
+                    onClick={() => startTimer(sec)}
+                    className="h-6 px-2 rounded-md border border-transparent hover:border-[var(--border)] hover:text-[var(--text)] text-[10px] font-medium tabular-nums cursor-pointer transition-colors"
                   >
-                    {formatPresetLabel(sec)}
+                    {formatTimerOptionLabel(sec)}
                   </button>
                 ))}
               </div>
@@ -806,10 +1050,15 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => updatePrefs({ autoStart: !prefs.autoStart })}
-                  className="hover:text-[var(--text)] cursor-pointer"
+                  onClick={handleToggleNotifications}
+                  className="hover:text-[var(--text)] cursor-pointer inline-flex items-center gap-1"
                 >
-                  Auto: {prefs.autoStart ? 'On' : 'Off'}
+                  {notifOn ? (
+                    <Bell className="w-3 h-3 text-[var(--accent-ink)]" strokeWidth={1.8} />
+                  ) : (
+                    <BellOff className="w-3 h-3" strokeWidth={1.8} />
+                  )}
+                  <span>{notifOn ? 'Alerts on' : 'Enable alerts'}</span>
                 </button>
                 <button
                   type="button"
@@ -829,7 +1078,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
         )}
       </div>
 
-      {/* Floating Compact Countdown Pill portaled to document.body so ancestor transitions never clip or offset it */}
+      {/* Floating Compact Countdown Pill */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
@@ -901,7 +1150,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
           document.body
         )}
 
-      {/* Always-available Quick Rest Timer button anchored at top of floating dock (Workout tab only) */}
+      {/* Dock-mounted Floating Quick Rest Timer button */}
       {dockSlot
         ? createPortal(floatingQuickButton, dockSlot)
         : typeof document !== 'undefined'

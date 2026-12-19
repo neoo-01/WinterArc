@@ -118,11 +118,16 @@ export interface DayTemplate {
   exerciseIds: string[];
 }
 
+export type WeightInputMode = 'total' | 'plates';
+
 export interface WorkoutDrop {
   id: string;
   weightType: WeightType;
   weightKg: number;
   reps: number;
+  loadMode?: WeightInputMode;
+  perSideKg?: number;
+  barWeightKg?: number;
 }
 
 export interface WorkoutSet {
@@ -130,6 +135,9 @@ export interface WorkoutSet {
   weightType: WeightType;
   weightKg: number;
   reps: number;
+  loadMode?: WeightInputMode;
+  perSideKg?: number;
+  barWeightKg?: number;
   drops?: WorkoutDrop[];
 }
 
@@ -140,6 +148,9 @@ export interface WorkoutExercise {
   type: ExerciseType;
   imageUrl?: string;
   notes?: string;
+  targetNote?: string;
+  completed?: boolean;
+  weightInputMode?: WeightInputMode;
   sets: WorkoutSet[];
 }
 
@@ -150,6 +161,7 @@ export interface WorkoutSession {
   exercises: WorkoutExercise[];
   totalSets: number;
   totalVolumeKg: number;
+  startedAt?: string;
   updatedAt?: string;
 }
 

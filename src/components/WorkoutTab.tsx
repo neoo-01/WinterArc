@@ -7,10 +7,13 @@ import {
   Award,
   Check,
   ClipboardList,
+  ClipboardPaste,
+  Clock,
   Copy,
   Dumbbell,
   Edit2,
   ExternalLink,
+  Flame,
   GripVertical,
   Moon,
   Plus,
@@ -36,6 +39,7 @@ import type {
   ExerciseCategory,
   ExerciseItem,
   ExerciseType,
+  WeightInputMode,
   WorkoutDrop,
   WorkoutExercise,
   WorkoutLog,
@@ -60,8 +64,10 @@ import {
   parseLocalDateKey,
   reorderArray,
   searchExercises,
+  toLocalDateKey,
   type PriorExerciseStats,
 } from '../utils/calculations';
+import { calculateGymStreakStats } from '../utils/streakStats';
 import {
   appendNewSession,
   buildWorkoutLogFromSessions,
@@ -79,6 +85,7 @@ import { ExerciseReorderList } from './ExerciseReorderList';
 import { SortableExerciseCard } from './WorkoutExerciseCard';
 import { WorkoutRestTimer, type RestTimerTrigger } from './WorkoutRestTimer';
 import { WorkoutSummaryModal } from './WorkoutSummaryModal';
+import { PastePlanModal } from './PastePlanModal';
 import type { DayDirection } from '../utils/dayTransition';
 import {
   DEFAULT_EXERCISE_SCROLL_OFFSET_PX,
@@ -88,6 +95,14 @@ import {
   insertExerciseAfterIndex,
 } from '../utils/exerciseNavigation';
 import { buildSwappedWorkoutExercise, swapExerciseAtIndex } from '../utils/exerciseSwap';
+import {
+  computeSuggestedDropPerSideKg,
+  computeTotalKgFromPerSide,
+  convertExerciseWeightInputMode,
+  getEffectivePerSideKg,
+  getExerciseWeightInputMode,
+  setExerciseBarWeightKg,
+} from '../utils/weightLoading';
 
 function formatPastSessionDate(dateKey: string): string {
   const dt = parseLocalDateKey(dateKey);
@@ -141,10 +156,26 @@ function makeSet(ex: {
 }
 
 function makeDropFromStage(
-  stage: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps'>,
+  stage: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'loadMode' | 'perSideKg' | 'barWeightKg'>,
   unit: 'kg' | 'lbs',
-  isTimed: boolean
+  isTimed: boolean,
+  exerciseWeightMode: WeightInputMode = 'total'
 ): WorkoutDrop {
+  const isPlates = stage.loadMode === 'plates' || exerciseWeightMode === 'plates';
+  if (isPlates && stage.weightType !== 'bodyweight') {
+    const prevSideKg = getEffectivePerSideKg(stage);
+    const barKg = stage.barWeightKg || 0;
+    const nextSideKg = computeSuggestedDropPerSideKg(prevSideKg, unit);
+    return {
+      id: `d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      weightType: stage.weightType,
+      loadMode: 'plates',
+      perSideKg: nextSideKg,
+      ...(barKg > 0 ? { barWeightKg: barKg } : {}),
+      weightKg: computeTotalKgFromPerSide(nextSideKg, barKg),
+      reps: stage.reps > 0 ? stage.reps : isTimed ? 45 : 10,
+    };
+  }
   return {
     id: `d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     weightType: stage.weightType,
@@ -211,14 +242,17 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   const [activeSessionIdx, setActiveSessionIdx] = useState(0);
   const [addSessionModalOpen, setAddSessionModalOpen] = useState(false);
   const [summaryModalOpen, setSummaryModalOpen] = useState(false);
+  const [pastePlanOpen, setPastePlanOpen] = useState(false);
   const [newSessionName, setNewSessionName] = useState('');
   const [reorderMode, setReorderMode] = useState(false);
   const [copyingSourceDate, setCopyingSourceDate] = useState<string | null>(null);
   const [copiedAnimActive, setCopiedAnimActive] = useState(false);
   const [restTrigger, setRestTrigger] = useState<RestTimerTrigger | null>(null);
+  const [elapsedMs, setElapsedMs] = useState<number>(0);
 
   const prPulseTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const copyAnimTimerRef = useRef<number | null>(null);
   const nextRestTriggerIdRef = useRef<number>(1);
   const selectedDateRef = useRef<string>(selectedDate);
@@ -230,6 +264,57 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     daySessions.length > 0 ? Math.min(activeSessionIdx, daySessions.length - 1) : 0;
   const activeSession = daySessions[safeSessionIdx] ?? null;
   const activeExercises = activeSession?.exercises ?? [];
+  const doneExerciseCount = useMemo(
+    () => activeExercises.filter((ex) => Boolean(ex.completed)).length,
+    [activeExercises]
+  );
+  const streakStats = useMemo(
+    () => calculateGymStreakStats(workouts, toLocalDateKey()),
+    [workouts]
+  );
+
+  // Live session elapsed stopwatch persisted locally per date+sessionId (avoids touching firestore.rules)
+  useEffect(() => {
+    if (!activeSession || activeSession.status !== 'in_progress') {
+      setElapsedMs(0);
+      return;
+    }
+    const key = `winterarc_session_start_v1_${selectedDate}_${activeSession.id}`;
+    let startMs = Date.now();
+    try {
+      const saved = localStorage.getItem(key);
+      const parsed = saved ? Number(saved) : NaN;
+      if (Number.isFinite(parsed) && parsed > 0 && parsed <= Date.now()) {
+        startMs = parsed;
+      } else {
+        localStorage.setItem(key, String(startMs));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    const tick = () => setElapsedMs(Math.max(0, Date.now() - startMs));
+    tick();
+    const id = window.setInterval(tick, 15000);
+    return () => window.clearInterval(id);
+  }, [selectedDate, activeSession?.id, activeSession?.status]);
+
+  // Auto-dismiss undo banner after 4 seconds
+  useEffect(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    if (!undoBanner) return;
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoBanner(null);
+    }, 4000);
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+    };
+  }, [undoBanner]);
 
   // Ref-cached prior-workout index: edits to selectedDate never rebuild the prior index
   const priorIndexCacheRef = useRef<{
@@ -302,6 +387,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     return () => {
       if (prPulseTimerRef.current !== null) window.clearTimeout(prPulseTimerRef.current);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
       if (copyAnimTimerRef.current !== null) window.clearTimeout(copyAnimTimerRef.current);
     };
   }, []);
@@ -316,6 +402,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setCreateExOpen(false);
     setAddSessionModalOpen(false);
     setSummaryModalOpen(false);
+    setPastePlanOpen(false);
     setNewSessionName('');
     setReorderMode(false);
     setActiveSessionIdx(0);
@@ -331,7 +418,15 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   }, [selectedDate]);
 
   useEffect(() => {
-    if (!pickerOpen && !createExOpen && !addSessionModalOpen && !summaryModalOpen) return;
+    if (
+      !pickerOpen &&
+      !createExOpen &&
+      !addSessionModalOpen &&
+      !summaryModalOpen &&
+      !pastePlanOpen
+    ) {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPickerOpen(false);
@@ -340,11 +435,12 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
         setCreateExOpen(false);
         setAddSessionModalOpen(false);
         setSummaryModalOpen(false);
+        setPastePlanOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pickerOpen, createExOpen, addSessionModalOpen, summaryModalOpen]);
+  }, [pickerOpen, createExOpen, addSessionModalOpen, summaryModalOpen, pastePlanOpen]);
 
   useEffect(() => {
     if (!pendingRepFocus) return;
@@ -407,6 +503,24 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
         Boolean(item.template && !item.template.isRest && item.template.exerciseIds.length > 0)
     );
   }, [templates]);
+
+  const todayTemplateExercises = useMemo(() => {
+    if (!template || template.isRest || !Array.isArray(template.exerciseIds)) return [];
+    return template.exerciseIds
+      .map((id) => exerciseMap.get(id))
+      .filter((ex): ex is ExerciseItem => Boolean(ex && !ex.hidden));
+  }, [template, exerciseMap]);
+
+  const activePrCount = useMemo(() => {
+    if (!currentWorkout || currentWorkout.status === 'rest' || currentWorkout.status === 'skipped') {
+      return 0;
+    }
+    return activeExercises.filter((ex) => {
+      const priorStats = priorExerciseIndex.get(ex.exerciseId);
+      const isTimed = getExerciseLogMode(ex) === 'timed';
+      return ex.sets.some((s) => isSetPRFromIndex(s, priorStats, currentWorkout.status, isTimed));
+    }).length;
+  }, [activeExercises, priorExerciseIndex, currentWorkout]);
 
   const selectSession = (idx: number) => {
     setActiveSessionIdx(idx);
@@ -505,6 +619,23 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     setInsertAfterTarget(null);
     setPickerCategory('All');
     setPickerOpen(true);
+  };
+
+  const startTodaySplit = async () => {
+    if (!template || template.isRest || todayTemplateExercises.length === 0) {
+      await startEmpty();
+      return;
+    }
+    const mapped: WorkoutExercise[] = todayTemplateExercises.map((ex) =>
+      buildSwappedWorkoutExercise(ex, priorExerciseIndexRef.current.get(ex.id))
+    );
+    setActiveSessionIdx(0);
+    setConfirmClearDay(false);
+    await persistWorkout(mapped, 'in_progress', template.label || deriveMuscleGroupLabel(mapped));
+    showSessionToast(
+      `Loaded ${template.label} · ${mapped.length} ${mapped.length === 1 ? 'exercise' : 'exercises'}`,
+      false
+    );
   };
 
   const openAddSessionModal = () => {
@@ -716,14 +847,10 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
   }, []);
 
   const addExerciseToSession = async (ex: Omit<ExerciseItem, 'uid'>) => {
-    const newEntry: WorkoutExercise = {
-      exerciseId: ex.id,
-      name: ex.name,
-      category: ex.category,
-      type: ex.type,
-      imageUrl: ex.imageUrl || '',
-      sets: [makeSet(ex)],
-    };
+    const newEntry: WorkoutExercise = buildSwappedWorkoutExercise(
+      ex,
+      priorExerciseIndexRef.current.get(ex.id)
+    );
     const afterIdx = insertAfterTarget?.index ?? null;
     const { items: next, insertedIndex } = insertExerciseAfterIndex(
       activeExercisesRef.current,
@@ -928,8 +1055,42 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
         label: `Reset sets for ${target?.name || 'exercise'}`,
         snapshot: workoutSnap,
       });
-      const next = exercisesList.map((ex, i) =>
-        i === exIdx ? { ...ex, sets: [makeSet(ex)] } : ex
+      const next = exercisesList.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        const base = makeSet(ex);
+        const mode = getExerciseWeightInputMode(ex);
+        if (mode === 'plates' && base.weightType !== 'bodyweight') {
+          return {
+            ...ex,
+            weightInputMode: 'plates' as const,
+            sets: [{ ...base, loadMode: 'plates' as const, perSideKg: 5, weightKg: 10 }],
+          };
+        }
+        return { ...ex, sets: [base] };
+      });
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
+
+  const handleChangeWeightMode = useCallback(
+    async (exIdx: number, nextMode: WeightInputMode) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const next = activeExercisesRef.current.map((ex, i) =>
+        i === exIdx ? convertExerciseWeightInputMode(ex, nextMode) : ex
+      );
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
+
+  const handleChangeBarWeight = useCallback(
+    async (exIdx: number, barWeightKg: number) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const next = activeExercisesRef.current.map((ex, i) =>
+        i === exIdx ? setExerciseBarWeightKg(ex, barWeightKg) : ex
       );
       await persistActiveSession(next, sess.status, sess.label);
     },
@@ -943,20 +1104,36 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       const next = activeExercisesRef.current.map((ex, i) => {
         if (i !== exIdx) return ex;
         const prev = ex.sets[ex.sets.length - 1];
+        const mode = getExerciseWeightInputMode(ex);
         const newSet: WorkoutSet = prev
           ? {
               id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
               weightType: prev.weightType,
               weightKg: prev.weightKg,
               reps: prev.reps,
+              ...(prev.loadMode
+                ? { loadMode: prev.loadMode }
+                : mode === 'plates' && prev.weightType !== 'bodyweight'
+                ? { loadMode: 'plates' as const }
+                : {}),
+              ...(prev.perSideKg !== undefined ? { perSideKg: prev.perSideKg } : {}),
+              ...(prev.barWeightKg !== undefined && prev.barWeightKg > 0
+                ? { barWeightKg: prev.barWeightKg }
+                : {}),
+            }
+          : mode === 'plates'
+          ? {
+              ...makeSet(ex),
+              loadMode: 'plates' as const,
+              perSideKg: 5,
+              weightKg: 10,
             }
           : makeSet(ex);
         return { ...ex, sets: [...ex.sets, newSet] };
       });
       await persistActiveSession(next, sess.status, sess.label);
-      triggerRestTimer('auto');
     },
-    [persistActiveSession, triggerRestTimer]
+    [persistActiveSession]
   );
 
   const addDropSetToExercise = useCallback(
@@ -967,6 +1144,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       const next = activeExercisesRef.current.map((ex, i) => {
         if (i !== exIdx) return ex;
         const isTimed = getExerciseLogMode(ex) === 'timed';
+        const mode = getExerciseWeightInputMode(ex);
         const prev = ex.sets[ex.sets.length - 1];
         const baseSet: WorkoutSet = prev
           ? {
@@ -974,18 +1152,26 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               weightType: prev.weightType,
               weightKg: prev.weightKg,
               reps: prev.reps,
+              ...(prev.loadMode
+                ? { loadMode: prev.loadMode }
+                : mode === 'plates' && prev.weightType !== 'bodyweight'
+                ? { loadMode: 'plates' as const }
+                : {}),
+              ...(prev.perSideKg !== undefined ? { perSideKg: prev.perSideKg } : {}),
+              ...(prev.barWeightKg !== undefined && prev.barWeightKg > 0
+                ? { barWeightKg: prev.barWeightKg }
+                : {}),
             }
           : makeSet(ex);
         const dropSet: WorkoutSet = {
           ...baseSet,
-          drops: [makeDropFromStage(baseSet, currentUnit, isTimed)],
+          drops: [makeDropFromStage(baseSet, currentUnit, isTimed, mode)],
         };
         return { ...ex, sets: [...ex.sets, dropSet] };
       });
       await persistActiveSession(next, sess.status, sess.label);
-      triggerRestTimer('auto');
     },
-    [persistActiveSession, triggerRestTimer]
+    [persistActiveSession]
   );
 
   const handleRepEnter = useCallback(
@@ -993,7 +1179,6 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       const ex = activeExercisesRef.current[exIdx];
       if (!ex) return;
       if (setIdx + 1 < ex.sets.length) {
-        triggerRestTimer('auto');
         requestAnimationFrame(() => {
           const nextInput = document.querySelector<HTMLInputElement>(
             `[data-rep-focus="${exIdx}:${setIdx + 1}"]`
@@ -1008,7 +1193,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
         await addSetToExercise(exIdx);
       }
     },
-    [addSetToExercise, triggerRestTimer]
+    [addSetToExercise]
   );
 
   const updateSet = useCallback(
@@ -1078,6 +1263,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       const next = activeExercisesRef.current.map((ex, i) => {
         if (i !== exIdx) return ex;
         const isTimed = getExerciseLogMode(ex) === 'timed';
+        const mode = getExerciseWeightInputMode(ex);
         return {
           ...ex,
           sets: ex.sets.map((s, j) => {
@@ -1086,7 +1272,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
             if (existingDrops.length >= MAX_DROPS_PER_SET) return s;
             const prevStage =
               existingDrops.length > 0 ? existingDrops[existingDrops.length - 1] : s;
-            const newDrop = makeDropFromStage(prevStage, currentUnit, isTimed);
+            const newDrop = makeDropFromStage(prevStage, currentUnit, isTimed, mode);
             return { ...s, drops: [...existingDrops, newDrop] };
           }),
         };
@@ -1181,6 +1367,41 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       await persistActiveSession(next, sess.status, sess.label);
     },
     [persistActiveSession]
+  );
+
+  const toggleExerciseCompleted = useCallback(
+    async (exIdx: number) => {
+      const sess = activeSessionRef.current;
+      if (!currentWorkoutRef.current || !sess) return;
+      const next = activeExercisesRef.current.map((ex, i) =>
+        i === exIdx ? { ...ex, completed: !ex.completed } : ex
+      );
+      await persistActiveSession(next, sess.status, sess.label);
+    },
+    [persistActiveSession]
+  );
+
+  const handleImportParsedPlan = useCallback(
+    async (imported: WorkoutExercise[], mode: 'replace' | 'append') => {
+      if (imported.length === 0) return;
+      const cur = currentWorkoutRef.current;
+      const sess = activeSessionRef.current;
+      if (!cur || cur.status === 'rest' || cur.status === 'skipped' || !sess) {
+        setActiveSessionIdx(0);
+        await persistWorkout(imported, 'in_progress', 'Planned Workout');
+      } else {
+        const nextExercises =
+          mode === 'replace' ? imported : [...activeExercisesRef.current, ...imported];
+        await persistActiveSession(nextExercises, sess.status, sess.label);
+      }
+      setConfirmClearDay(false);
+      setPastePlanOpen(false);
+      showSessionToast(
+        `Imported ${imported.length} ${imported.length === 1 ? 'exercise' : 'exercises'} from plan`,
+        false
+      );
+    },
+    [persistActiveSession, persistWorkout, showSessionToast]
   );
 
   const finishWorkout = async () => {
@@ -1360,113 +1581,149 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="surface-card border border-[var(--border)] p-6 space-y-5"
+          className="space-y-6"
         >
-          <div className="space-y-1">
-            <div className="text-xs text-[var(--muted)]">
-              {currentWorkout?.status === 'rest'
-                ? 'Marked as Rest'
-                : currentWorkout?.status === 'skipped'
-                ? 'Marked as Skipped'
-                : 'No workout logged yet'}
+          {/* Focal Start Card */}
+          <section className="surface-card border border-[var(--border)] p-5 sm:p-6 space-y-5">
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-[var(--muted)]">
+                {currentWorkout?.status === 'rest'
+                  ? 'Marked as Rest'
+                  : currentWorkout?.status === 'skipped'
+                  ? 'Marked as Skipped'
+                  : template?.isRest
+                  ? 'Scheduled rest day'
+                  : 'Ready to train'}
+              </div>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {currentWorkout?.status === 'rest'
+                  ? 'Rest Day'
+                  : currentWorkout?.status === 'skipped'
+                  ? 'Workout Skipped'
+                  : todayTemplateExercises.length > 0
+                  ? template?.label || 'Today’s Workout'
+                  : 'Start a workout'}
+              </h1>
+              {todayTemplateExercises.length > 0 &&
+                currentWorkout?.status !== 'rest' &&
+                currentWorkout?.status !== 'skipped' && (
+                  <p className="text-xs text-[var(--muted)] tabular-nums">
+                    {todayTemplateExercises.length}{' '}
+                    {todayTemplateExercises.length === 1 ? 'exercise' : 'exercises'} in your
+                    scheduled split ·{' '}
+                    {todayTemplateExercises
+                      .slice(0, 3)
+                      .map((e) => e.name)
+                      .join(', ')}
+                    {todayTemplateExercises.length > 3
+                      ? ` +${todayTemplateExercises.length - 3} more`
+                      : ''}
+                  </p>
+                )}
             </div>
-            <h1 className="text-xl font-semibold tracking-tight">
-              {currentWorkout?.status === 'rest'
-                ? 'Rest Day'
-                : currentWorkout?.status === 'skipped'
-                ? 'Skipped'
-                : template?.isRest
-                ? 'Rest Day'
-                : 'Start a workout'}
-            </h1>
-          </div>
 
-          <div
-            className={`grid grid-cols-2 gap-2.5 ${
-              currentWorkout ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={startEmpty}
-              className="group h-12 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm font-medium text-[var(--text)] hover:border-[var(--accent-ink)] hover:bg-[var(--surface)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <Dumbbell
-                className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--accent-ink)] transition-colors"
-                strokeWidth={1.7}
-              />
-              <span className="truncate">Empty workout</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openCreateExerciseModal('', false)}
-              className="group h-12 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm font-medium text-[var(--text)] hover:border-[var(--accent-ink)] hover:bg-[var(--surface)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <Plus
-                className="w-4 h-4 shrink-0 text-[var(--muted)] group-hover:text-[var(--accent-ink)] transition-colors"
-                strokeWidth={1.7}
-              />
-              <span className="truncate">New exercise</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => markStatus('rest')}
-              className={`group h-12 px-3.5 rounded-xl border bg-[var(--bg)] text-sm font-medium text-[var(--text)] hover:border-[var(--accent-ink)] hover:bg-[var(--surface)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                currentWorkout?.status === 'rest'
-                  ? 'border-[var(--accent-ink)] bg-[var(--surface)]'
-                  : 'border-[var(--border)]'
-              }`}
-            >
-              <Moon
-                className={`w-4 h-4 shrink-0 transition-colors ${
-                  currentWorkout?.status === 'rest'
-                    ? 'text-[var(--accent-ink)]'
-                    : 'text-[var(--muted)] group-hover:text-[var(--accent-ink)]'
-                }`}
-                strokeWidth={1.7}
-              />
-              <span className="truncate">Mark rest</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => markStatus('skipped')}
-              className={`group h-12 px-3.5 rounded-xl border bg-[var(--bg)] text-sm font-medium text-[var(--text)] hover:border-[var(--accent-ink)] hover:bg-[var(--surface)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                currentWorkout?.status === 'skipped'
-                  ? 'border-[var(--accent-ink)] bg-[var(--surface)]'
-                  : 'border-[var(--border)]'
-              }`}
-            >
-              <SkipForward
-                className={`w-4 h-4 shrink-0 transition-colors ${
-                  currentWorkout?.status === 'skipped'
-                    ? 'text-[var(--accent-ink)]'
-                    : 'text-[var(--muted)] group-hover:text-[var(--accent-ink)]'
-                }`}
-                strokeWidth={1.7}
-              />
-              <span className="truncate">Mark skipped</span>
-            </button>
-            {currentWorkout && (
+            {/* Primary CTA row */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              {todayTemplateExercises.length > 0 &&
+              currentWorkout?.status !== 'rest' &&
+              currentWorkout?.status !== 'skipped' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={startTodaySplit}
+                    className="h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-semibold hover:opacity-92 active:scale-[0.99] inline-flex items-center justify-center gap-2 transition-[opacity,transform] cursor-pointer"
+                  >
+                    <Dumbbell className="w-4 h-4 shrink-0" strokeWidth={1.9} />
+                    <span>Start today’s split</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startEmpty}
+                    className="h-12 px-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm font-medium text-[var(--text)] hover:border-[var(--accent-ink)] hover:bg-[var(--surface)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 shrink-0 text-[var(--muted)]" strokeWidth={1.8} />
+                    <span>Empty workout</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startEmpty}
+                  className="h-12 px-5 rounded-xl accent-fill text-[var(--accent-fg)] text-sm font-semibold hover:opacity-92 active:scale-[0.99] inline-flex items-center justify-center gap-2 transition-[opacity,transform] cursor-pointer"
+                >
+                  <Dumbbell className="w-4 h-4 shrink-0" strokeWidth={1.9} />
+                  <span>Start empty workout</span>
+                </button>
+              )}
+            </div>
+
+            {/* Secondary Quiet Day Actions */}
+            <div className="pt-4 border-t border-[var(--border)]/75 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleDeleteWorkout}
-                className="col-span-2 sm:col-span-1 h-12 px-3.5 rounded-xl border border-[#B5523B]/35 bg-[var(--bg)] text-sm font-medium text-[#B5523B] hover:bg-[#B5523B]/10 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                data-paste-plan-btn="true"
+                onClick={() => setPastePlanOpen(true)}
+                className="h-9 px-3 rounded-lg border border-[var(--accent-ink)]/45 bg-[var(--accent-ink)]/8 text-xs font-semibold text-[var(--accent-ink)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Trash2 className="w-4 h-4 shrink-0" strokeWidth={1.7} />
-                <span className="truncate">Clear day</span>
+                <ClipboardPaste className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>Paste plan</span>
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => openCreateExerciseModal('', false)}
+                className="h-9 px-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-[var(--muted)]" strokeWidth={1.8} />
+                <span>New exercise</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => markStatus('rest')}
+                className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  currentWorkout?.status === 'rest'
+                    ? 'border-[var(--accent-ink)] bg-[var(--accent-ink)]/10 text-[var(--accent-ink)]'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)]'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" strokeWidth={1.7} />
+                <span>Mark rest</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => markStatus('skipped')}
+                className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  currentWorkout?.status === 'skipped'
+                    ? 'border-[var(--accent-ink)] bg-[var(--accent-ink)]/10 text-[var(--accent-ink)]'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)]'
+                }`}
+              >
+                <SkipForward className="w-3.5 h-3.5" strokeWidth={1.7} />
+                <span>Mark skipped</span>
+              </button>
+              {currentWorkout && (
+                <button
+                  type="button"
+                  onClick={handleDeleteWorkout}
+                  className="h-9 px-3 rounded-lg border border-[#B5523B]/35 bg-[var(--bg)] text-xs font-medium text-[#B5523B] hover:bg-[#B5523B]/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer sm:ml-auto"
+                >
+                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.7} />
+                  <span>Clear day</span>
+                </button>
+              )}
+            </div>
+          </section>
 
           {/* Copy from any recent past workout */}
           {recentPastWorkouts.length > 0 && (
-            <div className="pt-4 border-t border-[var(--border)] space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                <span className="font-medium">Copy a past workout</span>
-                <span className="tabular-nums">{recentPastWorkouts.length} recent</span>
+            <section className="space-y-3">
+              <div className="flex items-baseline justify-between gap-2 px-0.5">
+                <h2 className="text-sm font-semibold tracking-tight">Copy a past workout</h2>
+                <span className="text-xs text-[var(--muted)] tabular-nums">
+                  {recentPastWorkouts.length} recent
+                </span>
               </div>
-              <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 max-h-72 overflow-y-auto overscroll-contain">
-                {recentPastWorkouts.map((past) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {recentPastWorkouts.slice(0, 8).map((past) => {
                   const pastName = getWorkoutDisplayName(past);
                   const isCopyingThis = copyingSourceDate === past.date;
                   return (
@@ -1478,29 +1735,33 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                       animate={isCopyingThis ? { scale: 1.006 } : { scale: 1 }}
                       transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
                       onClick={() => copyWorkoutFromPast(past)}
-                      className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer first:rounded-t-xl last:rounded-b-xl ${
+                      className={`surface-card border px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                         isCopyingThis
-                          ? 'bg-[var(--surface)] ring-1 ring-inset ring-[var(--accent-ink)]'
-                          : 'hover:bg-[var(--surface)]'
+                          ? 'border-[var(--accent-ink)] ring-1 ring-inset ring-[var(--accent-ink)]'
+                          : 'border-[var(--border)] hover:border-[var(--accent-ink)]/65'
                       }`}
                     >
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="min-w-0 space-y-1">
                         <div className="text-sm font-semibold text-[var(--text)] truncate">
                           {pastName}
                         </div>
-                        <div className="text-xs text-[var(--muted)]">
-                          {formatPastSessionDate(past.date)}
+                        <div className="text-xs text-[var(--muted)] tabular-nums truncate">
+                          {formatPastSessionDate(past.date)} · {past.exercises.length} ex ·{' '}
+                          {past.totalSets} sets
+                          {past.totalVolumeKg > 0
+                            ? ` · ${formatWeight(past.totalVolumeKg, unit)}`
+                            : ''}
                         </div>
                       </div>
                       <motion.span
                         animate={isCopyingThis ? { scale: [0.88, 1.06, 1] } : { scale: 1 }}
                         transition={{ duration: 0.22 }}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-ink)] shrink-0"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-ink)] shrink-0"
                       >
                         {isCopyingThis ? (
                           <>
                             <Check className="w-3.5 h-3.5" strokeWidth={2.2} />
-                            <span>Copying...</span>
+                            <span>Copying</span>
                           </>
                         ) : (
                           <>
@@ -1513,7 +1774,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </section>
           )}
         </motion.div>
       ) : (
@@ -1526,243 +1787,328 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
           transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
           className="space-y-5"
         >
-          {/* Multi-Session Switcher Bar (only shown when 2+ sessions exist on this date) */}
-          {isMultiSession && (
-            <div className="surface-card border border-[var(--border)] p-3 space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <div
-                  role="tablist"
-                  aria-label="Workout sessions for this day"
-                  className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0"
-                >
-                  {daySessions.map((sess, idx) => {
-                    const isSelected = idx === safeSessionIdx;
-                    const displayName = getSessionDisplayName(sess, idx);
-                    const defaultLabel = `Session ${idx + 1}`;
-                    const showSubtitle =
-                      displayName.toLowerCase() !== defaultLabel.toLowerCase();
-                    return (
+          {/* Active Session Command Header */}
+          <section className="surface-card border border-[var(--border)] p-4 sm:p-5 space-y-4">
+            {/* Multi-Session Segmented Switcher (integrated inside command header when 2+ sessions exist) */}
+            {isMultiSession && (
+              <div className="pb-3.5 border-b border-[var(--border)]/75 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    role="tablist"
+                    aria-label="Workout sessions for this day"
+                    className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1"
+                  >
+                    {daySessions.map((sess, idx) => {
+                      const isSelected = idx === safeSessionIdx;
+                      const displayName = getSessionDisplayName(sess, idx);
+                      const defaultLabel = `Session ${idx + 1}`;
+                      const showSubtitle =
+                        displayName.toLowerCase() !== defaultLabel.toLowerCase();
+                      return (
+                        <button
+                          key={sess.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          onClick={() => selectSession(idx)}
+                          className={`h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 max-w-full transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'accent-fill text-[var(--accent-fg)]'
+                              : 'text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          <span className="shrink-0">{defaultLabel}</span>
+                          {showSubtitle && (
+                            <span
+                              className={`truncate max-w-[130px] ${
+                                isSelected ? 'opacity-85' : 'text-[var(--muted)]'
+                              }`}
+                            >
+                              · {displayName}
+                            </span>
+                          )}
+                          {sess.status === 'done' && (
+                            <Check
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isSelected ? 'text-[var(--accent-fg)]' : 'text-[#6B7F4E]'
+                              }`}
+                              strokeWidth={2.2}
+                              aria-label="Completed"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                    {daySessions.length < MAX_SESSIONS_PER_DAY && (
                       <button
-                        key={sess.id}
                         type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        onClick={() => selectSession(idx)}
-                        className={`h-9 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 max-w-full transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'accent-fill border-transparent text-[var(--accent-fg)]'
-                            : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent-ink)]'
-                        }`}
+                        onClick={openAddSessionModal}
+                        aria-label="Add another workout session"
+                        className="h-8 px-2.5 rounded-lg text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
                       >
-                        <span className="shrink-0">{defaultLabel}</span>
-                        {showSubtitle && (
-                          <span
-                            className={`truncate max-w-[140px] ${
-                              isSelected ? 'opacity-85' : 'text-[var(--muted)]'
-                            }`}
-                          >
-                            · {displayName}
-                          </span>
-                        )}
-                        {sess.status === 'done' && (
-                          <Check
-                            className={`w-3.5 h-3.5 shrink-0 ${
-                              isSelected ? 'text-[var(--accent-fg)]' : 'text-[#6B7F4E]'
-                            }`}
-                            strokeWidth={2.2}
-                            aria-label="Completed"
-                          />
-                        )}
+                        <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
+                        <span>Add</span>
                       </button>
-                    );
-                  })}
+                    )}
+                  </div>
+
+                  <div className="text-[11px] text-[var(--muted)] tabular-nums">
+                    Day total: {currentWorkout.totalSets} sets ·{' '}
+                    {formatWeight(currentWorkout.totalVolumeKg, unit)}
+                  </div>
                 </div>
-                {daySessions.length < MAX_SESSIONS_PER_DAY && (
+              </div>
+            )}
+
+            {/* Header Title + Primary Action Row */}
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3.5">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--muted)]">
+                  {isMultiSession && (
+                    <>
+                      <span className="font-semibold text-[var(--accent-ink)]">
+                        Session {safeSessionIdx + 1} of {daySessions.length}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
+                  <span
+                    className={
+                      activeSession?.status === 'done'
+                        ? 'font-semibold text-[#6B7F4E]'
+                        : 'font-medium text-[var(--accent-ink)]'
+                    }
+                  >
+                    {activeSession?.status === 'done' ? 'Completed' : 'In progress'}
+                  </span>
+                  {activeSession?.status === 'in_progress' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        data-session-stopwatch="true"
+                        className="inline-flex items-center gap-1 tabular-nums text-[var(--muted)]"
+                      >
+                        <Clock className="w-3 h-3" strokeWidth={1.8} />
+                        {(() => {
+                          const totalMin = Math.floor(elapsedMs / 60000);
+                          if (totalMin < 1) return '<1m';
+                          const hrs = Math.floor(totalMin / 60);
+                          const mins = totalMin % 60;
+                          return hrs > 0 ? `${hrs}h ${mins}m` : `${totalMin}m`;
+                        })()}
+                      </span>
+                    </>
+                  )}
+                  <span aria-hidden="true">·</span>
+                  <span
+                    data-workout-streak-pill="true"
+                    className="inline-flex items-center gap-1 tabular-nums font-medium text-[var(--text)]"
+                  >
+                    <Flame className="w-3 h-3 text-[var(--accent-ink)]" strokeWidth={1.8} />
+                    {streakStats.dailyStreak}d · {streakStats.thisWeekWorkoutDays}/
+                    {streakStats.weeklyTargetDays} wk
+                  </span>
+                </div>
+
+                {editingName ? (
+                  <form
+                    onSubmit={handleSaveWorkoutName}
+                    className="pt-1 flex flex-wrap items-center gap-2 max-w-md"
+                  >
+                    <input
+                      type="text"
+                      aria-label={isMultiSession ? 'Session name' : 'Workout name'}
+                      autoFocus
+                      maxLength={120}
+                      placeholder="e.g. Chest & Arms, Push Day"
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setEditingName(false);
+                        }
+                      }}
+                      className="flex-1 min-w-[180px] h-10 px-3 rounded-xl border border-[var(--accent-ink)] bg-[var(--bg)] text-sm font-semibold"
+                    />
+                    <button
+                      type="submit"
+                      className="h-10 px-3.5 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-semibold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingName(false)}
+                      className="h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight truncate">
+                      {activeSession
+                        ? isMultiSession
+                          ? getSessionDisplayName(activeSession, safeSessionIdx)
+                          : getWorkoutDisplayName(currentWorkout)
+                        : getWorkoutDisplayName(currentWorkout)}
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={startEditingName}
+                      aria-label={isMultiSession ? 'Edit session name' : 'Edit workout name'}
+                      title={isMultiSession ? 'Edit session name' : 'Edit workout name'}
+                      className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" strokeWidth={1.7} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Action Controls: 1 dominant primary CTA + quiet secondary actions */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {activeSession?.status !== 'done' ? (
+                  <button
+                    type="button"
+                    onClick={finishWorkout}
+                    className="h-10 px-4 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap hover:opacity-92 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" strokeWidth={2} />
+                    <span>{isMultiSession ? 'Finish session' : 'Finish workout'}</span>
+                  </button>
+                ) : (
+                  <>
+                    {activeExercises.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSummaryModalOpen(true)}
+                        aria-label="View workout summary"
+                        className="h-10 px-4 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap hover:opacity-92 cursor-pointer"
+                      >
+                        <ClipboardList className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+                        <span>Summary</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        activeSession &&
+                        persistActiveSession(activeExercises, 'in_progress', activeSession.label)
+                      }
+                      className="h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium whitespace-nowrap hover:border-[var(--accent-ink)] transition-colors cursor-pointer"
+                    >
+                      Reopen
+                    </button>
+                  </>
+                )}
+
+                {activeSession?.status !== 'done' && activeExercises.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSummaryModalOpen(true)}
+                    aria-label="View workout summary"
+                    className="h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <ClipboardList
+                      className="w-3.5 h-3.5 shrink-0 text-[var(--accent-ink)]"
+                      strokeWidth={1.8}
+                    />
+                    <span>Summary</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-paste-plan-btn="true"
+                  onClick={() => setPastePlanOpen(true)}
+                  aria-label="Paste workout plan"
+                  className="h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <ClipboardPaste
+                    className="w-3.5 h-3.5 shrink-0 text-[var(--accent-ink)]"
+                    strokeWidth={1.8}
+                  />
+                  <span>Paste plan</span>
+                </button>
+
+                {!isMultiSession ? (
                   <button
                     type="button"
                     onClick={openAddSessionModal}
-                    aria-label="Add another workout session"
-                    className="h-9 px-3 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                    aria-label="Add 2nd session"
+                    className="h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
-                    <span>Add</span>
+                    <Plus className="w-3.5 h-3.5 text-[var(--muted)]" strokeWidth={1.8} />
+                    <span>2nd session</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleRemoveActiveSession}
+                    aria-label={`Remove Session ${safeSessionIdx + 1}`}
+                    className="h-10 px-3 rounded-xl border border-[#B5523B]/35 bg-[var(--bg)] text-xs font-medium text-[#B5523B] hover:bg-[#B5523B]/10 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" strokeWidth={1.7} />
+                    <span>Remove</span>
                   </button>
                 )}
-              </div>
 
-              <div className="text-[11px] text-[var(--muted)] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="font-medium text-[var(--text)]">Day total</span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {daySessions.length} sessions (
-                  {daySessions.filter((s) => s.status === 'done').length} done)
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {currentWorkout.totalSets}{' '}
-                  {currentWorkout.totalSets === 1 ? 'set' : 'sets'}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{formatWeight(currentWorkout.totalVolumeKg, unit)}</span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearDay((v) => !v)}
+                  aria-label="Clear all workouts for this day"
+                  title="Clear day"
+                  className="h-10 w-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[#B5523B] hover:border-[#B5523B]/45 inline-flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" strokeWidth={1.7} />
+                </button>
               </div>
             </div>
-          )}
 
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--muted)]">
-                {isMultiSession && (
-                  <>
-                    <span className="font-medium text-[var(--accent-ink)]">
-                      Session {safeSessionIdx + 1} of {daySessions.length}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                  </>
-                )}
-                <span>
-                  {activeSession?.status === 'done' ? 'Completed' : 'In progress'}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">
-                  {activeExercises.length}{' '}
-                  {activeExercises.length === 1 ? 'exercise' : 'exercises'} ·{' '}
-                  {activeSession?.totalSets ?? 0}{' '}
-                  {(activeSession?.totalSets ?? 0) === 1 ? 'set' : 'sets'} ·{' '}
-                  {formatWeight(activeSession?.totalVolumeKg ?? 0, unit)}
-                </span>
-              </div>
-
-              {editingName ? (
-                <form
-                  onSubmit={handleSaveWorkoutName}
-                  className="mt-1.5 flex flex-wrap items-center gap-2 max-w-md"
-                >
-                  <input
-                    type="text"
-                    aria-label={isMultiSession ? 'Session name' : 'Workout name'}
-                    autoFocus
-                    maxLength={120}
-                    placeholder="e.g. Chest & Arms, Evening Cardio, Pull Day"
-                    value={nameDraft}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        setEditingName(false);
-                      }
-                    }}
-                    className="flex-1 min-w-[180px] h-10 px-3 rounded-xl border border-[var(--accent-ink)] bg-[var(--surface)] text-sm font-semibold"
-                  />
-                  <button
-                    type="submit"
-                    className="h-10 px-3.5 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingName(false)}
-                    className="h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </form>
-              ) : (
-                <div className="mt-0.5 flex items-center gap-2">
-                  <h1 className="text-xl font-semibold tracking-tight truncate">
-                    {activeSession
-                      ? isMultiSession
-                        ? getSessionDisplayName(activeSession, safeSessionIdx)
-                        : getWorkoutDisplayName(currentWorkout)
-                      : getWorkoutDisplayName(currentWorkout)}
-                  </h1>
-                  <button
-                    type="button"
-                    onClick={startEditingName}
-                    aria-label={isMultiSession ? 'Edit session name' : 'Edit workout name'}
-                    title={isMultiSession ? 'Edit session name' : 'Edit workout name'}
-                    className="h-8 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" strokeWidth={1.6} />
-                    <span>Edit name</span>
-                  </button>
+            {/* 4-Column Session KPI Strip */}
+            <div className="pt-3.5 border-t border-[var(--border)]/75 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-medium text-[var(--muted)]">
+                  {activeExercises.length > 0 ? 'Done' : 'Exercises'}
                 </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {!isMultiSession ? (
-                <button
-                  type="button"
-                  onClick={openAddSessionModal}
-                  aria-label="Add 2nd session"
-                  className="h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[var(--accent-ink)]" strokeWidth={1.8} />
-                  <span>2nd session</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleRemoveActiveSession}
-                  aria-label={`Remove Session ${safeSessionIdx + 1}`}
-                  className="h-10 px-3.5 rounded-xl border border-[#B5523B]/35 bg-[var(--surface)] text-xs font-medium text-[#B5523B] hover:bg-[#B5523B]/10 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.7} />
-                  <span>Remove session</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setConfirmClearDay((v) => !v)}
-                aria-label="Clear all workouts for this day"
-                className="h-10 px-3.5 rounded-xl border border-[#B5523B]/35 bg-[var(--surface)] text-xs font-medium text-[#B5523B] hover:bg-[#B5523B]/10 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.7} />
-                <span>Clear day</span>
-              </button>
-              {activeExercises.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSummaryModalOpen(true)}
-                  aria-label="View workout summary"
-                  className={`h-10 px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                    activeSession?.status === 'done'
-                      ? 'accent-fill text-[var(--accent-fg)] hover:opacity-90'
-                      : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent-ink)]'
+                <div
+                  data-workout-done-progress="true"
+                  className={`text-lg sm:text-xl font-semibold tabular-nums tracking-tight ${
+                    activeExercises.length > 0 && doneExerciseCount === activeExercises.length
+                      ? 'text-[#6B7F4E]'
+                      : ''
                   }`}
                 >
-                  <ClipboardList
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      activeSession?.status === 'done' ? '' : 'text-[var(--accent-ink)]'
-                    }`}
-                    strokeWidth={1.8}
-                  />
-                  <span>Summary</span>
-                </button>
-              )}
-              {activeSession?.status !== 'done' ? (
-                <button
-                  type="button"
-                  onClick={finishWorkout}
-                  className="h-10 px-4 rounded-xl accent-fill text-[var(--accent-fg)] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap hover:opacity-90 cursor-pointer"
+                  {activeExercises.length > 0
+                    ? `${doneExerciseCount}/${activeExercises.length}`
+                    : 0}
+                </div>
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-medium text-[var(--muted)]">Sets logged</div>
+                <div className="text-lg sm:text-xl font-semibold tabular-nums tracking-tight">
+                  {activeSession?.totalSets ?? 0}
+                </div>
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-medium text-[var(--muted)]">Volume</div>
+                <div className="text-lg sm:text-xl font-semibold tabular-nums tracking-tight">
+                  {formatWeight(activeSession?.totalVolumeKg ?? 0, unit)}
+                </div>
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-medium text-[var(--muted)]">PRs today</div>
+                <div
+                  className={`text-lg sm:text-xl font-semibold tabular-nums tracking-tight ${
+                    activePrCount > 0 ? 'text-[#6B7F4E]' : 'text-[var(--muted)]'
+                  }`}
                 >
-                  <Check className="w-4 h-4" strokeWidth={1.8} />
-                  <span>{isMultiSession ? 'Finish session' : 'Finish workout'}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    activeSession &&
-                    persistActiveSession(activeExercises, 'in_progress', activeSession.label)
-                  }
-                  className="h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium whitespace-nowrap hover:border-[var(--accent-ink)] transition-colors cursor-pointer"
-                >
-                  Reopen
-                </button>
-              )}
+                  {activePrCount}
+                </div>
+              </div>
             </div>
-          </div>
+          </section>
 
           {/* Minimal Workout Rest Timer */}
           <WorkoutRestTimer trigger={restTrigger} />
@@ -1831,7 +2177,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
           ) : (
             <div className="space-y-3">
               {activeExercises.length > 1 && (
-                <div className="flex items-center justify-between gap-2 px-1">
+                <div className="flex items-center justify-between gap-2 px-1 pr-14 sm:pr-1">
                   <p className="text-[11px] text-[var(--muted)]">
                     {reorderMode
                       ? 'Drag any row or use arrows to reorder — saves automatically.'
@@ -1952,6 +2298,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                       onSwapExercise={openSwapPicker}
                       onResetSets={resetExerciseSets}
                       onRemoveExercise={removeExerciseFromSession}
+                      onChangeWeightMode={handleChangeWeightMode}
+                      onChangeBarWeight={handleChangeBarWeight}
                       onAddSet={addSetToExercise}
                       onAddDropSet={addDropSetToExercise}
                       onRepEnter={handleRepEnter}
@@ -1961,6 +2309,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                       onUpdateDrop={updateDropInSet}
                       onDeleteDrop={deleteDropFromSet}
                       onUpdateNotes={updateExerciseNotes}
+                      onToggleComplete={toggleExerciseCompleted}
                       onStartRest={handleStartManualRest}
                     />
                   )
@@ -2689,6 +3038,21 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
           activeSessionIndex={safeSessionIdx}
         />
       )}
+
+      {/* Paste a Plan Modal */}
+      <PastePlanModal
+        open={pastePlanOpen}
+        onClose={() => setPastePlanOpen(false)}
+        exercises={exercises}
+        unit={unit}
+        onImport={handleImportParsedPlan}
+        hasExistingExercises={
+          Boolean(currentWorkout) &&
+          currentWorkout.status !== 'rest' &&
+          currentWorkout.status !== 'skipped' &&
+          activeExercises.length > 0
+        }
+      />
     </div>
   );
 };

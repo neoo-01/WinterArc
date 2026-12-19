@@ -23,6 +23,7 @@ import {
   getDaySessions,
   getSessionDisplayName,
 } from '../utils/workoutSessions';
+import { calculateGymStreakStats } from '../utils/streakStats';
 
 interface ConsistencyTabProps {
   onOpenWorkoutDate: (dateKey: string) => void;
@@ -125,6 +126,11 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
 
   const workoutStats = useMemo(
     () => calculateConsistencyStats(workouts, todayKey),
+    [workouts, todayKey]
+  );
+
+  const gymStreak = useMemo(
+    () => calculateGymStreakStats(workouts, todayKey),
     [workouts, todayKey]
   );
 
@@ -836,22 +842,39 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 pb-4 border-b border-[var(--border)]">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pb-4 border-b border-[var(--border)]">
               <div>
                 <div className="text-xs text-[var(--muted)]">Current streak</div>
                 <div className="text-2xl font-semibold tabular-nums mt-0.5">
-                  {workoutStats.currentStreak}{' '}
+                  {gymStreak.dailyStreak}{' '}
                   <span className="text-xs font-normal text-[var(--muted)]">
-                    {workoutStats.currentStreak === 1 ? 'day' : 'days'}
+                    {gymStreak.dailyStreak === 1 ? 'day' : 'days'}
                   </span>
+                </div>
+                {gymStreak.inGrace && (
+                  <div className="text-[11px] font-medium text-[#C88A2E] mt-0.5 tabular-nums">
+                    Grace · {gymStreak.graceDaysLeft}d left
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="text-xs text-[var(--muted)]">5+/wk streak</div>
+                <div className="text-2xl font-semibold tabular-nums mt-0.5">
+                  {gymStreak.weeklyStreak}{' '}
+                  <span className="text-xs font-normal text-[var(--muted)]">
+                    {gymStreak.weeklyStreak === 1 ? 'wk' : 'wks'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[var(--muted)] mt-0.5 tabular-nums">
+                  {gymStreak.thisWeekWorkoutDays}/5 this week
                 </div>
               </div>
               <div>
                 <div className="text-xs text-[var(--muted)]">Best streak</div>
                 <div className="text-2xl font-semibold tabular-nums mt-0.5">
-                  {workoutStats.bestStreak}{' '}
+                  {Math.max(workoutStats.bestStreak, gymStreak.bestDailyStreak)}{' '}
                   <span className="text-xs font-normal text-[var(--muted)]">
-                    {workoutStats.bestStreak === 1 ? 'day' : 'days'}
+                    {Math.max(workoutStats.bestStreak, gymStreak.bestDailyStreak) === 1 ? 'day' : 'days'}
                   </span>
                 </div>
               </div>

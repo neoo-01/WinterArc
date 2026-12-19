@@ -55,13 +55,27 @@ export function buildSwappedWorkoutExercise(
   const last = priorStats?.lastTime ?? null;
 
   let starterSet: WorkoutSet;
+  let initialWeightInputMode: WorkoutExercise['weightInputMode'];
   if (last && last.reps > 0) {
     if (mode === 'weighted') {
+      if (last.loadMode === 'plates') {
+        initialWeightInputMode = 'plates';
+      }
       starterSet = {
         id: makeFreshSetId(setIdOverride),
         weightType: last.weightType === 'bodyweight' && last.weightKg <= 0 ? 'weight' : last.weightType,
         weightKg: Math.max(0, last.weightKg),
         reps: Math.max(1, Math.round(last.reps)),
+        ...(last.loadMode === 'plates'
+          ? {
+              loadMode: 'plates' as const,
+              perSideKg:
+                last.perSideKg !== undefined
+                  ? Math.max(0, last.perSideKg)
+                  : Math.max(0, (last.weightKg - (last.barWeightKg || 0)) / 2),
+              ...(last.barWeightKg && last.barWeightKg > 0 ? { barWeightKg: last.barWeightKg } : {}),
+            }
+          : {}),
       };
     } else if (mode === 'timed') {
       starterSet = {
@@ -93,6 +107,7 @@ export function buildSwappedWorkoutExercise(
     category: replacement.category,
     type: replacement.type,
     imageUrl: replacement.imageUrl || '',
+    ...(initialWeightInputMode ? { weightInputMode: initialWeightInputMode } : {}),
     sets: [starterSet],
   };
 }

@@ -23,7 +23,7 @@ export interface InteractiveTiltCardProps {
   style?: React.CSSProperties;
   /** Disable tilt explicitly (also auto-disabled on reduced motion and explicit Low-GPU mode) */
   disabled?: boolean;
-  /** Optional sheen tint color (defaults to theme --accent) */
+  /** Optional sheen tint color override (defaults to user's --ui-glow hover glow color) */
   sheenColor?: string;
   /** Reveal an interactive chilled/frozen glass condensation veil & icy rim around the cursor or single finger */
   frostOnHover?: boolean;
@@ -77,7 +77,7 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   className = '',
   style,
   disabled = false,
-  sheenColor = 'var(--accent)',
+  sheenColor,
   frostOnHover = false,
   overflowVisible = false,
   role,
@@ -96,9 +96,12 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   const frostVeilRef = useRef<HTMLDivElement | null>(null);
   const touchHoveringRef = useRef(false);
 
+  const usesUiGlow = !sheenColor && !frostOnHover;
+  const resolvedSheenColor = sheenColor ?? (frostOnHover ? 'var(--accent)' : 'var(--ui-glow)');
   const maxDeg = getCalibratedTiltMaxDeg(size);
   const sheenSize = size === 'large' ? 360 : size === 'medium' ? 300 : 250;
-  const sheenStrength = size === 'large' ? '8%' : size === 'medium' ? '9%' : '11%';
+  const sheenCoreStrength = size === 'large' ? '14%' : size === 'medium' ? '16%' : '18%';
+  const sheenMidStrength = size === 'large' ? '5%' : size === 'medium' ? '6%' : '7%';
 
   const applyTiltAtClientPoint = useCallback(
     (clientX: number, clientY: number) => {
@@ -131,10 +134,12 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
       }
 
       if (sheen) {
-        sheen.style.opacity = '1';
+        const uiGlowDisabled =
+          usesUiGlow && document.documentElement.dataset.uiGlow === 'off';
+        sheen.style.opacity = uiGlowDisabled ? '0' : '1';
         sheen.style.background = frostOnHover
-          ? `radial-gradient(${sheenSize + 36}px circle at ${tilt.spotX}% ${tilt.spotY}%, rgba(236, 248, 255, 0.16) 0%, color-mix(in srgb, ${sheenColor} 14%, transparent) 38%, transparent 72%)`
-          : `radial-gradient(${sheenSize}px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${sheenColor} ${sheenStrength}, white 4%), transparent 72%)`;
+          ? `radial-gradient(${sheenSize + 36}px circle at ${tilt.spotX}% ${tilt.spotY}%, rgba(236, 248, 255, 0.16) 0%, color-mix(in srgb, ${resolvedSheenColor} 14%, transparent) 38%, transparent 72%)`
+          : `radial-gradient(${sheenSize}px circle at ${tilt.spotX}% ${tilt.spotY}%, color-mix(in srgb, ${resolvedSheenColor} ${sheenCoreStrength}, transparent) 0%, color-mix(in srgb, ${resolvedSheenColor} ${sheenMidStrength}, transparent) 38%, transparent 72%)`;
       }
       if (frostVeil && frostOnHover) {
         const frostMask = `radial-gradient(245px circle at ${tilt.spotX}% ${tilt.spotY}%, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.45) 46%, transparent 78%)`;
@@ -143,7 +148,16 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
         frostVeil.style.maskImage = frostMask;
       }
     },
-    [disabled, frostOnHover, maxDeg, sheenColor, sheenSize, sheenStrength]
+    [
+      disabled,
+      frostOnHover,
+      maxDeg,
+      resolvedSheenColor,
+      sheenCoreStrength,
+      sheenMidStrength,
+      sheenSize,
+      usesUiGlow,
+    ]
   );
 
   const resetTilt = useCallback(() => {
@@ -223,6 +237,7 @@ export const InteractiveTiltCard: React.FC<InteractiveTiltCardProps> = ({
   const sheenOverlay = (
     <div
       aria-hidden="true"
+      data-tilt-sheen={usesUiGlow ? 'ui-glow' : 'custom'}
       className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] z-20"
     >
       <div

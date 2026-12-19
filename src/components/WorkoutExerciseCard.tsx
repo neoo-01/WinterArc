@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
+  Check,
   CornerDownRight,
   GripVertical,
   Minus,
@@ -15,6 +16,7 @@ import {
 import { motion } from 'motion/react';
 import type {
   Unit,
+  WeightInputMode,
   WeightType,
   WorkoutDrop,
   WorkoutExercise,
@@ -32,6 +34,17 @@ import {
   MAX_DROPS_PER_SET,
   type PriorExerciseStats,
 } from '../utils/calculations';
+import {
+  adjustPerSidePlate,
+  computeTotalKgFromPerSide,
+  decomposePlatesPerSide,
+  formatPlateEquation,
+  getDefaultBarWeightKg,
+  getEffectivePerSideKg,
+  getExerciseWeightInputMode,
+  getPlateDenominations,
+  isBarbellEligibleExercise,
+} from '../utils/weightLoading';
 import { ExerciseImage } from './ExerciseImage';
 
 const QUICK_DURATION_PRESETS = [30, 45, 60, 90, 120, 180];
@@ -45,6 +58,7 @@ export interface DraftNumberInputProps {
   step?: string;
   allowDecimal?: boolean;
   dataRepFocus?: string;
+  onFocusField?: () => void;
   onEnterKey?: (committed: number) => void;
   onCommit: (num: number) => void;
   className?: string;
@@ -59,6 +73,7 @@ export const DraftNumberInput: React.FC<DraftNumberInputProps> = ({
   step = '1',
   allowDecimal = false,
   dataRepFocus,
+  onFocusField,
   onEnterKey,
   onCommit,
   className = '',
@@ -85,6 +100,7 @@ export const DraftNumberInput: React.FC<DraftNumberInputProps> = ({
       value={draft}
       onFocus={(e) => {
         setFocused(true);
+        onFocusField?.();
         e.target.select();
       }}
       onChange={(e) => {
@@ -145,6 +161,8 @@ export interface SortableExerciseCardProps {
   onSwapExercise: (exIdx: number) => void;
   onResetSets: (exIdx: number) => void;
   onRemoveExercise: (exIdx: number) => void;
+  onChangeWeightMode: (exIdx: number, mode: WeightInputMode) => void;
+  onChangeBarWeight: (exIdx: number, barWeightKg: number) => void;
   onAddSet: (exIdx: number) => void;
   onAddDropSet: (exIdx: number) => void;
   onRepEnter: (exIdx: number, setIdx: number) => void;
@@ -159,6 +177,7 @@ export interface SortableExerciseCardProps {
   ) => void;
   onDeleteDrop: (exIdx: number, setIdx: number, dropIdx: number) => void;
   onUpdateNotes: (exIdx: number, notes: string) => void;
+  onToggleComplete: (exIdx: number) => void;
   onStartRest: () => void;
 }
 
@@ -182,6 +201,8 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
     onSwapExercise,
     onResetSets,
     onRemoveExercise,
+    onChangeWeightMode,
+    onChangeBarWeight,
     onAddSet,
     onAddDropSet,
     onRepEnter,
@@ -191,11 +212,16 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
     onUpdateDrop,
     onDeleteDrop,
     onUpdateNotes,
+    onToggleComplete,
     onStartRest,
   }) => {
     const [expandedWeightSetIds, setExpandedWeightSetIds] = useState<Record<string, boolean>>({});
+    const [activeSetId, setActiveSetId] = useState<string | null>(
+      ex.sets[ex.sets.length - 1]?.id ?? null
+    );
     const [noteDraft, setNoteDraft] = useState<string>(ex.notes || '');
     const noteFocusedRef = useRef(false);
+    const prevSetCountRef = useRef(ex.sets.length);
 
     useEffect(() => {
       if (!noteFocusedRef.current) {
@@ -203,14 +229,68 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
       }
     }, [ex.notes]);
 
+    // Keep active set synced when a new set is added or the active set is deleted
+    useEffect(() => {
+      const currentCount = ex.sets.length;
+      if (currentCount === 0) {
+        setActiveSetId(null);
+      } else if (
+        currentCount > prevSetCountRef.current ||
+        !activeSetId ||
+        !ex.sets.some((s) => s.id === activeSetId)
+      ) {
+        setActiveSetId(ex.sets[currentCount - 1].id);
+      }
+      prevSetCountRef.current = currentCount;
+    }, [ex.sets, activeSetId]);
+
     const lastTime = priorStats?.lastTime ?? null;
+    const isCompleted = Boolean(ex.completed);
     const logMode = getExerciseLogMode(ex);
     const isTimed = logMode === 'timed';
+    const isWeighted = logMode === 'weighted';
     const isUnweightedDefault = logMode === 'timed' || logMode === 'reps';
+
+    const weightInputMode = isWeighted ? getExerciseWeightInputMode(ex) : 'total';
+    const isPlatesMode = isWeighted && weightInputMode === 'plates';
+    const barbellEligible = isWeighted && isBarbellEligibleExercise(ex);
+    const defaultBarKg = getDefaultBarWeightKg(unit);
+    const currentBarWeightKg = useMemo(() => {
+      if (!isPlatesMode) return 0;
+      const withBar = ex.sets.find((s) => (s.barWeightKg || 0) > 0);
+      return withBar?.barWeightKg || 0;
+    }, [ex.sets, isPlatesMode]);
+    const barEnabled = currentBarWeightKg > 0;
+
+    const exerciseVolumeKg = useMemo(() => {
+      let vol = 0;
+      for (const s of ex.sets) {
+        if (s.reps > 0) vol += (s.weightKg || 0) * s.reps;
+        if (Array.isArray(s.drops)) {
+          for (const d of s.drops) {
+            if (d.reps > 0) vol += (d.weightKg || 0) * d.reps;
+          }
+        }
+      }
+      return Math.round(vol * 10) / 10;
+    }, [ex.sets]);
+
+    const plateDenoms = useMemo(() => getPlateDenominations(unit), [unit]);
+    const compactTotalPresets = useMemo(
+      () =>
+        unit === 'kg'
+          ? [0, 10, 20, 30, 40, 50, 60, 80, 100]
+          : [0, 25, 45, 65, 95, 115, 135, 185, 225],
+      [unit]
+    );
+    // Keep quickWeights referenced cleanly as fallback if customized
+    const totalPresets = quickWeights.length <= 9 ? quickWeights : compactTotalPresets;
 
     const weightStep = unit === 'lbs' ? 5 : 2.5;
     const maxDisplayWeight = unit === 'lbs' ? 1100 : 500;
+    const maxPerSideDisplay = unit === 'lbs' ? 550 : 250;
     const isCopyEntrance = copyEntranceIndex !== null;
+    const indexLabel = String(exIdx + 1).padStart(2, '0');
 
     return (
       <motion.section
@@ -239,22 +319,26 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
         }
         aria-label={ex.name}
         data-exercise-card={ex.exerciseId}
-        className={`surface-card border p-4 sm:p-5 space-y-4 select-none transition-[border-color,box-shadow] duration-200 ${
+        data-exercise-completed={isCompleted ? 'true' : undefined}
+        className={`surface-card border p-4 sm:p-5 space-y-3.5 select-none transition-[border-color,box-shadow,opacity] duration-200 ${
           isDragging
             ? 'border-[var(--accent-ink)] shadow-xl ring-1 ring-[var(--accent-ink)]/30'
             : isCopyEntrance
             ? 'border-[var(--accent-ink)]'
+            : isCompleted
+            ? 'border-[#6B7F4E]/55 bg-[#6B7F4E]/[0.03]'
             : 'border-[var(--border)]'
         }`}
       >
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+        {/* Card Header */}
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onPointerDown={onDragHandlePointerDown}
               aria-label={`Drag to reorder ${ex.name}`}
               title="Drag to reorder"
-              className="h-9 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-grab active:cursor-grabbing touch-none shrink-0"
+              className="h-9 w-7 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] cursor-grab active:cursor-grabbing touch-none shrink-0"
             >
               <GripVertical className="w-4 h-4" strokeWidth={1.7} />
             </button>
@@ -265,29 +349,80 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
               size="sm"
             />
 
-            <div className="min-w-0 flex-1">
-              <h2 className="text-base font-semibold truncate">{ex.name}</h2>
-              <p className="text-xs text-[var(--muted)] tabular-nums truncate">
-                {lastTime
-                  ? `Last time: ${formatSetSummary(lastTime, unit, logMode)}`
-                  : `${ex.category} · ${
-                      isTimed ? 'Timed' : logMode === 'reps' ? 'Reps-focused' : ex.type
-                    }`}
-              </p>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <span className="text-[11px] font-semibold tracking-wider text-[var(--muted)] tabular-nums shrink-0">
+                  {indexLabel}
+                </span>
+                <h2
+                  className={`text-base sm:text-[17px] font-semibold tracking-tight truncate ${
+                    isCompleted ? 'text-[#6B7F4E]' : ''
+                  }`}
+                >
+                  {ex.name}
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--muted)] tabular-nums">
+                <span className="truncate">
+                  {lastTime
+                    ? `Last: ${formatSetSummary(lastTime, unit, logMode)}`
+                    : `${ex.category} · ${
+                        isTimed ? 'Timed' : logMode === 'reps' ? 'Bodyweight' : ex.type
+                      }`}
+                </span>
+                {exerciseVolumeKg > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-[var(--text)]">
+                      {formatWeight(exerciseVolumeKg, unit)} vol
+                    </span>
+                  </>
+                )}
+              </div>
+              {ex.targetNote && (
+                <p
+                  data-exercise-target-note="true"
+                  className="text-[11px] font-medium text-[var(--accent-ink)]/90 truncate pt-0.5"
+                >
+                  Target: {ex.targetNote.replace(/^target:\s*/i, '')}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-1 pl-10 sm:pl-0 shrink-0">
+          {/* Card Controls */}
+          <div className="flex items-center justify-between sm:justify-end gap-1 pl-9 sm:pl-0 shrink-0">
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-exercise-done-btn="true"
+                onClick={() => onToggleComplete(exIdx)}
+                aria-label={
+                  isCompleted ? `Mark ${ex.name} not done` : `Mark ${ex.name} done`
+                }
+                aria-pressed={isCompleted}
+                title={isCompleted ? 'Completed — tap to undo' : 'Mark exercise done'}
+                className={`h-9 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  isCompleted
+                    ? 'border-[#6B7F4E] bg-[#6B7F4E] text-white'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[#6B7F4E] hover:text-[#6B7F4E]'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
+                <span>{isCompleted ? 'Done' : 'Done'}</span>
+              </button>
               <button
                 type="button"
                 data-swap-exercise-btn="true"
                 onClick={() => onSwapExercise(exIdx)}
                 aria-label={`Swap ${ex.name}`}
                 title="Swap exercise"
-                className="h-8 sm:h-9 px-2.5 sm:px-2 rounded-xl border border-[var(--border)] sm:border-transparent bg-[var(--bg)] sm:bg-transparent flex items-center gap-1.5 sm:gap-1 text-xs font-medium text-[var(--text)] sm:text-[var(--muted)] hover:text-[var(--accent-ink)] hover:border-[var(--accent-ink)]/50 sm:hover:border-transparent hover:bg-[var(--bg)] transition-colors cursor-pointer"
+                className="h-9 px-2.5 rounded-lg border border-[var(--border)] sm:border-transparent bg-[var(--bg)] sm:bg-transparent flex items-center gap-1.5 text-xs font-medium text-[var(--text)] sm:text-[var(--muted)] hover:text-[var(--accent-ink)] hover:border-[var(--accent-ink)]/45 sm:hover:border-transparent hover:bg-[var(--bg)] transition-colors cursor-pointer"
               >
-                <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--accent-ink)] sm:text-current" strokeWidth={1.75} />
+                <ArrowLeftRight
+                  className="w-3.5 h-3.5 text-[var(--accent-ink)] sm:text-current"
+                  strokeWidth={1.75}
+                />
                 <span>Swap</span>
               </button>
               <button
@@ -295,10 +430,10 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                 onClick={() => onResetSets(exIdx)}
                 aria-label={`Reset sets for ${ex.name}`}
                 title="Reset sets"
-                className="h-8 sm:h-9 px-2 rounded-xl flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer"
+                className="h-9 px-2 rounded-lg flex items-center gap-1 text-xs text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
-                <span>Reset</span>
+                <span className="hidden sm:inline">Reset</span>
               </button>
             </div>
 
@@ -311,7 +446,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                     onClick={() => onMove(exIdx, exIdx - 1)}
                     aria-label={`Move ${ex.name} up`}
                     title="Move up"
-                    className="h-8 w-8 sm:h-9 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                    className="h-9 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
                   >
                     <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.7} />
                   </button>
@@ -321,7 +456,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                     onClick={() => onMove(exIdx, exIdx + 1)}
                     aria-label={`Move ${ex.name} down`}
                     title="Move down"
-                    className="h-8 w-8 sm:h-9 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                    className="h-9 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default"
                   >
                     <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.7} />
                   </button>
@@ -332,7 +467,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                 onClick={() => onRemoveExercise(exIdx)}
                 aria-label={`Remove ${ex.name} from workout`}
                 title="Remove exercise"
-                className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] hover:bg-[var(--bg)] transition-colors cursor-pointer"
+                className="h-9 w-9 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] hover:bg-[var(--bg)] transition-colors cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" strokeWidth={1.6} />
               </button>
@@ -340,15 +475,87 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
           </div>
         </div>
 
-        {/* Sets list */}
-        <div className="space-y-3">
+        {/* Weight Input Mode Switcher: Total vs Plates ×2 (weighted exercises only) */}
+        {isWeighted && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border)]/70">
+            <div
+              role="radiogroup"
+              aria-label={`Weight entry mode for ${ex.name}`}
+              className="inline-grid grid-cols-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-0.5"
+            >
+              {(
+                [
+                  { id: 'total', label: 'Total' },
+                  { id: 'plates', label: 'Plates ×2' },
+                ] as const
+              ).map((opt) => {
+                const active = weightInputMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-weight-mode-btn={opt.id}
+                    onClick={() => {
+                      if (!active) onChangeWeightMode(exIdx, opt.id);
+                    }}
+                    className={`h-8 px-3 rounded-[9px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'accent-fill text-[var(--accent-fg)] shadow-xs'
+                        : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px] text-[var(--muted)]">
+              {isPlatesMode && barbellEligible && (
+                <button
+                  type="button"
+                  aria-pressed={barEnabled}
+                  onClick={() => onChangeBarWeight(exIdx, barEnabled ? 0 : defaultBarKg)}
+                  className={`h-8 px-2.5 rounded-lg border text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                    barEnabled
+                      ? 'border-[var(--accent-ink)] bg-[var(--accent-ink)]/10 text-[var(--accent-ink)]'
+                      : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {barEnabled
+                    ? `Bar +${displayWeightNumber(currentBarWeightKg, unit)} ${unit}`
+                    : `+${unit === 'lbs' ? '45 lb' : '20 kg'} bar`}
+                </button>
+              )}
+              <span className="tabular-nums hidden sm:inline">
+                {isPlatesMode
+                  ? barEnabled
+                    ? `Per side × 2 + bar = total`
+                    : 'Enter 1 side — auto ×2 total'
+                  : `Direct total load (${unit})`}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Hairline-Divided Set Ledger */}
+        <div className="divide-y divide-[var(--border)]/75 border-t border-[var(--border)]/70">
           {ex.sets.map((set, setIdx) => {
             const drops = Array.isArray(set.drops) ? set.drops : [];
             const isDropSet = drops.length > 0;
             const pr = isSetPRFromIndex(set, priorStats, workoutStatus, isTimed);
             const displayWt = displayWeightNumber(set.weightKg, unit);
+            const effectivePerSideKg = getEffectivePerSideKg(set);
+            const displayPerSide = displayWeightNumber(effectivePerSideKg, unit);
+            const setBarKg = isPlatesMode ? set.barWeightKg ?? currentBarWeightKg : 0;
             const showWeightControls =
               !isUnweightedDefault || set.weightKg > 0 || Boolean(expandedWeightSetIds[set.id]);
+
+            const isActiveSet = activeSetId === set.id;
+            const isPulsing = pr && prPulseSetId === set.id;
+            const prevSetTarget = priorStats?.lastSets?.[setIdx] ?? null;
 
             const totalSeconds = Math.max(0, Math.round(set.reps));
             const durationMins = Math.floor(totalSeconds / 60);
@@ -359,7 +566,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
               onUpdateSet(exIdx, setIdx, { reps: clamped });
             };
 
-            const setWeightFromDisplay = (nextDisplay: number, nextType?: WeightType) => {
+            const setTotalWeightFromDisplay = (nextDisplay: number, nextType?: WeightType) => {
               const clamped = Math.min(maxDisplayWeight, Math.max(0, nextDisplay));
               const nextKg = unit === 'lbs' ? lbsToKg(clamped) : Math.round(clamped * 100) / 100;
               const resolvedType: WeightType =
@@ -367,94 +574,161 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
               onUpdateSet(exIdx, setIdx, {
                 weightType: resolvedType,
                 weightKg: nextKg,
+                ...(isWeighted ? { loadMode: 'total', perSideKg: undefined, barWeightKg: undefined } : {}),
               });
             };
 
-            const weightLabel = isUnweightedDefault ? `+ Added (${unit})` : `Weight (${unit})`;
-            const isPulsing = pr && prPulseSetId === set.id;
+            const setPerSideFromDisplay = (nextSideDisplay: number) => {
+              const clampedSide = Math.min(maxPerSideDisplay, Math.max(0, nextSideDisplay));
+              const nextSideKg =
+                unit === 'lbs' ? lbsToKg(clampedSide) : Math.round(clampedSide * 100) / 100;
+              const nextTotalKg = computeTotalKgFromPerSide(nextSideKg, setBarKg);
+              onUpdateSet(exIdx, setIdx, {
+                weightType: 'weight',
+                loadMode: 'plates',
+                perSideKg: nextSideKg,
+                ...(setBarKg > 0 ? { barWeightKg: setBarKg } : { barWeightKg: undefined }),
+                weightKg: nextTotalKg,
+              });
+            };
+
+            const addPlateToSet = (plateDisplay: number) => {
+              setActiveSetId(set.id);
+              const { perSideKg, weightKg } = adjustPerSidePlate(
+                effectivePerSideKg,
+                plateDisplay,
+                unit,
+                setBarKg
+              );
+              onUpdateSet(exIdx, setIdx, {
+                weightType: 'weight',
+                loadMode: 'plates',
+                perSideKg,
+                ...(setBarKg > 0 ? { barWeightKg: setBarKg } : { barWeightKg: undefined }),
+                weightKg,
+              });
+            };
+
+            const sideBreakdown = isPlatesMode ? decomposePlatesPerSide(displayPerSide, unit) : [];
+            const weightFieldLabel = isPlatesMode
+              ? `Per side (${unit})`
+              : isUnweightedDefault
+              ? `+ Added (${unit})`
+              : `Weight (${unit})`;
 
             return (
               <div
                 key={set.id}
                 data-drop-set={isDropSet ? 'true' : undefined}
-                className={`rounded-xl border p-3 space-y-3 transition-colors duration-300 ${
+                data-set-active={isActiveSet ? 'true' : undefined}
+                onClick={() => {
+                  if (!isActiveSet) setActiveSetId(set.id);
+                }}
+                className={`py-3.5 first:pt-3 last:pb-1 space-y-2.5 -mx-2 px-2 rounded-xl transition-colors duration-200 ${
                   isPulsing
-                    ? 'border-[#6B7F4E] bg-[#6B7F4E]/5'
-                    : isDropSet
-                    ? 'border-[var(--accent-ink)]/45 bg-[var(--bg)]'
-                    : 'border-[var(--border)] bg-[var(--bg)]'
+                    ? 'bg-[#6B7F4E]/8'
+                    : isActiveSet
+                    ? 'bg-[var(--bg)]/65'
+                    : 'hover:bg-[var(--bg)]/35'
                 }`}
               >
-                {/* Header line */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs min-w-0 pt-1">
-                    <span className="font-medium text-[var(--muted)] tabular-nums shrink-0">
+                {/* Set Summary Header Strip */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs min-w-0">
+                    <span
+                      className={`font-semibold tabular-nums shrink-0 ${
+                        isActiveSet ? 'text-[var(--accent-ink)]' : 'text-[var(--muted)]'
+                      }`}
+                    >
                       Set {setIdx + 1}
                     </span>
                     {isDropSet && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[var(--accent-ink)]/12 text-[10px] font-semibold text-[var(--accent-ink)] shrink-0">
-                        {drops.length > 1 ? `Drop ×${drops.length}` : 'Drop set'}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="text-[var(--muted)]">
+                          ·
+                        </span>
+                        <span className="font-semibold text-[var(--accent-ink)] shrink-0">
+                          {drops.length > 1 ? `Drop ×${drops.length}` : 'Drop set'}
+                        </span>
+                      </>
                     )}
                     <span aria-hidden="true" className="text-[var(--muted)]">
                       ·
                     </span>
-                    <span className="font-semibold tabular-nums break-words">
+                    <span className="font-semibold text-[var(--text)] tabular-nums break-words">
                       {formatSetSummary(set, unit, logMode)}
                     </span>
+                    {prevSetTarget && (
+                      <span
+                        data-set-ghost-target="true"
+                        className="text-[11px] text-[var(--muted)] tabular-nums"
+                      >
+                        Prev: {formatSetSummary(prevSetTarget, unit, logMode)}
+                      </span>
+                    )}
                     {pr && (
                       <motion.span
                         key={isPulsing ? 'pulse' : 'steady'}
-                        initial={isPulsing ? { scale: 0.72 } : false}
-                        animate={isPulsing ? { scale: [0.72, 1.18, 1] } : { scale: 1 }}
+                        initial={isPulsing ? { scale: 0.78 } : false}
+                        animate={isPulsing ? { scale: [0.78, 1.15, 1] } : { scale: 1 }}
                         transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#6B7F4E]/15 text-[11px] font-semibold text-[#6B7F4E]"
+                        className="text-[11px] font-bold tracking-wide text-[#6B7F4E] uppercase"
                       >
                         PR
                       </motion.span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-0.5 shrink-0">
                     {isUnweightedDefault && !showWeightControls && (
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedWeightSetIds((prev) => ({ ...prev, [set.id]: true }))
-                        }
-                        className="h-7 px-2 rounded-lg text-[11px] font-medium text-[var(--muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveSetId(set.id);
+                          setExpandedWeightSetIds((prev) => ({ ...prev, [set.id]: true }));
+                        }}
+                        className="h-8 px-2 rounded-lg text-[11px] font-medium text-[var(--muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
                       >
-                        + Add weight
+                        + Weight
                       </button>
                     )}
                     {isUnweightedDefault && showWeightControls && (
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setExpandedWeightSetIds((prev) => ({ ...prev, [set.id]: false }));
                           if (set.weightKg > 0) {
-                            setWeightFromDisplay(0, 'bodyweight');
+                            setTotalWeightFromDisplay(0, 'bodyweight');
                           }
                         }}
-                        className="h-7 px-2 rounded-lg text-[11px] font-medium text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
+                        className="h-8 px-2 rounded-lg text-[11px] font-medium text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
                       >
-                        {isTimed ? 'Timed only' : 'Reps only'}
+                        {isTimed ? 'Timed only' : 'BW only'}
                       </button>
                     )}
                     {drops.length < MAX_DROPS_PER_SET && (
                       <button
                         type="button"
-                        onClick={() => onAddDrop(exIdx, setIdx)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveSetId(set.id);
+                          onAddDrop(exIdx, setIdx);
+                        }}
                         aria-label={`Add drop to set ${setIdx + 1} of ${ex.name}`}
                         title="Add drop set stage"
-                        className="h-7 px-2 rounded-lg text-[11px] font-medium text-[var(--accent-ink)] hover:bg-[var(--surface)] transition-colors cursor-pointer whitespace-nowrap"
+                        className="h-8 px-2 rounded-lg text-[11px] font-medium text-[var(--accent-ink)] hover:bg-[var(--surface)] transition-colors cursor-pointer whitespace-nowrap"
                       >
                         + Drop
                       </button>
                     )}
                     <button
                       type="button"
-                      onClick={onStartRest}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onStartRest();
+                      }}
                       aria-label={`Start rest timer after set ${setIdx + 1} of ${ex.name}`}
                       title="Start rest timer"
                       className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[var(--accent-ink)] hover:bg-[var(--surface)] transition-colors cursor-pointer"
@@ -463,16 +737,19 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDeleteSet(exIdx, setIdx)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteSet(exIdx, setIdx);
+                      }}
                       aria-label={`Delete set ${setIdx + 1} of ${ex.name}`}
-                      className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] cursor-pointer"
+                      className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] hover:bg-[var(--surface)] transition-colors cursor-pointer"
                     >
                       <X className="w-4 h-4" strokeWidth={1.6} />
                     </button>
                   </div>
                 </div>
 
-                {/* Timed (Minutes & Seconds), Reps-only, or Weight + Reps controls */}
+                {/* Steppers Grid */}
                 <div
                   className={`grid gap-2.5 ${
                     isTimed
@@ -485,40 +762,78 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                   }`}
                 >
                   {showWeightControls && (
-                    <div className="space-y-1">
-                      <label
-                        htmlFor={`wt-${set.id}`}
-                        className="block text-[11px] font-medium text-[var(--muted)]"
-                      >
-                        {weightLabel}
-                      </label>
-                      <div className="flex items-center gap-1">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor={`wt-${set.id}`}
+                          className="text-[11px] font-medium text-[var(--muted)]"
+                        >
+                          {weightFieldLabel}
+                        </label>
+                        {isPlatesMode && (
+                          <span
+                            data-plate-equation="true"
+                            className="text-[11px] font-semibold text-[var(--accent-ink)] tabular-nums"
+                          >
+                            {formatPlateEquation(
+                              {
+                                weightKg: set.weightKg,
+                                perSideKg: effectivePerSideKg,
+                                barWeightKg: setBarKg,
+                              },
+                              unit
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setWeightFromDisplay(displayWt - weightStep)}
-                          aria-label={`Decrease weight for set ${setIdx + 1} of ${ex.name}`}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                          onClick={() =>
+                            isPlatesMode
+                              ? setPerSideFromDisplay(displayPerSide - weightStep)
+                              : setTotalWeightFromDisplay(displayWt - weightStep)
+                          }
+                          aria-label={
+                            isPlatesMode
+                              ? `Decrease per-side weight for set ${setIdx + 1} of ${ex.name}`
+                              : `Decrease weight for set ${setIdx + 1} of ${ex.name}`
+                          }
+                          className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] active:scale-95 transition-[border-color,transform] cursor-pointer"
                         >
-                          <Minus className="w-3.5 h-3.5" strokeWidth={1.7} />
+                          <Minus className="w-3.5 h-3.5" strokeWidth={1.8} />
                         </button>
                         <DraftNumberInput
                           id={`wt-${set.id}`}
-                          ariaLabel={`${weightLabel} for set ${setIdx + 1} of ${ex.name}`}
-                          value={displayWt}
+                          ariaLabel={`${weightFieldLabel} for set ${setIdx + 1} of ${ex.name}`}
+                          value={isPlatesMode ? displayPerSide : displayWt}
                           min={0}
-                          max={maxDisplayWeight}
+                          max={isPlatesMode ? maxPerSideDisplay : maxDisplayWeight}
                           step="0.5"
                           allowDecimal
-                          onCommit={(num) => setWeightFromDisplay(num)}
-                          className="flex-1 min-w-0 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-center tabular-nums"
+                          onFocusField={() => setActiveSetId(set.id)}
+                          onCommit={(num) =>
+                            isPlatesMode
+                              ? setPerSideFromDisplay(num)
+                              : setTotalWeightFromDisplay(num)
+                          }
+                          className="flex-1 min-w-0 h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-center tabular-nums focus:border-[var(--accent-ink)] focus:outline-none"
                         />
                         <button
                           type="button"
-                          onClick={() => setWeightFromDisplay(displayWt + weightStep)}
-                          aria-label={`Increase weight for set ${setIdx + 1} of ${ex.name}`}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                          onClick={() =>
+                            isPlatesMode
+                              ? setPerSideFromDisplay(displayPerSide + weightStep)
+                              : setTotalWeightFromDisplay(displayWt + weightStep)
+                          }
+                          aria-label={
+                            isPlatesMode
+                              ? `Increase per-side weight for set ${setIdx + 1} of ${ex.name}`
+                              : `Increase weight for set ${setIdx + 1} of ${ex.name}`
+                          }
+                          className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] active:scale-95 transition-[border-color,transform] cursor-pointer"
                         >
-                          <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
+                          <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
                         </button>
                       </div>
                     </div>
@@ -526,21 +841,21 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
 
                   {isTimed ? (
                     <>
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <label
                           htmlFor={`mins-${set.id}`}
                           className="block text-[11px] font-medium text-[var(--muted)]"
                         >
-                          Minutes (min)
+                          Minutes
                         </label>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => commitDurationSeconds(totalSeconds - 60)}
                             aria-label={`Decrease minutes for set ${setIdx + 1} of ${ex.name}`}
-                            className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                            className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] active:scale-95 transition-[border-color,transform] cursor-pointer"
                           >
-                            <Minus className="w-3.5 h-3.5" strokeWidth={1.7} />
+                            <Minus className="w-3.5 h-3.5" strokeWidth={1.8} />
                           </button>
                           <DraftNumberInput
                             id={`mins-${set.id}`}
@@ -549,37 +864,38 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                             min={0}
                             max={60}
                             step="1"
+                            onFocusField={() => setActiveSetId(set.id)}
                             onCommit={(nextMins) =>
                               commitDurationSeconds(Math.round(nextMins) * 60 + durationSecs)
                             }
-                            className="flex-1 min-w-0 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-center tabular-nums"
+                            className="flex-1 min-w-0 h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-center tabular-nums focus:border-[var(--accent-ink)] focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={() => commitDurationSeconds(totalSeconds + 60)}
                             aria-label={`Increase minutes for set ${setIdx + 1} of ${ex.name}`}
-                            className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                            className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] active:scale-95 transition-[border-color,transform] cursor-pointer"
                           >
-                            <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
+                            <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
                           </button>
                         </div>
                       </div>
 
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <label
                           htmlFor={`secs-${set.id}`}
                           className="block text-[11px] font-medium text-[var(--muted)]"
                         >
-                          Seconds (sec)
+                          Seconds
                         </label>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => commitDurationSeconds(totalSeconds - 5)}
                             aria-label={`Decrease seconds for set ${setIdx + 1} of ${ex.name}`}
-                            className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                            className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] active:scale-95 transition-[border-color,transform] cursor-pointer"
                           >
-                            <Minus className="w-3.5 h-3.5" strokeWidth={1.7} />
+                            <Minus className="w-3.5 h-3.5" strokeWidth={1.8} />
                           </button>
                           <DraftNumberInput
                             id={`secs-${set.id}`}
@@ -589,41 +905,42 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                             min={0}
                             max={59}
                             step="1"
+                            onFocusField={() => setActiveSetId(set.id)}
                             onEnterKey={() => onRepEnter(exIdx, setIdx)}
                             onCommit={(nextSecs) =>
                               commitDurationSeconds(durationMins * 60 + Math.round(nextSecs))
                             }
-                            className="flex-1 min-w-0 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-center tabular-nums"
+                            className="flex-1 min-w-0 h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-center tabular-nums focus:border-[var(--accent-ink)] focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={() => commitDurationSeconds(totalSeconds + 5)}
                             aria-label={`Increase seconds for set ${setIdx + 1} of ${ex.name}`}
-                            className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                            className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] active:scale-95 transition-[border-color,transform] cursor-pointer"
                           >
-                            <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
+                            <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
                           </button>
                         </div>
                       </div>
                     </>
                   ) : (
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <label
                         htmlFor={`reps-${set.id}`}
                         className="block text-[11px] font-medium text-[var(--muted)]"
                       >
                         Reps
                       </label>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
                             onUpdateSet(exIdx, setIdx, { reps: Math.max(0, set.reps - 1) })
                           }
                           aria-label={`Decrease reps for set ${setIdx + 1} of ${ex.name}`}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                          className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] active:scale-95 transition-[border-color,transform] cursor-pointer"
                         >
-                          <Minus className="w-3.5 h-3.5" strokeWidth={1.7} />
+                          <Minus className="w-3.5 h-3.5" strokeWidth={1.8} />
                         </button>
                         <DraftNumberInput
                           id={`reps-${set.id}`}
@@ -633,9 +950,10 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                           min={0}
                           max={500}
                           step="1"
+                          onFocusField={() => setActiveSetId(set.id)}
                           onEnterKey={() => onRepEnter(exIdx, setIdx)}
                           onCommit={(num) => onUpdateSet(exIdx, setIdx, { reps: Math.round(num) })}
-                          className="flex-1 min-w-0 h-9 px-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-center tabular-nums"
+                          className="flex-1 min-w-0 h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-center tabular-nums focus:border-[var(--accent-ink)] focus:outline-none"
                         />
                         <button
                           type="button"
@@ -643,17 +961,17 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                             onUpdateSet(exIdx, setIdx, { reps: Math.min(500, set.reps + 1) })
                           }
                           aria-label={`Increase reps for set ${setIdx + 1} of ${ex.name}`}
-                          className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                          className="h-10 w-10 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] active:scale-95 transition-[border-color,transform] cursor-pointer"
                         >
-                          <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
+                          <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
                         </button>
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* Quick Duration Presets for timed holds */}
-                {isTimed && (
+                {/* Active-Set Quick Controls (only shown on the currently focused/active set to eliminate clutter) */}
+                {isActiveSet && isTimed && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                     {QUICK_DURATION_PRESETS.map((presetSec) => {
                       const active = totalSeconds === presetSec;
@@ -662,10 +980,10 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                           key={presetSec}
                           type="button"
                           onClick={() => commitDurationSeconds(presetSec)}
-                          className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium tabular-nums cursor-pointer transition-colors ${
+                          className={`h-8 px-2.5 rounded-lg border text-xs font-medium tabular-nums cursor-pointer transition-colors ${
                             active
                               ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)]'
                           }`}
                         >
                           {formatDurationSeconds(presetSec)}
@@ -675,17 +993,62 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                   </div>
                 )}
 
-                {/* Quick Weight Presets (shown only when weight input is active; 0 = No plates) */}
-                {showWeightControls && (
+                {/* Active-Set Plate Loader (Plates ×2 mode) */}
+                {isActiveSet && showWeightControls && isPlatesMode && (
+                  <div
+                    data-plate-loader="true"
+                    className="pt-1 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-[var(--muted)] mr-0.5">
+                        Add / side:
+                      </span>
+                      {plateDenoms.map((plate) => (
+                        <button
+                          key={plate}
+                          type="button"
+                          data-plate-add={plate}
+                          onClick={() => addPlateToSet(plate)}
+                          aria-label={`Add ${plate} ${unit} plate per side`}
+                          className="h-8 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs font-semibold text-[var(--text)] hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)] active:scale-95 tabular-nums transition-[border-color,color,transform] cursor-pointer"
+                        >
+                          +{plate}
+                        </button>
+                      ))}
+                      {displayPerSide > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPerSideFromDisplay(0)}
+                          className="h-8 px-2.5 rounded-lg text-xs font-medium text-[var(--muted)] hover:text-[#B5523B] hover:bg-[var(--surface)] transition-colors cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {sideBreakdown.length > 0 && (
+                      <div className="text-[11px] text-[var(--muted)] tabular-nums">
+                        Each side: <span className="font-medium text-[var(--text)]">{sideBreakdown.join(' + ')} {unit}</span>
+                        {' · '}
+                        Total:{' '}
+                        <span className="font-semibold text-[var(--text)]">
+                          {formatWeight(set.weightKg, unit)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Active-Set Compact Total Presets (Total mode) */}
+                {isActiveSet && showWeightControls && !isPlatesMode && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    {quickWeights.map((presetVal) => {
+                    {totalPresets.map((presetVal) => {
                       const presetKg = unit === 'lbs' ? lbsToKg(presetVal) : presetVal;
                       const active = Math.abs(set.weightKg - presetKg) < 0.2;
                       const label =
                         presetVal === 0
                           ? isUnweightedDefault
-                            ? 'Bodyweight (0)'
-                            : 'No plates (0)'
+                            ? 'BW (0)'
+                            : '0'
                           : isUnweightedDefault
                           ? `+${presetVal}`
                           : `${presetVal}`;
@@ -693,11 +1056,11 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                         <button
                           key={presetVal}
                           type="button"
-                          onClick={() => setWeightFromDisplay(presetVal)}
-                          className={`h-7 px-2 rounded-lg border text-[11px] font-medium tabular-nums cursor-pointer transition-colors ${
+                          onClick={() => setTotalWeightFromDisplay(presetVal)}
+                          className={`h-8 px-2.5 rounded-lg border text-xs font-medium tabular-nums cursor-pointer transition-colors ${
                             active
                               ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-ink)]'
                           }`}
                         >
                           {label}
@@ -707,13 +1070,16 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                   </div>
                 )}
 
-                {/* Drop Set Sequence Stages */}
+                {/* Drop Set Sequence Stages (Clean hairline indented sub-rows — no border-l-2 stripe) */}
                 {isDropSet && (
-                  <div className="border-l-2 border-[var(--accent-ink)]/40 pl-3 ml-1 pt-0.5 space-y-2.5">
+                  <div className="pt-2.5 mt-1 border-t border-dashed border-[var(--border)] space-y-2.5 pl-2 sm:pl-4">
                     {drops.map((drop, dropIdx) => {
                       const prevStageWeightKg =
                         dropIdx === 0 ? set.weightKg : drops[dropIdx - 1].weightKg;
                       const dropDisplayWt = displayWeightNumber(drop.weightKg, unit);
+                      const dropPerSideKg = getEffectivePerSideKg(drop);
+                      const dropDisplayPerSide = displayWeightNumber(dropPerSideKg, unit);
+                      const dropBarKg = isPlatesMode ? drop.barWeightKg ?? currentBarWeightKg : 0;
                       const weightDeltaKg = prevStageWeightKg - drop.weightKg;
                       const showDropWeight =
                         showWeightControls || drop.weightKg > 0 || !isUnweightedDefault;
@@ -727,7 +1093,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                         onUpdateDrop(exIdx, setIdx, dropIdx, { reps: clamped });
                       };
 
-                      const setDropWeightFromDisplay = (nextDisplay: number) => {
+                      const setDropTotalFromDisplay = (nextDisplay: number) => {
                         const clamped = Math.min(maxDisplayWeight, Math.max(0, nextDisplay));
                         const nextKg =
                           unit === 'lbs' ? lbsToKg(clamped) : Math.round(clamped * 100) / 100;
@@ -737,16 +1103,32 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                         onUpdateDrop(exIdx, setIdx, dropIdx, {
                           weightType: resolvedType,
                           weightKg: nextKg,
+                          ...(isWeighted
+                            ? { loadMode: 'total', perSideKg: undefined, barWeightKg: undefined }
+                            : {}),
+                        });
+                      };
+
+                      const setDropPerSideFromDisplay = (nextSideDisplay: number) => {
+                        const clampedSide = Math.min(maxPerSideDisplay, Math.max(0, nextSideDisplay));
+                        const nextSideKg =
+                          unit === 'lbs'
+                            ? lbsToKg(clampedSide)
+                            : Math.round(clampedSide * 100) / 100;
+                        const nextTotalKg = computeTotalKgFromPerSide(nextSideKg, dropBarKg);
+                        onUpdateDrop(exIdx, setIdx, dropIdx, {
+                          weightType: 'weight',
+                          loadMode: 'plates',
+                          perSideKg: nextSideKg,
+                          ...(dropBarKg > 0 ? { barWeightKg: dropBarKg } : { barWeightKg: undefined }),
+                          weightKg: nextTotalKg,
                         });
                       };
 
                       return (
-                        <div
-                          key={drop.id}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)]/75 p-2.5 space-y-2"
-                        >
+                        <div key={drop.id} className="space-y-2 pt-1 first:pt-0">
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 text-[11px] min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] min-w-0">
                               <CornerDownRight
                                 className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0"
                                 strokeWidth={1.8}
@@ -760,13 +1142,26 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                   · -{formatWeight(weightDeltaKg, unit)}
                                 </span>
                               )}
+                              {isPlatesMode && showDropWeight && (
+                                <span className="text-[var(--muted)] tabular-nums">
+                                  ·{' '}
+                                  {formatPlateEquation(
+                                    {
+                                      weightKg: drop.weightKg,
+                                      perSideKg: dropPerSideKg,
+                                      barWeightKg: dropBarKg,
+                                    },
+                                    unit
+                                  )}
+                                </span>
+                              )}
                             </div>
                             <button
                               type="button"
                               onClick={() => onDeleteDrop(exIdx, setIdx, dropIdx)}
                               aria-label={`Remove drop ${dropIdx + 1} from set ${setIdx + 1} of ${ex.name}`}
                               title="Remove drop"
-                              className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] hover:bg-[var(--bg)] transition-colors cursor-pointer shrink-0"
+                              className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--muted)] hover:text-[#B5523B] hover:bg-[var(--surface)] transition-colors cursor-pointer shrink-0"
                             >
                               <X className="w-3.5 h-3.5" strokeWidth={1.7} />
                             </button>
@@ -789,37 +1184,45 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                   htmlFor={`drop-wt-${drop.id}`}
                                   className="block text-[10px] font-medium text-[var(--muted)]"
                                 >
-                                  {weightLabel}
+                                  {weightFieldLabel}
                                 </label>
                                 <div className="flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      setDropWeightFromDisplay(dropDisplayWt - weightStep)
+                                      isPlatesMode
+                                        ? setDropPerSideFromDisplay(dropDisplayPerSide - weightStep)
+                                        : setDropTotalFromDisplay(dropDisplayWt - weightStep)
                                     }
                                     aria-label={`Decrease weight for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                    className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                                    className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] cursor-pointer"
                                   >
                                     <Minus className="w-3 h-3" strokeWidth={1.7} />
                                   </button>
                                   <DraftNumberInput
                                     id={`drop-wt-${drop.id}`}
-                                    ariaLabel={`${weightLabel} for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                    value={dropDisplayWt}
+                                    ariaLabel={`${weightFieldLabel} for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
+                                    value={isPlatesMode ? dropDisplayPerSide : dropDisplayWt}
                                     min={0}
-                                    max={maxDisplayWeight}
+                                    max={isPlatesMode ? maxPerSideDisplay : maxDisplayWeight}
                                     step="0.5"
                                     allowDecimal
-                                    onCommit={(num) => setDropWeightFromDisplay(num)}
-                                    className="flex-1 min-w-0 h-8 sm:h-9 px-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs sm:text-sm font-medium text-center tabular-nums"
+                                    onCommit={(num) =>
+                                      isPlatesMode
+                                        ? setDropPerSideFromDisplay(num)
+                                        : setDropTotalFromDisplay(num)
+                                    }
+                                    className="flex-1 min-w-0 h-9 px-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs sm:text-sm font-semibold text-center tabular-nums"
                                   />
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      setDropWeightFromDisplay(dropDisplayWt + weightStep)
+                                      isPlatesMode
+                                        ? setDropPerSideFromDisplay(dropDisplayPerSide + weightStep)
+                                        : setDropTotalFromDisplay(dropDisplayWt + weightStep)
                                     }
                                     aria-label={`Increase weight for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                    className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                                    className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] cursor-pointer"
                                   >
                                     <Plus className="w-3 h-3" strokeWidth={1.7} />
                                   </button>
@@ -841,7 +1244,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                       type="button"
                                       onClick={() => commitDropSeconds(dropSeconds - 60)}
                                       aria-label={`Decrease minutes for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                      className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                                      className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] cursor-pointer"
                                     >
                                       <Minus className="w-3 h-3" strokeWidth={1.7} />
                                     </button>
@@ -855,13 +1258,13 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                       onCommit={(nextMins) =>
                                         commitDropSeconds(Math.round(nextMins) * 60 + dropSecs)
                                       }
-                                      className="flex-1 min-w-0 h-8 sm:h-9 px-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs sm:text-sm font-medium text-center tabular-nums"
+                                      className="flex-1 min-w-0 h-9 px-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs sm:text-sm font-semibold text-center tabular-nums"
                                     />
                                     <button
                                       type="button"
                                       onClick={() => commitDropSeconds(dropSeconds + 60)}
                                       aria-label={`Increase minutes for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                      className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                                      className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] cursor-pointer"
                                     >
                                       <Plus className="w-3 h-3" strokeWidth={1.7} />
                                     </button>
@@ -879,7 +1282,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                       type="button"
                                       onClick={() => commitDropSeconds(dropSeconds - 5)}
                                       aria-label={`Decrease seconds for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                      className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                                      className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] cursor-pointer"
                                     >
                                       <Minus className="w-3 h-3" strokeWidth={1.7} />
                                     </button>
@@ -893,13 +1296,13 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                       onCommit={(nextSecs) =>
                                         commitDropSeconds(dropMins * 60 + Math.round(nextSecs))
                                       }
-                                      className="flex-1 min-w-0 h-8 sm:h-9 px-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs sm:text-sm font-medium text-center tabular-nums"
+                                      className="flex-1 min-w-0 h-9 px-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs sm:text-sm font-semibold text-center tabular-nums"
                                     />
                                     <button
                                       type="button"
                                       onClick={() => commitDropSeconds(dropSeconds + 5)}
                                       aria-label={`Increase seconds for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                      className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                                      className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] cursor-pointer"
                                     >
                                       <Plus className="w-3 h-3" strokeWidth={1.7} />
                                     </button>
@@ -923,7 +1326,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                       })
                                     }
                                     aria-label={`Decrease reps for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                    className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                                    className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] cursor-pointer"
                                   >
                                     <Minus className="w-3 h-3" strokeWidth={1.7} />
                                   </button>
@@ -939,7 +1342,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                         reps: Math.round(num),
                                       })
                                     }
-                                    className="flex-1 min-w-0 h-8 sm:h-9 px-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs sm:text-sm font-medium text-center tabular-nums"
+                                    className="flex-1 min-w-0 h-9 px-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs sm:text-sm font-semibold text-center tabular-nums"
                                   />
                                   <button
                                     type="button"
@@ -949,7 +1352,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                                       })
                                     }
                                     aria-label={`Increase reps for drop ${dropIdx + 1} of set ${setIdx + 1} of ${ex.name}`}
-                                    className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center hover:border-[var(--accent)] cursor-pointer"
+                                    className="h-9 w-9 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center hover:border-[var(--accent-ink)] cursor-pointer"
                                   >
                                     <Plus className="w-3 h-3" strokeWidth={1.7} />
                                   </button>
@@ -960,24 +1363,6 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                         </div>
                       );
                     })}
-
-                    <div className="flex items-center justify-between gap-2">
-                      {drops.length < MAX_DROPS_PER_SET ? (
-                        <button
-                          type="button"
-                          onClick={() => onAddDrop(exIdx, setIdx)}
-                          aria-label={`Add another drop to set ${setIdx + 1} of ${ex.name}`}
-                          className="h-7 px-2.5 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)] text-[11px] font-medium text-[var(--muted)] hover:text-[var(--accent-ink)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          <Plus className="w-3 h-3" strokeWidth={1.8} />
-                          <span>Another drop</span>
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-[var(--muted)]">
-                          Max {MAX_DROPS_PER_SET} drops per set
-                        </span>
-                      )}
-                    </div>
                   </div>
                 )}
               </div>
@@ -985,25 +1370,46 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
           })}
         </div>
 
-        {/* Add set, Add drop set & collapsed Add note */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Inline Exercise Note (expanded only when requested or non-empty) */}
+        {noteExpanded && (
+          <div className="pt-1">
+            <input
+              type="text"
+              aria-label={`Notes for ${ex.name}`}
+              placeholder="Form cue, seat pin, grip width..."
+              value={noteDraft}
+              onFocus={() => {
+                noteFocusedRef.current = true;
+              }}
+              onChange={(e) => {
+                setNoteDraft(e.target.value);
+                onUpdateNotes(exIdx, e.target.value);
+              }}
+              onBlur={() => {
+                noteFocusedRef.current = false;
+              }}
+              className="w-full h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs placeholder:text-[var(--muted)] focus:border-[var(--accent-ink)] focus:outline-none"
+            />
+          </div>
+        )}
+
+        {/* Clean Card Footer Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border)]/70">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => onAddSet(exIdx)}
-              aria-label={`Add set to ${ex.name}`}
-              className="h-10 px-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium hover:border-[var(--accent)] cursor-pointer inline-flex items-center gap-1.5 transition-colors"
+              className="h-9 px-3.5 rounded-xl bg-[var(--accent-ink)]/10 text-[var(--accent-ink)] hover:bg-[var(--accent-ink)]/16 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <Plus className="w-3.5 h-3.5" strokeWidth={2} />
               <span>Add set</span>
             </button>
             <button
               type="button"
               onClick={() => onAddDropSet(exIdx)}
-              aria-label={`Add drop set to ${ex.name}`}
-              className="h-10 px-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--accent-ink)] hover:border-[var(--accent)] cursor-pointer inline-flex items-center gap-1.5 transition-colors"
+              className="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <CornerDownRight className="w-3.5 h-3.5" strokeWidth={1.8} />
+              <CornerDownRight className="w-3.5 h-3.5 text-[var(--muted)]" strokeWidth={1.8} />
               <span>Drop set</span>
             </button>
           </div>
@@ -1012,37 +1418,12 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
             <button
               type="button"
               onClick={() => onExpandNote(ex.exerciseId)}
-              className="text-xs text-[var(--muted)] hover:text-[var(--text)] underline underline-offset-2 cursor-pointer"
+              className="h-9 px-2.5 rounded-lg text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--bg)] transition-colors cursor-pointer"
             >
-              Add note
+              + Note
             </button>
           )}
         </div>
-
-        {noteExpanded && (
-          <input
-            type="text"
-            aria-label={`Note for ${ex.name}`}
-            placeholder="Session note for this exercise..."
-            value={noteDraft}
-            onFocus={() => {
-              noteFocusedRef.current = true;
-            }}
-            onChange={(e) => setNoteDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.currentTarget.blur();
-              }
-            }}
-            onBlur={() => {
-              noteFocusedRef.current = false;
-              if (noteDraft !== (ex.notes || '')) {
-                onUpdateNotes(exIdx, noteDraft);
-              }
-            }}
-            className="w-full h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs"
-          />
-        )}
       </motion.section>
     );
   }

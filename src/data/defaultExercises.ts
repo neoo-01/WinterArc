@@ -3,10 +3,11 @@ import type { BottlePreset, DayTemplate, ExerciseItem } from '../types';
 export type SeedExercise = Omit<ExerciseItem, 'uid'>;
 
 export const DEFAULT_EXERCISES: SeedExercise[] = [
-  // Chest (14)
+  // Chest (15)
   { id: 'pushups', name: 'Pushups', category: 'Chest', type: 'Bodyweight', machineName: '', imageUrl: '', notes: 'Keep core braced and chest to floor.', isCustom: false, hidden: false },
   { id: 'incline_pushups', name: 'Incline Pushups', category: 'Chest', type: 'Bodyweight', machineName: '', imageUrl: '', notes: 'Hands on bench or elevated bar.', isCustom: false, hidden: false },
   { id: 'chest_press_machine', name: 'Chest Press Machine', category: 'Chest', type: 'Machine', machineName: 'Seated Chest Press', imageUrl: '', notes: 'Adjust seat so handles align with mid-chest.', isCustom: false, hidden: false },
+  { id: 'incline_chest_press', name: 'Incline Chest Press', category: 'Chest', type: 'Machine', machineName: 'Incline Plate-Loaded / Seated Chest Press', imageUrl: '', notes: 'Set seat height so handles align with upper chest; press smoothly and control the stretch.', isCustom: false, hidden: false },
   { id: 'pec_dec', name: 'Pec Dec (Chest Fly)', category: 'Chest', type: 'Machine', machineName: 'Pec Deck Fly Machine', imageUrl: '', notes: 'Slight bend in elbows, squeeze at center.', isCustom: false, hidden: false },
   { id: 'incline_db_press', name: 'Incline Dumbbell Press', category: 'Chest', type: 'Free weight', machineName: '', imageUrl: '', notes: '30-45 degree bench angle.', isCustom: false, hidden: false },
   { id: 'flat_db_press', name: 'Flat Dumbbell Press', category: 'Chest', type: 'Free weight', machineName: '', imageUrl: '', notes: 'Control the eccentric for 2 seconds.', isCustom: false, hidden: false },
@@ -138,7 +139,7 @@ export const DEFAULT_TEMPLATES: Omit<DayTemplate, 'uid'>[] = [
     isRest: false,
     exerciseIds: [
       'incline_db_press',
-      'chest_press_machine',
+      'incline_chest_press',
       'pec_dec',
       'dumbbell_curl',
       'hammer_curl',

@@ -279,7 +279,14 @@ export const AuthGateAndShell: React.FC = () => {
     initialResumeRef.current !== null || isIntroSkippedViaUrl() ? 'done' : 'assemble'
   );
   const [chunksReady, setChunksReady] = useState<boolean>(() => allChunksLoaded);
+  const [swUpdateReady, setSwUpdateReady] = useState<boolean>(false);
   const [, setChunkTick] = useState<number>(0);
+
+  useEffect(() => {
+    const onSwReady = () => setSwUpdateReady(true);
+    window.addEventListener('winterarc:sw-update-ready', onSwReady);
+    return () => window.removeEventListener('winterarc:sw-update-ready', onSwReady);
+  }, []);
 
   // Keep screen awake while the app is open & visible so mobile OS does not sleep or discard active sessions/timers
   useEffect(() => {
@@ -360,7 +367,7 @@ export const AuthGateAndShell: React.FC = () => {
       scrollRestoredRef.current = true;
       return;
     }
-    if (!authReady || !user || !dataReady || !chunksReady) return;
+    if (!authReady || !user || !dataReady) return;
     scrollRestoredRef.current = true;
     const targetY = saved.scrollY;
     window.requestAnimationFrame(() => {
@@ -368,7 +375,7 @@ export const AuthGateAndShell: React.FC = () => {
         window.scrollTo({ top: targetY, behavior: 'auto' });
       });
     });
-  }, [authReady, user, dataReady, chunksReady]);
+  }, [authReady, user, dataReady]);
 
   const handleChangeDate = (nextDate: string) => {
     const current = selectedDateRef.current;
@@ -667,12 +674,12 @@ export const AuthGateAndShell: React.FC = () => {
                         <motion.span
                           layoutId="desktop-nav-pill"
                           transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.75 }}
-                          className="nav-tab-active-pill absolute inset-0 rounded-xl bg-[var(--bg)] border border-[var(--accent-ink)]/45"
+                          className="nav-tab-active-pill absolute inset-0 rounded-xl bg-[var(--bg)] border"
                         />
                       )}
                       <Icon
                         className={`w-4 h-4 shrink-0 relative z-10 transition-colors ${
-                          active ? 'text-[var(--accent-ink)]' : 'group-hover:text-[var(--accent-ink)]'
+                          active ? 'text-[var(--accent-ink)]' : 'group-hover:text-[var(--ui-glow)]'
                         }`}
                         strokeWidth={1.65}
                       />
@@ -1003,6 +1010,41 @@ export const AuthGateAndShell: React.FC = () => {
           fromSealedStage={revealFromSealed}
         />
         <WelcomeRevealPill phase={welcomeRevealPhase} />
+        <AnimatePresence>
+          {swUpdateReady && (
+            <motion.div
+              key="sw-update-banner"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 16 }}
+              role="status"
+              className="fixed left-4 right-4 md:left-auto md:right-6 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-50 md:max-w-xs surface-card border border-[var(--accent-ink)] px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-3 text-xs"
+            >
+              <span className="font-medium text-[var(--text)]">New update ready</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const apply = (window as unknown as { __winterArcApplyUpdate?: () => void })
+                      .__winterArcApplyUpdate;
+                    if (typeof apply === 'function') apply();
+                    else window.location.reload();
+                  }}
+                  className="h-7 px-2.5 rounded-lg accent-fill text-[var(--accent-fg)] font-semibold cursor-pointer"
+                >
+                  Update
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSwUpdateReady(false)}
+                  className="h-7 px-2 rounded-lg text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                >
+                  Later
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </>
     );
   };
