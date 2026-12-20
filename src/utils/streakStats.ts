@@ -1,5 +1,11 @@
-import type { WorkoutLog } from '../types';
-import { addDaysToKey, getWeekDates, hasCompletedWorkout, toLocalDateKey } from './calculations';
+import type { DayKey, WorkoutLog } from '../types';
+import {
+  addDaysToKey,
+  getWeekDates,
+  getWeekdayKey,
+  hasCompletedWorkout,
+  toLocalDateKey,
+} from './calculations';
 
 export const DEFAULT_WEEKLY_TARGET_DAYS = 5;
 export const DEFAULT_STREAK_GRACE_DAYS = 2;
@@ -14,9 +20,9 @@ export interface WeeklyStreakEntry {
 }
 
 export interface GymStreakStats {
-  /** Active workout-day streak (bridges logged rest days and up to graceDays recent unlogged days). */
+  /** Active workout-day streak (bridges logged rest days, scheduled rest weekdays, earned rest days in 5+/wk weeks, and up to graceDays recent unlogged days). */
   dailyStreak: number;
-  /** Best historical workout-day streak (bridges logged rest days). */
+  /** Best historical workout-day streak using the same rest-day bridging rules. */
   bestDailyStreak: number;
   /** Consecutive Mon-Sun weeks with at least weeklyTargetDays distinct completed workout days. */
   weeklyStreak: number;
@@ -68,10 +74,13 @@ export function calculateGymStreakStats(
   options?: {
     weeklyTargetDays?: number;
     graceDays?: number;
+    /** Weekdays configured as Rest in the user's weekly split (e.g. ['sun']). */
+    restWeekdays?: Iterable<DayKey>;
   }
 ): GymStreakStats {
   const weeklyTargetDays = Math.max(1, Math.min(7, options?.weeklyTargetDays ?? DEFAULT_WEEKLY_TARGET_DAYS));
   const graceDays = Math.max(0, Math.min(7, options?.graceDays ?? DEFAULT_STREAK_GRACE_DAYS));
+  const restWeekdaySet = new Set<DayKey>(options?.restWeekdays ?? []);
 
   const allDoneDates = Object.values(workoutsByDate)
     .filter((w) => w && hasCompletedWorkout(w) && w.date <= todayKey)
@@ -79,15 +88,43 @@ export function calculateGymStreakStats(
     .sort();
   const totalWorkoutDays = allDoneDates.length;
 
+  // Cache completed workout-day counts per Mon-Sun week so earned rest days in qualified weeks are bridged consistently
+  const weekDaysCache = new Map<string, number>();
+  const getWeekWorkoutDays = (dateKey: string): number => {
+    const monday = getMondayKey(dateKey);
+    const cached = weekDaysCache.get(monday);
+    if (cached !== undefined) return cached;
+    const count = countDistinctWorkoutDaysInWeek(workoutsByDate, monday);
+    weekDaysCache.set(monday, count);
+    return count;
+  };
+
+  /**
+   * Determines whether a non-workout date preserves the streak without incrementing the count:
+   * - Explicit `skipped` NEVER bridges.
+   * - Explicit `rest` ALWAYS bridges.
+   * - Unlogged scheduled rest weekdays (from the weekly split) ALWAYS bridge.
+   * - Unlogged days in a Mon-Sun week that already hit `>= weeklyTargetDays` workout days
+   *   count as earned rest days and bridge seamlessly across days and week boundaries.
+   */
+  const isBridgedRestDay = (dateKey: string): boolean => {
+    const entry = workoutsByDate[dateKey];
+    if (entry?.status === 'skipped') return false;
+    if (entry?.status === 'rest') return true;
+    if (restWeekdaySet.has(getWeekdayKey(dateKey))) return true;
+    if (getWeekWorkoutDays(dateKey) >= weeklyTargetDays) return true;
+    return false;
+  };
+
   // Weekly stats (current Mon-Sun week)
   const currentWeekDates = getWeekDates(todayKey);
   const currentMonday = currentWeekDates[0];
-  const thisWeekWorkoutDays = countDistinctWorkoutDaysInWeek(workoutsByDate, currentMonday);
+  const thisWeekWorkoutDays = getWeekWorkoutDays(currentMonday);
   const thisWeekQualified = thisWeekWorkoutDays >= weeklyTargetDays;
   const todayIdxInWeek = Math.max(0, currentWeekDates.indexOf(todayKey));
   const daysRemainingInWeek = 7 - todayIdxInWeek;
 
-  // Daily streak with rest-day bridging + grace buffer on recent unlogged past days
+  // Daily streak with explicit rest + scheduled rest + earned 5+/wk rest bridging + grace buffer
   let dailyStreak = 0;
   let inGrace = false;
   let graceDaysLeft = 0;
@@ -96,7 +133,7 @@ export function calculateGymStreakStats(
 
   const todayEntry = workoutsByDate[todayKey];
   const todayDone = hasCompletedWorkout(todayEntry);
-  const todayRest = todayEntry?.status === 'rest';
+  const todayRest = isBridgedRestDay(todayKey);
 
   if (todayDone) {
     dailyStreak += 1;
@@ -115,13 +152,12 @@ export function calculateGymStreakStats(
       cursor = addDaysToKey(cursor, -1);
       continue;
     }
-    if (entry?.status === 'rest') {
+    if (isBridgedRestDay(cursor)) {
       cursor = addDaysToKey(cursor, -1);
       continue;
     }
-    // Unlogged or skipped day
+    // Unlogged non-rest or explicitly skipped day
     if (!seenAnyDoneInRun) {
-      // Only allow grace buffer for *unlogged* days (explicitly skipped days still break cleanly)
       const isExplicitSkip = entry?.status === 'skipped';
       if (!isExplicitSkip && consecutiveUnloggedBeforeFirstDone < graceDays) {
         consecutiveUnloggedBeforeFirstDone += 1;
@@ -130,7 +166,7 @@ export function calculateGymStreakStats(
         continue;
       }
       if (!isExplicitSkip && allDoneDates.length > 0) {
-        // Record the recent unlogged dates that caused the break so the user can retroactively mark them as Rest
+        // Record recent unlogged dates that broke the streak so the user can retroactively mark them as Rest
         let probe = cursor;
         const missed = [...pendingGraceDates];
         for (let k = 0; k < 5; k++) {
@@ -139,9 +175,12 @@ export function calculateGymStreakStats(
             brokenByDates.push(...missed.reverse());
             break;
           }
-          if (pEntry?.status === 'rest') {
+          if (isBridgedRestDay(probe)) {
             probe = addDaysToKey(probe, -1);
             continue;
+          }
+          if (pEntry?.status === 'skipped') {
+            break;
           }
           missed.push(probe);
           probe = addDaysToKey(probe, -1);
@@ -149,7 +188,7 @@ export function calculateGymStreakStats(
       }
       break;
     }
-    // Once we've already matched done days in this streak, any older unlogged gap ends the streak
+    // Once we've already matched done days in this streak, any older unlogged non-rest gap ends the streak
     break;
   }
 
@@ -158,13 +197,12 @@ export function calculateGymStreakStats(
     graceMissingDates.push(...pendingGraceDates.reverse());
     graceDaysLeft = Math.max(0, graceDays - graceMissingDates.length + 1);
   } else if (dailyStreak > 0 && pendingGraceDates.length > 0 && todayRest) {
-    // Today is rest while previous unlogged day is inside the grace window
     inGrace = true;
     graceMissingDates.push(...pendingGraceDates.reverse());
     graceDaysLeft = Math.max(0, graceDays - graceMissingDates.length + 1);
   }
 
-  // Best historical daily streak (bridges logged rest days)
+  // Best historical daily streak using the same rest-day bridging rules
   let bestDailyStreak = dailyStreak;
   if (allDoneDates.length > 0) {
     let run = 0;
@@ -176,7 +214,7 @@ export function calculateGymStreakStats(
       if (hasCompletedWorkout(entry)) {
         run += 1;
         if (run > bestDailyStreak) bestDailyStreak = run;
-      } else if (entry?.status !== 'rest') {
+      } else if (!isBridgedRestDay(cur)) {
         run = 0;
       }
       cur = addDaysToKey(cur, 1);
@@ -188,7 +226,7 @@ export function calculateGymStreakStats(
   let weeklyStreak = 0;
   let weekCursor = thisWeekQualified ? currentMonday : addDaysToKey(currentMonday, -7);
   for (let i = 0; i < 200; i++) {
-    const daysDone = countDistinctWorkoutDaysInWeek(workoutsByDate, weekCursor);
+    const daysDone = getWeekWorkoutDays(weekCursor);
     if (daysDone >= weeklyTargetDays) {
       weeklyStreak += 1;
       weekCursor = addDaysToKey(weekCursor, -7);
@@ -206,7 +244,7 @@ export function calculateGymStreakStats(
     let wRun = 0;
     let guard = 0;
     while (wCur <= lastMonday && guard < 500) {
-      const daysDone = countDistinctWorkoutDaysInWeek(workoutsByDate, wCur);
+      const daysDone = getWeekWorkoutDays(wCur);
       if (daysDone >= weeklyTargetDays) {
         wRun += 1;
         if (wRun > bestWeeklyStreak) bestWeeklyStreak = wRun;
@@ -228,7 +266,7 @@ export function calculateGymStreakStats(
   for (let i = 0; i < 6; i++) {
     const mondayKey = addDaysToKey(currentMonday, -7 * i);
     const sundayKey = addDaysToKey(mondayKey, 6);
-    const workoutDays = countDistinctWorkoutDaysInWeek(workoutsByDate, mondayKey);
+    const workoutDays = getWeekWorkoutDays(mondayKey);
     recentWeeks.push({
       mondayKey,
       label: i === 0 ? 'This week' : `${formatShortDate(mondayKey)} – ${formatShortDate(sundayKey)}`,

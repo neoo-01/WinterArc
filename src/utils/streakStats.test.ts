@@ -102,3 +102,55 @@ test('weekly streak counts consecutive Mon-Sun weeks with at least 5 workout day
   assert.equal(partialStats.recentWeeks[0].workoutDays, 4);
   assert.equal(partialStats.recentWeeks[0].qualified, false);
 });
+
+test('earned rest days in qualified 5+/wk weeks and scheduled rest weekdays preserve overall streak across weeks', () => {
+  const workouts: Record<string, WorkoutLog> = {
+    // Week 1: Mon Nov 30 .. Sat Dec 5 (6 days; Sun Dec 6 unlogged rest)
+    '2026-11-30': mk('2026-11-30', 'done'),
+    '2026-12-01': mk('2026-12-01', 'done'),
+    '2026-12-02': mk('2026-12-02', 'done'),
+    '2026-12-03': mk('2026-12-03', 'done'),
+    '2026-12-04': mk('2026-12-04', 'done'),
+    '2026-12-05': mk('2026-12-05', 'done'),
+    // Week 2: Mon Dec 7 .. Fri Dec 11 (5 days; Sat Dec 12 & Sun Dec 13 unlogged rest)
+    '2026-12-07': mk('2026-12-07', 'done'),
+    '2026-12-08': mk('2026-12-08', 'done'),
+    '2026-12-09': mk('2026-12-09', 'done'),
+    '2026-12-10': mk('2026-12-10', 'done'),
+    '2026-12-11': mk('2026-12-11', 'done'),
+    // Week 3: Mon Dec 14 .. Fri Dec 18 (5 days; Sat Dec 19 unlogged rest)
+    '2026-12-14': mk('2026-12-14', 'done'),
+    '2026-12-15': mk('2026-12-15', 'done'),
+    '2026-12-16': mk('2026-12-16', 'done'),
+    '2026-12-17': mk('2026-12-17', 'done'),
+    '2026-12-18': mk('2026-12-18', 'done'),
+  };
+
+  // Without earned-rest bridging, this used to break at 5 days! Now it is 16 days (6+5+5) & 3 wks at 5+/wk
+  const stats = calculateGymStreakStats(workouts, '2026-12-20', { restWeekdays: ['sun'] });
+  assert.equal(stats.dailyStreak, 16);
+  assert.equal(stats.bestDailyStreak, 16);
+  assert.equal(stats.weeklyStreak, 3);
+  assert.equal(stats.inGrace, false);
+
+  // Explicit skip ALWAYS breaks the streak cleanly
+  const withSkip = calculateGymStreakStats(
+    { ...workouts, '2026-12-12': mk('2026-12-12', 'skipped') },
+    '2026-12-20',
+    { restWeekdays: ['sun'] }
+  );
+  assert.equal(withSkip.dailyStreak, 5);
+  assert.equal(withSkip.bestDailyStreak, 11);
+
+  // Scheduled rest weekday bridges even in a partial (<5 workout day) week
+  const partialWithRestWeekday = calculateGymStreakStats(
+    {
+      '2026-12-12': mk('2026-12-12', 'done'), // Sat
+      // Sun Dec 13 unlogged (scheduled rest!)
+      '2026-12-14': mk('2026-12-14', 'done'), // Mon
+    },
+    '2026-12-14',
+    { restWeekdays: ['sun'] }
+  );
+  assert.equal(partialWithRestWeekday.dailyStreak, 2);
+});

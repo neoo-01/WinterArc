@@ -42,7 +42,8 @@ import {
 
 const PREFS_KEY = 'winterarc_rest_timer_prefs_v2';
 const ACTIVE_STATE_KEY = 'winterarc_rest_timer_active_v1';
-const HOLD_THRESHOLD_MS = 180;
+const HOLD_THRESHOLD_MS = 500;
+const HOLD_MOVE_CANCEL_PX = 10;
 
 function readStoredActiveState(): { snapshot: RestTimerSnapshot; completed: boolean } | null {
   try {
@@ -595,16 +596,17 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const origin = pointerDownPosRef.current;
     if (!origin || origin.pointerId !== e.pointerId) return;
+    const deltaX = e.clientX - origin.x;
     const deltaY = e.clientY - origin.y;
 
-    // Immediately engage vertical stack drag if user starts sliding upward before the hold delay completes
+    // Before the 500ms hold completes, any swipe/scroll movement cancels the hold cleanly
+    // so scrolling or brushing past the timer button never opens it or starts a timer.
     if (!dragActiveRef.current) {
-      if (deltaY < -18) {
+      if (holdTimerRef.current !== null && Math.hypot(deltaX, deltaY) > HOLD_MOVE_CANCEL_PX) {
         clearHoldTimer();
-        activateVerticalDrag();
-      } else {
-        return;
+        suppressNextClickRef.current = true;
       }
+      return;
     }
 
     const nextIdx = hitTestVerticalPreset(e.clientX, e.clientY, origin.x, origin.y);
@@ -679,7 +681,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
                 ? dragSelectedIdx !== null
                   ? `Release for ${formatTimerOptionLabel(REST_PRESET_SECONDS[dragSelectedIdx])}`
                   : 'Slide up · or release to tap'
-                : 'Tap or hold & slide up'}
+                : 'Tap or hold 0.5s & slide'}
             </div>
             {[...REST_PRESET_SECONDS].reverse().map((sec, visualIdx) => {
               const presetIdx = REST_PRESET_SECONDS.length - 1 - visualIdx;
@@ -855,7 +857,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
             : 'Open rest timer options (1:30, 2:00, 3:00)'
         }
         aria-expanded={isActive ? quickMenuOpen : pickerOpen}
-        title="Tap to pick rest, or hold & slide up"
+        title="Tap to pick rest, or hold 0.5s & slide up"
         className={`wa-dock-btn relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border shadow-sm flex items-center justify-center cursor-pointer touch-none select-none ${
           completed
             ? 'border-[#6B7F4E] bg-[#6B7F4E] text-white'

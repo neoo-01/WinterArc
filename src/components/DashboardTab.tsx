@@ -221,9 +221,17 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     0
   );
 
+  const restWeekdays = useMemo(
+    () =>
+      Object.values(templates)
+        .filter((t) => t.isRest)
+        .map((t) => t.id),
+    [templates]
+  );
+
   const streakStats = useMemo(
-    () => calculateGymStreakStats(workouts, todayKey),
-    [workouts, todayKey]
+    () => calculateGymStreakStats(workouts, todayKey, { restWeekdays }),
+    [workouts, todayKey, restWeekdays]
   );
 
   const handleMarkMissedAsRest = useCallback(

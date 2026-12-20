@@ -10,6 +10,7 @@ import {
   formatWeight,
   getDietDaySummary,
   getMonthDietSummary,
+  getWeekDates,
   getWorkoutDisplayName,
   parseLocalDateKey,
   toLocalDateKey,
@@ -129,9 +130,17 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
     [workouts, todayKey]
   );
 
+  const restWeekdays = useMemo(
+    () =>
+      Object.values(templates)
+        .filter((t) => t.isRest)
+        .map((t) => t.id),
+    [templates]
+  );
+
   const gymStreak = useMemo(
-    () => calculateGymStreakStats(workouts, todayKey),
-    [workouts, todayKey]
+    () => calculateGymStreakStats(workouts, todayKey, { restWeekdays }),
+    [workouts, todayKey, restWeekdays]
   );
 
   const dietStats = useMemo(
@@ -170,7 +179,8 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
     return { totalWorkouts, totalDietHit, totalDietLogged };
   }, [yearLines]);
 
-  // Slice month cells into horizontal Mon-Sun week rows
+  // Slice month cells into horizontal Mon-Sun week rows and tally across all 7 real Mon-Sun days
+  // (including adjacent-month dates like Nov 30 inside the Nov 30 – Dec 6 row!)
   const weekRows = useMemo(() => {
     const padded: Array<ConsistencyCell | null> = [
       ...Array.from({ length: monthCalendar.leadingBlanks }, () => null),
@@ -184,22 +194,31 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
       gymDone: number;
       dietHit: number;
       dietLogged: number;
+      rangeLabel: string;
     }> = [];
+
+    const fmtShort = (key: string) =>
+      parseLocalDateKey(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
     for (let i = 0; i < padded.length; i += 7) {
       const slice = padded.slice(i, i + 7);
+      const anchor = slice.find((c): c is ConsistencyCell => c !== null);
+      const fullWeekDates = anchor ? getWeekDates(anchor.date) : [];
       let gymDone = 0;
       let dietHit = 0;
       let dietLogged = 0;
-      for (const c of slice) {
-        if (!c) continue;
-        const doneSessions = getCompletedSessionCount(workouts[c.date]);
+      for (const dateKey of fullWeekDates) {
+        const doneSessions = getCompletedSessionCount(workouts[dateKey]);
         if (doneSessions > 0) gymDone += doneSessions;
-        const ds = getDietDaySummary(foodLogs[c.date], calorieTarget, proteinTarget);
+        const ds = getDietDaySummary(foodLogs[dateKey], calorieTarget, proteinTarget);
         if (ds.status === 'hit') dietHit += 1;
         if (ds.status !== 'none') dietLogged += 1;
       }
-      rows.push({ index: i / 7, cells: slice, gymDone, dietHit, dietLogged });
+      const rangeLabel =
+        fullWeekDates.length === 7
+          ? `${fmtShort(fullWeekDates[0])} – ${fmtShort(fullWeekDates[6])}`
+          : '';
+      rows.push({ index: i / 7, cells: slice, gymDone, dietHit, dietLogged, rangeLabel });
     }
     return rows;
   }, [monthCalendar, workouts, foodLogs, calorieTarget, proteinTarget]);
@@ -547,7 +566,15 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
               })}
 
               {/* Weekly Row Tally Line (Desktop) */}
-              <div className="hidden sm:flex flex-col justify-center gap-1.5 px-3 py-2 bg-[var(--bg)]/35">
+              <div
+                title={row.rangeLabel ? `Week of ${row.rangeLabel} (all 7 days)` : undefined}
+                aria-label={
+                  row.rangeLabel
+                    ? `Week ${row.rangeLabel}: ${row.gymDone} of ${plannedPerWeek} workouts, ${row.dietHit} of 7 diet days on target`
+                    : undefined
+                }
+                className="hidden sm:flex flex-col justify-center gap-1.5 px-3 py-2 bg-[var(--bg)]/35"
+              >
                 {showWorkout && (
                   <div className="space-y-0.5">
                     <div className="flex items-center justify-between text-[10px] tabular-nums text-[var(--muted)]">

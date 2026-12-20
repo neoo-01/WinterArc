@@ -268,9 +268,17 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     () => activeExercises.filter((ex) => Boolean(ex.completed)).length,
     [activeExercises]
   );
+  const restWeekdays = useMemo(
+    () =>
+      Object.values(templates)
+        .filter((t) => t.isRest)
+        .map((t) => t.id),
+    [templates]
+  );
+
   const streakStats = useMemo(
-    () => calculateGymStreakStats(workouts, toLocalDateKey()),
-    [workouts]
+    () => calculateGymStreakStats(workouts, toLocalDateKey(), { restWeekdays }),
+    [workouts, restWeekdays]
   );
 
   // Live session elapsed stopwatch persisted locally per date+sessionId (avoids touching firestore.rules)
