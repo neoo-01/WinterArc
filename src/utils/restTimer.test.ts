@@ -10,6 +10,7 @@ import {
   formatRestClock,
   parseStoredRestTimerSnapshot,
   pauseRestTimerState,
+  resolveVerticalDragPresetIndex,
   resumeRestTimerState,
   serializeRestTimerSnapshot,
   startRestTimerState,
@@ -106,5 +107,19 @@ describe('restTimer utilities', () => {
     // Null or corrupt JSON returns null safely
     assert.equal(serializeRestTimerSnapshot(null, t0), null);
     assert.equal(parseStoredRestTimerSnapshot('not-json', t0), null);
+  });
+
+  it('maps upward vertical drag offsets from bottom preset (1:30) to top preset (3:00) and cancels safely', () => {
+    assert.equal(resolveVerticalDragPresetIndex(0, -5, 3), null);
+    assert.equal(resolveVerticalDragPresetIndex(0, -28, 3), 0);
+    assert.equal(resolveVerticalDragPresetIndex(0, -76, 3), 1);
+    assert.equal(resolveVerticalDragPresetIndex(0, -124, 3), 2);
+    assert.equal(resolveVerticalDragPresetIndex(0, -180, 3), 2);
+    // Cancel when dragged too far sideways, downward, or past the top
+    assert.equal(resolveVerticalDragPresetIndex(-140, -80, 3), null);
+    assert.equal(resolveVerticalDragPresetIndex(140, -80, 3), null);
+    assert.equal(resolveVerticalDragPresetIndex(0, 48, 3), null);
+    assert.equal(resolveVerticalDragPresetIndex(0, -280, 3), null);
+    assert.equal(resolveVerticalDragPresetIndex(0, -80, 0), null);
   });
 });

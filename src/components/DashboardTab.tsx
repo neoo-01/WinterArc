@@ -358,13 +358,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <Flame className="w-4 h-4" strokeWidth={1.9} />
             </div>
             <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-                <span className="text-sm font-semibold text-[var(--text)]">
-                  {streakStats.dailyStreak} {streakStats.dailyStreak === 1 ? 'day' : 'days'} streak
+              <div className="text-[11px] font-medium text-[var(--muted)] leading-none">
+                Overall streak
+              </div>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+                <span className="text-base font-semibold tracking-tight text-[var(--text)] leading-tight">
+                  {streakStats.dailyStreak} {streakStats.dailyStreak === 1 ? 'day' : 'days'}
                 </span>
-                <span aria-hidden="true" className="text-[var(--muted)]">·</span>
-                <span className="text-xs font-medium text-[var(--muted)]">
-                  {streakStats.weeklyStreak} {streakStats.weeklyStreak === 1 ? 'wk' : 'wks'} at 5+/wk
+                <span aria-hidden="true" className="text-[var(--muted)] text-xs">·</span>
+                <span className="text-[11px] text-[var(--muted)]">
+                  Best {streakStats.bestDailyStreak}d · {streakStats.weeklyStreak} {streakStats.weeklyStreak === 1 ? 'wk' : 'wks'} at 5+/wk
                 </span>
               </div>
               <div className="text-[11px] text-[var(--muted)] tabular-nums">

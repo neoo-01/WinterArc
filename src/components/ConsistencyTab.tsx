@@ -844,7 +844,7 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pb-4 border-b border-[var(--border)]">
               <div>
-                <div className="text-xs text-[var(--muted)]">Current streak</div>
+                <div className="text-xs text-[var(--muted)]">Overall streak</div>
                 <div className="text-2xl font-semibold tabular-nums mt-0.5">
                   {gymStreak.dailyStreak}{' '}
                   <span className="text-xs font-normal text-[var(--muted)]">
@@ -915,6 +915,57 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="pt-3 border-t border-[var(--border)] space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--text)]">Recent weeks (5+/wk)</span>
+                <span className="text-[11px] text-[var(--muted)] tabular-nums">
+                  Best: {gymStreak.bestWeeklyStreak} {gymStreak.bestWeeklyStreak === 1 ? 'wk' : 'wks'}
+                </span>
+              </div>
+              <ul aria-label="Recent weekly streak list" className="space-y-1.5">
+                {gymStreak.recentWeeks.map((week) => {
+                  const pct = Math.min(100, Math.round((week.workoutDays / week.targetDays) * 100));
+                  return (
+                    <li
+                      key={week.mondayKey}
+                      className="flex items-center gap-2.5 text-xs tabular-nums"
+                    >
+                      <span
+                        className={`w-[104px] shrink-0 truncate ${
+                          week.isCurrent ? 'font-medium text-[var(--text)]' : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        {week.label}
+                      </span>
+                      <div className="h-1.5 flex-1 rounded-full bg-[var(--border)]/55 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-[width] duration-300 ${
+                            week.qualified ? 'bg-[#6B7F4E]' : 'accent-fill'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="w-[34px] text-right font-medium text-[var(--text)] shrink-0">
+                        {week.workoutDays}/{week.targetDays}
+                      </span>
+                      <span className="w-4 flex items-center justify-center shrink-0">
+                        {week.qualified ? (
+                          <Check className="w-3.5 h-3.5 text-[#6B7F4E]" strokeWidth={2.4} aria-label="Goal met" />
+                        ) : week.isCurrent ? (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full bg-[var(--accent-ink)]"
+                            aria-label="In progress"
+                          />
+                        ) : (
+                          <span className="h-1 w-2 rounded-full bg-[var(--border)]" aria-label="Missed goal" />
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           </div>
         )}

@@ -80,6 +80,17 @@ test('weekly streak counts consecutive Mon-Sun weeks with at least 5 workout day
   assert.equal(satStats.thisWeekQualified, true);
   assert.equal(satStats.weeklyStreak, 2);
   assert.equal(satStats.bestWeeklyStreak, 2);
+  assert.equal(satStats.recentWeeks.length, 6);
+  assert.equal(satStats.recentWeeks[0].label, 'This week');
+  assert.equal(satStats.recentWeeks[0].isCurrent, true);
+  assert.equal(satStats.recentWeeks[0].workoutDays, 5);
+  assert.equal(satStats.recentWeeks[0].qualified, true);
+  assert.equal(satStats.recentWeeks[1].mondayKey, '2026-12-07');
+  assert.equal(satStats.recentWeeks[1].label, 'Dec 7 – Dec 13');
+  assert.equal(satStats.recentWeeks[1].workoutDays, 5);
+  assert.equal(satStats.recentWeeks[1].qualified, true);
+  assert.equal(satStats.recentWeeks[2].workoutDays, 0);
+  assert.equal(satStats.recentWeeks[2].qualified, false);
 
   // Removing 1 day from Week 2 means Week 2 no longer qualifies yet, while Week 1 still holds weeklyStreak = 1
   delete workouts['2026-12-18'];
@@ -88,4 +99,6 @@ test('weekly streak counts consecutive Mon-Sun weeks with at least 5 workout day
   assert.equal(partialStats.thisWeekQualified, false);
   assert.equal(partialStats.weeklyStreak, 1);
   assert.equal(partialStats.bestWeeklyStreak, 1);
+  assert.equal(partialStats.recentWeeks[0].workoutDays, 4);
+  assert.equal(partialStats.recentWeeks[0].qualified, false);
 });

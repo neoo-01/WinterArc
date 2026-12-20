@@ -4,6 +4,15 @@ import { addDaysToKey, getWeekDates, hasCompletedWorkout, toLocalDateKey } from 
 export const DEFAULT_WEEKLY_TARGET_DAYS = 5;
 export const DEFAULT_STREAK_GRACE_DAYS = 2;
 
+export interface WeeklyStreakEntry {
+  mondayKey: string;
+  label: string;
+  workoutDays: number;
+  targetDays: number;
+  qualified: boolean;
+  isCurrent: boolean;
+}
+
 export interface GymStreakStats {
   /** Active workout-day streak (bridges logged rest days and up to graceDays recent unlogged days). */
   dailyStreak: number;
@@ -31,6 +40,8 @@ export interface GymStreakStats {
   brokenByDates: string[];
   /** Total distinct days with completed workouts. */
   totalWorkoutDays: number;
+  /** Most recent 6 Mon-Sun weeks (newest first) with workout day counts against the weekly goal. */
+  recentWeeks: WeeklyStreakEntry[];
 }
 
 function getMondayKey(dateKey: string): string {
@@ -207,6 +218,27 @@ export function calculateGymStreakStats(
     }
   }
 
+  // Recent 6 Mon-Sun weeks list (newest first) for week-wise history
+  const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const formatShortDate = (key: string) => {
+    const [, m, d] = key.split('-').map(Number);
+    return `${MONTH_SHORT[(m || 1) - 1]} ${d}`;
+  };
+  const recentWeeks: WeeklyStreakEntry[] = [];
+  for (let i = 0; i < 6; i++) {
+    const mondayKey = addDaysToKey(currentMonday, -7 * i);
+    const sundayKey = addDaysToKey(mondayKey, 6);
+    const workoutDays = countDistinctWorkoutDaysInWeek(workoutsByDate, mondayKey);
+    recentWeeks.push({
+      mondayKey,
+      label: i === 0 ? 'This week' : `${formatShortDate(mondayKey)} – ${formatShortDate(sundayKey)}`,
+      workoutDays,
+      targetDays: weeklyTargetDays,
+      qualified: workoutDays >= weeklyTargetDays,
+      isCurrent: i === 0,
+    });
+  }
+
   return {
     dailyStreak,
     bestDailyStreak,
@@ -221,5 +253,6 @@ export function calculateGymStreakStats(
     graceMissingDates,
     brokenByDates,
     totalWorkoutDays,
+    recentWeeks,
   };
 }

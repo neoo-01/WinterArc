@@ -57,6 +57,28 @@ export function resolveDragPresetIndex(
   return Math.min(presetCount - 1, 1);
 }
 
+/**
+ * Maps an upward vertical pointer drag offset (px relative to hold start) to a preset index:
+ * index 0 (bottom, shortest, e.g. 1:30) -> index 1 (middle, 2:00) -> index 2 (top, longest, 3:00).
+ * Returns null near the trigger or when dragged far horizontally/downward to cancel safely.
+ */
+export function resolveVerticalDragPresetIndex(
+  deltaX: number,
+  deltaY: number,
+  presetCount = 3
+): number | null {
+  if (presetCount <= 0) return null;
+  if (Math.abs(deltaX) > 130 || deltaY > 36 || deltaY < -260) {
+    return null;
+  }
+  if (deltaY > -20) {
+    return null;
+  }
+  const slotHeight = 46;
+  const rawIdx = Math.floor((Math.abs(deltaY) - 20) / slotHeight);
+  return Math.min(presetCount - 1, Math.max(0, rawIdx));
+}
+
 export function computeRemainingMs(snapshot: RestTimerSnapshot, nowMs: number): number {
   if (snapshot.running && snapshot.endTimeMs !== null) {
     return Math.max(0, snapshot.endTimeMs - nowMs);

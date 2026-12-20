@@ -26,7 +26,7 @@ import {
   formatTimerOptionLabel,
   parseStoredRestTimerSnapshot,
   pauseRestTimerState,
-  resolveDragPresetIndex,
+  resolveVerticalDragPresetIndex,
   resumeRestTimerState,
   serializeRestTimerSnapshot,
   startRestTimerState,
@@ -42,7 +42,7 @@ import {
 
 const PREFS_KEY = 'winterarc_rest_timer_prefs_v2';
 const ACTIVE_STATE_KEY = 'winterarc_rest_timer_active_v1';
-const HOLD_THRESHOLD_MS = 220;
+const HOLD_THRESHOLD_MS = 180;
 
 function readStoredActiveState(): { snapshot: RestTimerSnapshot; completed: boolean } | null {
   try {
@@ -200,12 +200,13 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
-  const [dragSelectedIdx, setDragSelectedIdx] = useState<number | null>(1);
+  const [dragSelectedIdx, setDragSelectedIdx] = useState<number | null>(null);
   const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
   const [alertNotice, setAlertNotice] = useState<string | null>(null);
 
   const barRef = useRef<HTMLDivElement | null>(null);
   const dockWrapRef = useRef<HTMLDivElement | null>(null);
+  const stackBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const completedHandledRef = useRef(Boolean(initialRestoredRef.current?.completed));
   const lastTriggerIdRef = useRef<number>(trigger?.id ?? 0);
   const snapshotRef = useRef<RestTimerSnapshot | null>(snapshot);
@@ -214,11 +215,11 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   const pushScheduledRef = useRef<boolean>(false);
   const noticeTimerRef = useRef<number | null>(null);
 
-  // Pointer press-and-hold tracking refs
+  // Pointer press-and-hold / vertical slide tracking refs
   const holdTimerRef = useRef<number | null>(null);
   const pointerDownPosRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const dragActiveRef = useRef<boolean>(false);
-  const dragSelectedIdxRef = useRef<number | null>(1);
+  const dragSelectedIdxRef = useRef<number | null>(null);
   const suppressNextClickRef = useRef<boolean>(false);
 
   const showNotice = useCallback((msg: string) => {
@@ -520,6 +521,59 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     }
   };
 
+  const activateVerticalDrag = useCallback(() => {
+    dragActiveRef.current = true;
+    dragSelectedIdxRef.current = null;
+    suppressNextClickRef.current = true;
+    setQuickMenuOpen(false);
+    setPickerOpen(true);
+    setDragSelectedIdx(null);
+    setDragActive(true);
+    gentleHaptic(12);
+  }, []);
+
+  const hitTestVerticalPreset = (clientX: number, clientY: number, originX: number, originY: number): number | null => {
+    const deltaX = clientX - originX;
+    const deltaY = clientY - originY;
+    // Allow generous horizontal wobble while keeping an easy slide-aside cancel zone
+    if (Math.abs(deltaX) > 130) return null;
+
+    // Prefer exact hit-testing against the rendered vertical stack buttons
+    let closestIdx: number | null = null;
+    let closestDist = Infinity;
+    let anyRectMeasured = false;
+    for (let i = 0; i < REST_PRESET_SECONDS.length; i++) {
+      const el = stackBtnRefs.current[i];
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0) continue;
+      anyRectMeasured = true;
+      // Generous touch band extending slightly below bottom button up through top button
+      if (clientY >= rect.top - 10 && clientY <= rect.bottom + 8) {
+        return i;
+      }
+      const midY = rect.top + rect.height / 2;
+      const dist = Math.abs(clientY - midY);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestIdx = i;
+      }
+    }
+
+    if (anyRectMeasured) {
+      // If pointer slid above the highest option, snap cleanly to longest preset (3:00)
+      const topRect = stackBtnRefs.current[REST_PRESET_SECONDS.length - 1]?.getBoundingClientRect();
+      if (topRect && clientY < topRect.top && clientY >= topRect.top - 96) {
+        return REST_PRESET_SECONDS.length - 1;
+      }
+      // If pointer is back near or below the FAB, clear selection safely
+      if (deltaY > -18) return null;
+      return closestDist <= 42 ? closestIdx : null;
+    }
+
+    return resolveVerticalDragPresetIndex(deltaX, deltaY, REST_PRESET_SECONDS.length);
+  };
+
   const handleFabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     unlockRestAudioContext();
@@ -534,25 +588,26 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     clearHoldTimer();
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
-      dragActiveRef.current = true;
-      dragSelectedIdxRef.current = 1;
-      suppressNextClickRef.current = true;
-      setQuickMenuOpen(false);
-      setPickerOpen(false);
-      setDragSelectedIdx(1);
-      setDragActive(true);
-      gentleHaptic(14);
+      activateVerticalDrag();
     }, HOLD_THRESHOLD_MS);
   };
 
   const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const origin = pointerDownPosRef.current;
     if (!origin || origin.pointerId !== e.pointerId) return;
-    if (!dragActiveRef.current) return;
-
-    const deltaX = e.clientX - origin.x;
     const deltaY = e.clientY - origin.y;
-    const nextIdx = resolveDragPresetIndex(deltaX, deltaY, REST_PRESET_SECONDS.length);
+
+    // Immediately engage vertical stack drag if user starts sliding upward before the hold delay completes
+    if (!dragActiveRef.current) {
+      if (deltaY < -18) {
+        clearHoldTimer();
+        activateVerticalDrag();
+      } else {
+        return;
+      }
+    }
+
+    const nextIdx = hitTestVerticalPreset(e.clientX, e.clientY, origin.x, origin.y);
     if (nextIdx !== dragSelectedIdxRef.current) {
       dragSelectedIdxRef.current = nextIdx;
       setDragSelectedIdx(nextIdx);
@@ -565,13 +620,18 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     const wasDragging = dragActiveRef.current;
     const chosenIdx = dragSelectedIdxRef.current;
     dragActiveRef.current = false;
+    dragSelectedIdxRef.current = null;
     pointerDownPosRef.current = null;
 
     if (wasDragging) {
       setDragActive(false);
+      setDragSelectedIdx(null);
       if (!cancelled && chosenIdx !== null && REST_PRESET_SECONDS[chosenIdx] !== undefined) {
         startTimer(REST_PRESET_SECONDS[chosenIdx]);
+      } else if (cancelled) {
+        setPickerOpen(false);
       }
+      // If user held & released right on the FAB without sliding onto an option, leave the stack open to tap!
     }
   };
 
@@ -600,81 +660,71 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
 
   const floatingQuickButton = (
     <div ref={dockWrapRef} className="relative flex flex-col items-end">
-      {/* Press-and-hold animated horizontal drag selector (left: 1:30 · center: 2:00 · right: 3:00) */}
+      {/* Unified vertical preset stack: works on tap OR hold/swipe straight up */}
       <AnimatePresence>
-        {dragActive && (
-          <motion.div
-            key="rest-drag-selector"
-            initial={{ opacity: 0, y: 12, scale: 0.92 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.92 }}
-            transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
-            role="radiogroup"
-            aria-label="Drag to select rest duration"
-            className="pointer-events-none absolute right-0 bottom-14 mb-1 flex items-center gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md p-1.5 shadow-xl"
-          >
-            {REST_PRESET_SECONDS.map((sec, idx) => {
-              const selected = dragSelectedIdx === idx;
-              return (
-                <motion.div
-                  key={sec}
-                  animate={{
-                    scale: selected ? 1.08 : 0.95,
-                    y: selected ? -3 : 0,
-                  }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 30 }}
-                  className={`h-10 min-w-[54px] px-2.5 rounded-xl flex flex-col items-center justify-center tabular-nums transition-colors ${
-                    selected
-                      ? 'accent-fill text-[var(--accent-fg)] shadow-sm'
-                      : 'bg-[var(--bg)] text-[var(--muted)] border border-[var(--border)]/70'
-                  }`}
-                >
-                  <span className="text-xs font-semibold leading-none">
-                    {formatTimerOptionLabel(sec)}
-                  </span>
-                </motion.div>
-              );
-            })}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Tap vertical preset stack (never remembers last duration — always asks!) */}
-      <AnimatePresence>
-        {pickerOpen && !dragActive && (
+        {pickerOpen && (
           <motion.div
             key="rest-vertical-picker"
             initial={{ opacity: 0, y: 10, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.94 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 30, mass: 0.75 }}
-            role="dialog"
-            aria-label="Choose rest duration"
+            transition={{ type: 'spring', stiffness: 440, damping: 30, mass: 0.72 }}
+            role={dragActive ? 'radiogroup' : 'dialog'}
+            aria-label={dragActive ? 'Slide up to pick rest duration' : 'Choose rest duration'}
+            data-timer-vertical-stack="true"
             className="mb-2 flex flex-col items-end gap-1.5"
           >
-            <div className="text-[10px] font-medium text-[var(--muted)] px-2 py-0.5 rounded-full bg-[var(--surface)] border border-[var(--border)] shadow-xs">
-              Pick rest · or hold & drag
+            <div className="text-[10px] font-medium text-[var(--muted)] px-2 py-0.5 rounded-full bg-[var(--surface)]/95 border border-[var(--border)] shadow-xs pointer-events-none">
+              {dragActive
+                ? dragSelectedIdx !== null
+                  ? `Release for ${formatTimerOptionLabel(REST_PRESET_SECONDS[dragSelectedIdx])}`
+                  : 'Slide up · or release to tap'
+                : 'Tap or hold & slide up'}
             </div>
-            {[...REST_PRESET_SECONDS].reverse().map((sec, idx) => (
-              <motion.button
-                key={sec}
-                type="button"
-                data-timer-stack-option={sec}
-                initial={{ opacity: 0, y: 10, scale: 0.92 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 460,
-                  damping: 30,
-                  delay: idx * 0.03,
-                }}
-                onClick={() => startTimer(sec)}
-                className="h-10 min-w-[88px] px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--text)] shadow-md hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)] active:scale-95 tabular-nums flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Timer className="w-3.5 h-3.5 text-[var(--accent-ink)]" strokeWidth={1.8} />
-                <span>{formatTimerOptionLabel(sec)}</span>
-              </motion.button>
-            ))}
+            {[...REST_PRESET_SECONDS].reverse().map((sec, visualIdx) => {
+              const presetIdx = REST_PRESET_SECONDS.length - 1 - visualIdx;
+              const isHighlighted = dragActive && dragSelectedIdx === presetIdx;
+              return (
+                <motion.button
+                  key={sec}
+                  ref={(el) => {
+                    stackBtnRefs.current[presetIdx] = el;
+                  }}
+                  type="button"
+                  data-timer-stack-option={sec}
+                  data-timer-stack-selected={isHighlighted ? 'true' : 'false'}
+                  aria-checked={dragActive ? isHighlighted : undefined}
+                  role={dragActive ? 'radio' : undefined}
+                  initial={{ opacity: 0, y: 10, scale: 0.92 }}
+                  animate={{
+                    opacity: 1,
+                    y: 0,
+                    scale: isHighlighted ? 1.07 : dragActive ? 0.96 : 1,
+                    x: isHighlighted ? -6 : 0,
+                  }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 500,
+                    damping: 30,
+                    delay: dragActive ? 0 : visualIdx * 0.025,
+                  }}
+                  onClick={() => startTimer(sec)}
+                  className={`h-10 min-w-[92px] px-3.5 rounded-xl border text-sm font-semibold tabular-nums flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    isHighlighted
+                      ? 'border-transparent accent-fill text-[var(--accent-fg)] shadow-lg'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-md hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)] active:scale-95'
+                  }`}
+                >
+                  <Timer
+                    className={`w-3.5 h-3.5 ${
+                      isHighlighted ? 'text-[var(--accent-fg)]' : 'text-[var(--accent-ink)]'
+                    }`}
+                    strokeWidth={1.85}
+                  />
+                  <span>{formatTimerOptionLabel(sec)}</span>
+                </motion.button>
+              );
+            })}
           </motion.div>
         )}
       </AnimatePresence>
@@ -805,7 +855,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
             : 'Open rest timer options (1:30, 2:00, 3:00)'
         }
         aria-expanded={isActive ? quickMenuOpen : pickerOpen}
-        title="Tap to pick rest, or hold & drag left / center / right"
+        title="Tap to pick rest, or hold & slide up"
         className={`wa-dock-btn relative h-11 w-11 md:h-10 md:w-10 rounded-2xl border shadow-sm flex items-center justify-center cursor-pointer touch-none select-none ${
           completed
             ? 'border-[#6B7F4E] bg-[#6B7F4E] text-white'
