@@ -344,8 +344,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         <motion.section
           {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.hero + 0.05, lowGpuMotion)}
           style={tileWillChange}
-          aria-label="Workout streak and weekly goal"
-          className={`surface-card border px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          aria-label={`Workout streak: ${streakStats.dailyStreak} ${streakStats.dailyStreak === 1 ? 'day' : 'days'}`}
+          className={`surface-card border px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3 ${
             streakStats.inGrace
               ? 'border-[#C88A2E]/60 bg-[#C88A2E]/6'
               : streakStats.thisWeekQualified
@@ -353,7 +353,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               : 'border-[var(--border)]'
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('consistency')}
+            className="flex items-center gap-3 min-w-0 cursor-pointer text-left"
+          >
             <div
               className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
                 streakStats.inGrace
@@ -365,72 +369,27 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             >
               <Flame className="w-4 h-4" strokeWidth={1.9} />
             </div>
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-[11px] font-medium text-[var(--muted)] leading-none">
-                Overall streak
-              </div>
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
-                <span className="text-base font-semibold tracking-tight text-[var(--text)] leading-tight">
-                  {streakStats.dailyStreak} {streakStats.dailyStreak === 1 ? 'day' : 'days'}
-                </span>
-                <span aria-hidden="true" className="text-[var(--muted)] text-xs">·</span>
-                <span className="text-[11px] text-[var(--muted)]">
-                  Best {streakStats.bestDailyStreak}d · {streakStats.weeklyStreak} {streakStats.weeklyStreak === 1 ? 'wk' : 'wks'} at 5+/wk
-                </span>
-              </div>
-              <div className="text-[11px] text-[var(--muted)] tabular-nums">
-                {streakStats.inGrace
-                  ? `Grace buffer: ${streakStats.graceDaysLeft} ${streakStats.graceDaysLeft === 1 ? 'day' : 'days'} left to log or mark rest`
-                  : streakStats.brokenByDates.length > 0
-                  ? `Missed ${streakStats.brokenByDates.length} ${streakStats.brokenByDates.length === 1 ? 'day' : 'days'} — mark rest to restore streak`
-                  : streakStats.thisWeekQualified
-                  ? `This week locked in (${streakStats.thisWeekWorkoutDays}/5 days)`
-                  : `${streakStats.thisWeekWorkoutDays}/5 workout days this week`}
-              </div>
-            </div>
-          </div>
+            <span className="text-lg font-semibold tracking-tight text-[var(--text)] tabular-nums leading-none">
+              {streakStats.dailyStreak} {streakStats.dailyStreak === 1 ? 'day' : 'days'}
+            </span>
+          </button>
 
-          <div className="flex items-center gap-3 sm:shrink-0">
-            {(streakStats.inGrace && streakStats.graceMissingDates.length > 0) ||
-            streakStats.brokenByDates.length > 0 ? (
-              <button
-                type="button"
-                onClick={() =>
-                  void handleMarkMissedAsRest(
-                    streakStats.inGrace
-                      ? streakStats.graceMissingDates
-                      : streakStats.brokenByDates
-                  )
-                }
-                className="h-8 px-3 rounded-lg border border-[var(--accent-ink)]/45 bg-[var(--bg)] text-[11px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--surface)] cursor-pointer whitespace-nowrap"
-              >
-                {streakStats.inGrace ? 'Mark rest' : 'Restore streak'}
-              </button>
-            ) : (
-              <div className="flex items-center gap-2 min-w-[112px]">
-                <div className="h-1.5 flex-1 rounded-full bg-[var(--bg)] border border-[var(--border)] overflow-hidden">
-                  <div
-                    style={{
-                      transform: `scaleX(${Math.min(1, streakStats.thisWeekWorkoutDays / streakStats.weeklyTargetDays)})`,
-                    }}
-                    className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
-                      streakStats.thisWeekQualified ? 'bg-[#6B7F4E]' : 'accent-fill'
-                    }`}
-                  />
-                </div>
-                <span className="text-[11px] font-semibold tabular-nums text-[var(--text)]">
-                  {streakStats.thisWeekWorkoutDays}/5
-                </span>
-              </div>
-            )}
+          {((streakStats.inGrace && streakStats.graceMissingDates.length > 0) ||
+            streakStats.brokenByDates.length > 0) && (
             <button
               type="button"
-              onClick={() => onNavigate('consistency')}
-              className="text-[11px] font-medium text-[var(--muted)] hover:text-[var(--accent-ink)] cursor-pointer whitespace-nowrap"
+              onClick={() =>
+                void handleMarkMissedAsRest(
+                  streakStats.inGrace
+                    ? streakStats.graceMissingDates
+                    : streakStats.brokenByDates
+                )
+              }
+              className="h-8 px-3 rounded-lg border border-[var(--accent-ink)]/45 bg-[var(--bg)] text-[11px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--surface)] cursor-pointer whitespace-nowrap shrink-0"
             >
-              Details
+              {streakStats.inGrace ? 'Mark rest' : 'Restore streak'}
             </button>
-          </div>
+          )}
         </motion.section>
 
         {/* Compact KPI Cards: only shown for enabled trackers */}
