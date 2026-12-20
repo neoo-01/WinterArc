@@ -137,3 +137,81 @@ export function isIntroUpdateWindowOpen(): boolean {
 export function closeIntroUpdateWindow(): void {
   introWindowOpen = false;
 }
+
+export const PWA_CACHE_BUST_PARAM = '_wa_r';
+
+const CHUNK_ERROR_PATTERNS: RegExp[] = [
+  /failed to fetch dynamically imported module/i,
+  /importing a module script failed/i,
+  /error loading dynamically imported module/i,
+  /loading (?:css )?chunk \S+ failed/i,
+  /unable to preload css/i,
+  /failed to load module script/i,
+  /expected a javascript(?:-or-wasm)? module script/i,
+  /strict mime type checking is enforced/i,
+];
+
+export function isChunkLoadErrorMessage(message: unknown): boolean {
+  if (typeof message !== 'string' || !message.trim()) return false;
+  return CHUNK_ERROR_PATTERNS.some((re) => re.test(message));
+}
+
+function normalizePathname(rawPath: string): string {
+  const withoutHash = rawPath.split('#')[0] || '/';
+  const withoutQuery = withoutHash.split('?')[0] || '/';
+  return withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
+}
+
+const STATIC_EXT_RE = /\.[a-z0-9]{2,12}$/i;
+
+export function shouldServeSpaFallback(rawPath: string): boolean {
+  const pathname = normalizePathname(rawPath);
+  if (pathname === '/' || pathname === '/index.html') return true;
+  if (pathname.startsWith('/api/') || pathname === '/api') return false;
+  if (pathname.startsWith('/assets/') || pathname === '/assets') return false;
+  const lastSegment = pathname.slice(pathname.lastIndexOf('/') + 1);
+  if (lastSegment && STATIC_EXT_RE.test(lastSegment)) return false;
+  return true;
+}
+
+const NO_STORE_FILES = new Set([
+  '/',
+  '/index.html',
+  '/sw.js',
+  '/push-sw.js',
+  '/registerSW.js',
+  '/manifest.webmanifest',
+]);
+
+export function getStaticCacheControl(rawPath: string): string {
+  const pathname = normalizePathname(rawPath);
+  if (NO_STORE_FILES.has(pathname) || /^\/workbox-[^/]+\.js$/i.test(pathname)) {
+    return 'no-cache, no-store, must-revalidate';
+  }
+  if (pathname.startsWith('/assets/')) {
+    return 'public, max-age=31536000, immutable';
+  }
+  return 'public, max-age=3600';
+}
+
+export function buildCacheBustUrl(currentHref: string, nowMs: number = Date.now()): string {
+  try {
+    const url = new URL(currentHref);
+    url.searchParams.set(PWA_CACHE_BUST_PARAM, String(nowMs));
+    return url.toString();
+  } catch {
+    return currentHref;
+  }
+}
+
+export function stripCacheBustParam(currentHref: string): string | null {
+  try {
+    const url = new URL(currentHref);
+    if (!url.searchParams.has(PWA_CACHE_BUST_PARAM)) return null;
+    url.searchParams.delete(PWA_CACHE_BUST_PARAM);
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+

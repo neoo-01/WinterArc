@@ -21,6 +21,7 @@ import {
   getAmbientMotionEnabled,
   hasAmbientMotionChoice,
 } from './utils/ambientMotion';
+import { forceFreshPwaReload } from './utils/pwaRecovery';
 import { AmbientMotionOptInModal } from './components/AmbientMotionOptInModal';
 import { OnboardingScreen, SignInScreen } from './components/AuthAndOnboarding';
 import { DashboardTab } from './components/DashboardTab';
@@ -279,11 +280,18 @@ export const AuthGateAndShell: React.FC = () => {
     initialResumeRef.current !== null || isIntroSkippedViaUrl() ? 'done' : 'assemble'
   );
   const [chunksReady, setChunksReady] = useState<boolean>(() => allChunksLoaded);
-  const [swUpdateReady, setSwUpdateReady] = useState<boolean>(false);
+  const [swUpdateReady, setSwUpdateReady] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean((window as unknown as { __winterArcUpdateReady?: boolean }).__winterArcUpdateReady);
+  });
+  const [swUpdating, setSwUpdating] = useState<boolean>(false);
   const [, setChunkTick] = useState<number>(0);
 
   useEffect(() => {
     const onSwReady = () => setSwUpdateReady(true);
+    if ((window as unknown as { __winterArcUpdateReady?: boolean }).__winterArcUpdateReady) {
+      setSwUpdateReady(true);
+    }
     window.addEventListener('winterarc:sw-update-ready', onSwReady);
     return () => window.removeEventListener('winterarc:sw-update-ready', onSwReady);
   }, []);
@@ -1020,24 +1028,35 @@ export const AuthGateAndShell: React.FC = () => {
               role="status"
               className="fixed left-4 right-4 md:left-auto md:right-6 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-50 md:max-w-xs surface-card border border-[var(--accent-ink)] px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-3 text-xs"
             >
-              <span className="font-medium text-[var(--text)]">New update ready</span>
+              <span className="font-medium text-[var(--text)]">
+                {swUpdating ? 'Updating app…' : 'New update ready'}
+              </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  disabled={swUpdating}
                   onClick={() => {
+                    setSwUpdating(true);
                     const apply = (window as unknown as { __winterArcApplyUpdate?: () => void })
                       .__winterArcApplyUpdate;
-                    if (typeof apply === 'function') apply();
-                    else window.location.reload();
+                    if (typeof apply === 'function') {
+                      apply();
+                    } else {
+                      void forceFreshPwaReload({
+                        unregisterServiceWorkers: true,
+                        bypassCooldown: true,
+                      });
+                    }
                   }}
-                  className="h-7 px-2.5 rounded-lg accent-fill text-[var(--accent-fg)] font-semibold cursor-pointer"
+                  className="h-7 px-2.5 rounded-lg accent-fill text-[var(--accent-fg)] font-semibold cursor-pointer disabled:opacity-70"
                 >
-                  Update
+                  {swUpdating ? 'Updating…' : 'Update'}
                 </button>
                 <button
                   type="button"
+                  disabled={swUpdating}
                   onClick={() => setSwUpdateReady(false)}
-                  className="h-7 px-2 rounded-lg text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                  className="h-7 px-2 rounded-lg text-[var(--muted)] hover:text-[var(--text)] cursor-pointer disabled:opacity-50"
                 >
                   Later
                 </button>

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as webpush from 'web-push';
 import type { PushSubscription } from 'web-push';
+import { getStaticCacheControl, shouldServeSpaFallback } from './src/utils/pwaAutoUpdate.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -183,10 +184,24 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false }));
-    app.get('*', (_req, res) => {
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders(res, filePath) {
+          const relPath = `/${path.relative(distDir, filePath).split(path.sep).join('/')}`;
+          res.setHeader('Cache-Control', getStaticCacheControl(relPath));
+        },
+      })
+    );
+    app.get('*', (req, res) => {
+      if (!shouldServeSpaFallback(req.path)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', getStaticCacheControl('/index.html'));
         res.sendFile(indexFile);
       } else {
         res.status(404).send('App build not found. Run npm run build first.');

@@ -83,10 +83,11 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           importScripts: ['/push-sw.js'],
           navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//, /^\/assets\//],
           cleanupOutdatedCaches: true,
           skipWaiting: false,
-          clientsClaim: false,
-          ignoreURLParametersMatching: [/^v$/],
+          clientsClaim: true,
+          ignoreURLParametersMatching: [/^v$/, /^_wa_r$/],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         },
         devOptions: {
