@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { AMBIENT_MOTION_EVENT, getAmbientMotionEnabled } from '../utils/ambientMotion';
 import {
   createAmbientParticles,
   stepAmbientParticles,
@@ -335,6 +336,14 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     let rafId = 0;
     let lastTime = performance.now();
     const startTime = lastTime;
+    let ambientEnabled = getAmbientMotionEnabled();
+
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
 
     const drawFrame = (now: number, advancePhysics: boolean) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
@@ -401,6 +410,10 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     };
 
     const loop = (now: number) => {
+      if (!ambientEnabled || reducedMotion) {
+        rafId = 0;
+        return;
+      }
       if (!document.hidden) {
         drawFrame(now, true);
       } else {
@@ -409,14 +422,23 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       rafId = window.requestAnimationFrame(loop);
     };
 
-    if (reducedMotion) {
-      drawFrame(performance.now(), false);
-    } else {
-      rafId = window.requestAnimationFrame(loop);
-    }
+    const syncLoopMode = () => {
+      ambientEnabled = getAmbientMotionEnabled();
+      if (reducedMotion || !ambientEnabled) {
+        stopLoop();
+        drawFrame(performance.now(), false);
+      } else if (!rafId) {
+        lastTime = performance.now();
+        rafId = window.requestAnimationFrame(loop);
+      }
+    };
+
+    window.addEventListener(AMBIENT_MOTION_EVENT, syncLoopMode);
+    syncLoopMode();
 
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
+      stopLoop();
+      window.removeEventListener(AMBIENT_MOTION_EVENT, syncLoopMode);
       themeObs.disconnect();
       unsubscribeTouch();
       window.removeEventListener('resize', resize);

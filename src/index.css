@@ -587,11 +587,25 @@ html.page-hidden .nj-ember,
 html.page-hidden .water-aura-breathe,
 html.page-hidden .bm-sun-rays,
 html.page-hidden .bm-sun-halo,
-html.page-hidden .bm-sun-core {
+html.page-hidden .bm-sun-core,
+html.page-hidden .wa-dumbbell-lift,
+html.page-hidden .wa-dumbbell-shadow,
+html.page-hidden .wa-mini-wave-front,
+html.page-hidden .wa-mini-wave-back,
+html.page-hidden .wa-mini-bubble,
+html.page-hidden .wa-mini-bubble-delay,
+html.page-hidden .wa-plate-spin,
+html.page-hidden .wa-bowl-float,
+html.page-hidden .wa-steam-rise-1,
+html.page-hidden .wa-steam-rise-2,
+html.page-hidden .wa-steam-rise-3,
+html.page-hidden .wa-mala-orbit,
+html.page-hidden .wa-sky-breathe,
+html.page-hidden .wa-touch-contact-ripple {
   animation-play-state: paused !important;
 }
 
-/* Low-GPU / 0%-idle mode: stop all infinite ambient animations, free permanent will-change GPU layers, and strip idle multi-shadow glow pseudo-elements */
+/* Low-GPU / 0%-idle mode: stop all infinite ambient animations, free permanent will-change GPU layers, disable backdrop-blur readback, and strip idle multi-shadow glow pseudo-elements */
 html[data-ambient-motion="off"] .nj-levitate,
 html[data-ambient-motion="off"] .nj-levitate-mini,
 html[data-ambient-motion="off"] .nj-shadow-breathe,
@@ -602,8 +616,30 @@ html[data-ambient-motion="off"] .nj-orbit-ccw,
 html[data-ambient-motion="off"] .water-aura-breathe,
 html[data-ambient-motion="off"] .bm-sun-rays,
 html[data-ambient-motion="off"] .bm-sun-halo,
-html[data-ambient-motion="off"] .bm-sun-core {
+html[data-ambient-motion="off"] .bm-sun-core,
+html[data-ambient-motion="off"] .wa-dumbbell-lift,
+html[data-ambient-motion="off"] .wa-dumbbell-shadow,
+html[data-ambient-motion="off"] .wa-mini-wave-front,
+html[data-ambient-motion="off"] .wa-mini-wave-back,
+html[data-ambient-motion="off"] .wa-mini-bubble,
+html[data-ambient-motion="off"] .wa-mini-bubble-delay,
+html[data-ambient-motion="off"] .wa-plate-spin,
+html[data-ambient-motion="off"] .wa-bowl-float,
+html[data-ambient-motion="off"] .wa-steam-rise-1,
+html[data-ambient-motion="off"] .wa-steam-rise-2,
+html[data-ambient-motion="off"] .wa-steam-rise-3,
+html[data-ambient-motion="off"] .wa-mala-orbit,
+html[data-ambient-motion="off"] .wa-sky-breathe,
+html[data-ambient-motion="off"] .wa-touch-contact-ripple {
   animation: none !important;
+  will-change: auto !important;
+}
+
+html[data-ambient-motion="off"] .backdrop-blur-md,
+html[data-ambient-motion="off"] .backdrop-blur-xl,
+html[data-ambient-motion="off"] .wa-frost-card {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   will-change: auto !important;
 }
 
@@ -1125,3 +1161,4 @@ html[data-ui-glow="off"] [data-tilt-card][data-tilt-active="true"]:not(.wa-frost
     transform: none !important;
   }
 }
+
