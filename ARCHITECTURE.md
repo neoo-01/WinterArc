@@ -187,4 +187,12 @@ npx tsc --noEmit                           # strict TypeScript type-check
 - **`src/utils/pwaRecovery.ts`**: Adds `checkForAppUpdate()` (fetches `/version.json?t=<now>` with `cache: 'no-store'` + best-effort `reg.update()`) and `applyLatestAppUpdate()` (uses `__winterArcApplyUpdate` when available, otherwise clears Cache Storage/SW and performs a cache-busted reload).
 - **`src/components/SettingsModal.tsx`**: Adds the **App updates** section showing the current version, a **Check for updates** button, clear **No updates available** feedback when matching, and a **New update available** banner with an **Update to latest** button on version mismatch or waiting Service Worker.
 
+---
+
+## 9. Scroll-to-Top & Scroll-to-Bottom Capsule (Mobile + Desktop)
+
+- **`src/components/ScrollNavButtons.tsx`**: Removed the `hidden md:flex` restriction and the mobile-only `ArrowUp` button so the unified Top + Bottom floating capsule (`Scroll to top` + `Scroll to bottom`) now renders on both mobile phones and desktop whenever a page (such as a long Workout session) is scrollable. Kept the capsule background solid and dimmed only the inner icon when disabled so underlying card text never bleeds through. Links to `state.scrollable`, `state.atTop`, `state.atBottom`, and `scrollToPos()`.
+- **`src/components/ScrollNavButtons.tsx` + `src/index.css` (stuck-blue ripple fix)**: Previously `html[data-ambient-motion="off"] .wa-anim-dock-ripple { animation: none !important; }` (and the same rule in `prefers-reduced-motion: reduce`) stopped the click ripple from fading to `opacity: 0`, leaving a permanently stuck solid `bg-[var(--accent)]` circle on Next (`→`), Previous (`←`), and Add (`+`). Fixed by setting base `opacity: 0`, hiding `.wa-anim-dock-ripple` when motion is disabled, skipping ripple mounting when `isDockMotionDisabled()` is true, and auto-unmounting each ripple after 420ms via `triggerDockRipple()`.
+
+
 

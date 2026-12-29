@@ -673,12 +673,22 @@ html[data-ambient-motion="off"] .wa-exercise-focus-pulse,
 html[data-ambient-motion="off"] .wa-anim-nudge-right,
 html[data-ambient-motion="off"] .wa-anim-nudge-left,
 html[data-ambient-motion="off"] .wa-anim-plus-pop,
-html[data-ambient-motion="off"] .wa-anim-dock-ripple,
 html[data-ambient-motion="off"] .animate-spin,
 html[data-ambient-motion="off"] .animate-pulse,
 html[data-ambient-motion="off"] .animate-bounce,
 html[data-ambient-motion="off"] .animate-ping {
   animation: none !important;
+  will-change: auto !important;
+}
+
+/* Hide the dock click ripple completely in low-GPU mode.
+ * Root cause fix: previously `animation: none !important` stopped `wa-dock-ripple` from fading
+ * opacity down to 0, leaving a permanently stuck solid `bg-[var(--accent)]` blue circle on
+ * the Next (→), Previous (←), and Add (+) exercise buttons in ScrollNavButtons.tsx. */
+html[data-ambient-motion="off"] .wa-anim-dock-ripple {
+  animation: none !important;
+  display: none !important;
+  opacity: 0 !important;
   will-change: auto !important;
 }
 
@@ -1285,7 +1295,9 @@ html[data-ui-glow="off"] [data-tilt-card][data-tilt-active="true"]:not(.wa-frost
   animation: wa-plus-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
+/* Default ripple to opacity: 0 so even if the keyframe is skipped or interrupted it never paints a stuck solid blue fill. */
 .wa-anim-dock-ripple {
+  opacity: 0;
   animation: wa-dock-ripple 380ms cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
 }
 
@@ -1293,9 +1305,15 @@ html[data-ui-glow="off"] [data-tilt-card][data-tilt-active="true"]:not(.wa-frost
   .wa-exercise-focus-pulse,
   .wa-anim-nudge-right,
   .wa-anim-nudge-left,
-  .wa-anim-plus-pop,
+  .wa-anim-plus-pop {
+    animation: none !important;
+  }
+
+  /* Same guard as low-GPU mode: hide dock ripple when OS reduced-motion is enabled so it never sticks solid blue. */
   .wa-anim-dock-ripple {
     animation: none !important;
+    display: none !important;
+    opacity: 0 !important;
   }
 
   .wa-dock-btn:active:not(:disabled),

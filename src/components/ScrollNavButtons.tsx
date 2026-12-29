@@ -53,10 +53,50 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
 
   const lastJumpRef = useRef<LastExerciseJump | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
+  // Tracks auto-clear timers for transient dock click ripples (Next/Prev/Add) so the accent span unmounts cleanly.
+  const rippleTimersRef = useRef<{ next: number | null; prev: number | null; add: number | null }>({
+    next: null,
+    prev: null,
+    add: null,
+  });
   const pulseCleanupRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
   const nextIconRef = useRef<HTMLSpanElement | null>(null);
   const prevIconRef = useRef<HTMLSpanElement | null>(null);
   const addIconRef = useRef<HTMLSpanElement | null>(null);
+
+  // Respects both WinterArc's low-GPU toggle (`data-ambient-motion="off"`) and OS reduced-motion before mounting ripples.
+  const isDockMotionDisabled = useCallback((): boolean => {
+    if (typeof document !== 'undefined' && document.documentElement.dataset.ambientMotion === 'off') {
+      return true;
+    }
+    return (
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    );
+  }, []);
+
+  // Fires a one-shot ripple and resets its id back to 0 after the 380ms CSS animation finishes so the element unmounts.
+  const triggerDockRipple = useCallback(
+    (kind: 'next' | 'prev' | 'add') => {
+      const setter =
+        kind === 'next' ? setNextRippleId : kind === 'prev' ? setPrevRippleId : setAddRippleId;
+      const existing = rippleTimersRef.current[kind];
+      if (existing !== null) {
+        window.clearTimeout(existing);
+        rippleTimersRef.current[kind] = null;
+      }
+      if (isDockMotionDisabled()) {
+        setter(0);
+        return;
+      }
+      setter((prev) => prev + 1);
+      rippleTimersRef.current[kind] = window.setTimeout(() => {
+        rippleTimersRef.current[kind] = null;
+        setter(0);
+      }, 420);
+    },
+    [isDockMotionDisabled]
+  );
 
   const getExerciseCards = useCallback((): HTMLElement[] => {
     if (typeof document === 'undefined') return [];
@@ -170,10 +210,17 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
   }, []);
 
   useEffect(() => {
+    const timers = rippleTimersRef.current;
     return () => {
       if (feedbackTimerRef.current !== null) {
         window.clearTimeout(feedbackTimerRef.current);
       }
+      (['next', 'prev', 'add'] as const).forEach((k) => {
+        if (timers[k] !== null) {
+          window.clearTimeout(timers[k]!);
+          timers[k] = null;
+        }
+      });
       if (pulseCleanupRef.current) {
         window.clearTimeout(pulseCleanupRef.current.timer);
         pulseCleanupRef.current.el.classList.remove('wa-exercise-focus-pulse');
@@ -239,10 +286,10 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
 
     lastJumpRef.current = { index: target.targetIndex, timestamp: now };
     if (direction === 'next') {
-      setNextRippleId((prev) => prev + 1);
+      triggerDockRipple('next');
       triggerIconAnimation(nextIconRef.current, 'wa-anim-nudge-right');
     } else {
-      setPrevRippleId((prev) => prev + 1);
+      triggerDockRipple('prev');
       triggerIconAnimation(prevIconRef.current, 'wa-anim-nudge-left');
     }
 
@@ -274,7 +321,7 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
   };
 
   const handleAddExerciseAfterSelected = () => {
-    setAddRippleId((prev) => prev + 1);
+    triggerDockRipple('add');
     triggerIconAnimation(addIconRef.current, 'wa-anim-plus-pop');
     const cards = getExerciseCards();
     const now = Date.now();
@@ -305,7 +352,11 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
 
   return (
     <>
-      {/* Left Floating Dock: Page Scroll-to-Top / Scroll-to-Bottom (desktop full capsule; mobile only shows compact scroll-to-top after scrolling down so card text is never covered) */}
+      {/* Left Floating Dock: Unified Page Scroll-to-Top / Scroll-to-Bottom capsule on both mobile and desktop.
+          Why changed: previously `hidden md:flex` hid the Scroll-to-Bottom button on mobile (<768px) and only showed a
+          compact Scroll-to-Top button, leaving no quick jump to the bottom of long Workout sessions on phones.
+          Links to: `state.scrollable`, `state.atTop`, `state.atBottom` (measured in the scroll/ResizeObserver effect above)
+          and `scrollToPos()` (respects `prefers-reduced-motion`). Mirrors the right-hand exercise navigation capsule. */}
       {!dialogOpen && (
         <div
           data-floating-scroll-dock="true"
@@ -322,49 +373,36 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
                 transition={{ duration: 0.22, ease: DOCK_EASE }}
                 role="group"
                 aria-label="Page scroll shortcuts"
-                className="pointer-events-auto hidden md:flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden divide-y divide-[var(--border)]"
+                className="pointer-events-auto flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden divide-y divide-[var(--border)]"
               >
+                {/* Jump smoothly to the very top of the page. Keep the button background solid and dim only the
+                    inner arrow icon when disabled so text behind the capsule never bleeds through on mobile. */}
                 <button
                   type="button"
                   disabled={state.atTop}
                   onClick={() => scrollToPos(0)}
                   aria-label="Scroll to top"
                   title="Back to top"
-                  className="wa-dock-capsule-btn group h-10 w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                  className="wa-dock-capsule-btn group h-10 w-10 flex items-center justify-center bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:cursor-default disabled:hover:bg-[var(--surface)] disabled:hover:text-[var(--text)]"
                 >
-                  <span className="wa-dock-icon inline-flex items-center justify-center group-hover:-translate-y-0.5">
+                  <span className="wa-dock-icon inline-flex items-center justify-center group-hover:-translate-y-0.5 group-disabled:opacity-30 group-disabled:translate-y-0">
                     <ArrowUp className="w-4 h-4" strokeWidth={1.8} />
                   </span>
                 </button>
+                {/* Jump smoothly to the bottom of the page. Dim only the inner arrow icon when already at bottom. */}
                 <button
                   type="button"
                   disabled={state.atBottom}
                   onClick={() => scrollToPos(document.documentElement.scrollHeight)}
                   aria-label="Scroll to bottom"
                   title="Jump to bottom"
-                  className="wa-dock-capsule-btn group h-10 w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                  className="wa-dock-capsule-btn group h-10 w-10 flex items-center justify-center bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:cursor-default disabled:hover:bg-[var(--surface)] disabled:hover:text-[var(--text)]"
                 >
-                  <span className="wa-dock-icon inline-flex items-center justify-center group-hover:translate-y-0.5">
+                  <span className="wa-dock-icon inline-flex items-center justify-center group-hover:translate-y-0.5 group-disabled:opacity-30 group-disabled:translate-y-0">
                     <ArrowDown className="w-4 h-4" strokeWidth={1.8} />
                   </span>
                 </button>
               </motion.div>
-            )}
-            {state.scrollable && !state.atTop && (
-              <motion.button
-                key="scroll-top-mobile"
-                type="button"
-                initial={{ opacity: 0, y: 8, scale: 0.92 }}
-                animate={{ opacity: 0.92, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.92 }}
-                transition={{ duration: 0.2, ease: DOCK_EASE }}
-                onClick={() => scrollToPos(0)}
-                aria-label="Scroll to top"
-                title="Back to top"
-                className="pointer-events-auto md:hidden h-10 w-10 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 shadow-sm flex items-center justify-center text-[var(--text)] hover:text-[var(--accent-ink)] cursor-pointer"
-              >
-                <ArrowUp className="w-4 h-4" strokeWidth={1.85} />
-              </motion.button>
             )}
           </AnimatePresence>
         </div>
