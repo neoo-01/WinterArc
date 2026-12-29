@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/exerciseNavigation.ts
+ * Pure scroll-targeting helpers for jumping cleanly to next/previous exercises inside WorkoutTab.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/ScrollNavButtons.tsx, src/components/WorkoutTab.tsx
+ * - Tests: src/utils/exerciseNavigation.test.ts
+ * - Note: Shared between WorkoutTab and ScrollNavButtons.
+ * - CLEANUP (internal-only export; keep code, optional un-export): DEFAULT_EXERCISE_MATCH_TOLERANCE_PX
+ */
 export const DEFAULT_EXERCISE_SCROLL_OFFSET_PX = 76;
 export const DEFAULT_EXERCISE_MATCH_TOLERANCE_PX = 28;
 export const RAPID_JUMP_CHAIN_WINDOW_MS = 850;

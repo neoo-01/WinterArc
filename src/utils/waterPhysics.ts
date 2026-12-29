@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/waterPhysics.ts
+ * Spring-damped slosh fluid physics driving the animated waterline inside WaterTab.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/WaterTab.tsx, src/utils/waterVessel.ts
+ * - Tests: src/utils/waterPhysics.test.ts
+ * - Note: Also imported by waterVessel.ts (clamp01, smoothstep).
+ */
 export interface FluidSpringState {
   pos: number;
   vel: number;
@@ -106,22 +116,7 @@ export function computeWaveDamping(ratio: number): number {
   return bottomFade * topFade;
 }
 
-/**
- * Computes vertical waterline coordinate (in CSS pixels) inside a circular vessel.
- * Below 0.02 ratio, subtly sinks below cssSize so waves never flicker at the rim.
- */
-export function computeFluidBaseY(
-  ratio: number,
-  cssSize: number,
-  maxWaveAmp: number
-): number {
-  const r = clamp01(ratio);
-  if (r <= 0.0005) {
-    return cssSize + maxWaveAmp + 4;
-  }
-  const sinkOffset = (1 - smoothstep(0, 0.04, r)) * (maxWaveAmp + 4);
-  return cssSize * (1 - r) + sinkOffset;
-}
+// (Removed legacy circular computeFluidBaseY — sculpted bottle uses computeBottleFluidY in waterVessel.ts.)
 
 export function formatWaterReadout(
   displayMl: number,

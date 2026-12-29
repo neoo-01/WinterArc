@@ -1,10 +1,18 @@
+/**
+ * @file src/components/ConsistencyTab.tsx
+ * Lazy-loaded Consistency tab focused strictly on the training calendar, day detail card, and streak summary.
+ *
+ * Links:
+ * - Imports: src/components/BrahmaSunIcon.tsx, src/context/GymDataContext.tsx, src/utils/brahmaMuhurat.ts, src/utils/calculations.ts, src/utils/streakStats.ts, src/utils/workoutSessions.ts
+ * - Imported by: src/AuthGateAndShell.tsx [dynamic]
+ * - Note: INVARIANT: Month/Year stepper (< [Month w-[114px]] [Year w-[74px]] >) stays BEFORE the <h1> heading with fixed widths so prev/next arrows never shift horizontally across month name lengths. Monthly lines, recovery, split consistency, volume, history, and Wrapped were intentionally removed from this tab.
+ */
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import {
   buildMonthConsistencyCalendar,
-  buildYearConsistencyLines,
   calculateConsistencyStats,
   calculateDietConsistencyStats,
   formatWeight,
@@ -139,8 +147,12 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
   );
 
   const gymStreak = useMemo(
-    () => calculateGymStreakStats(workouts, todayKey, { restWeekdays }),
-    [workouts, todayKey, restWeekdays]
+    () =>
+      calculateGymStreakStats(workouts, todayKey, {
+        restWeekdays,
+        weeklyTargetDays: plannedPerWeek,
+      }),
+    [workouts, todayKey, restWeekdays, plannedPerWeek]
   );
 
   const dietStats = useMemo(
@@ -152,32 +164,6 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
     () => getMonthDietSummary(calYear, calMonth, foodLogs, calorieTarget, proteinTarget),
     [calYear, calMonth, foodLogs, calorieTarget, proteinTarget]
   );
-
-  const yearLines = useMemo(
-    () =>
-      buildYearConsistencyLines(
-        calYear,
-        workouts,
-        foodLogs,
-        calorieTarget,
-        proteinTarget,
-        plannedPerWeek,
-        todayKey
-      ),
-    [calYear, workouts, foodLogs, calorieTarget, proteinTarget, plannedPerWeek, todayKey]
-  );
-
-  const yearTotals = useMemo(() => {
-    let totalWorkouts = 0;
-    let totalDietHit = 0;
-    let totalDietLogged = 0;
-    for (const row of yearLines) {
-      totalWorkouts += row.workoutDoneCount;
-      totalDietHit += row.dietHitCount;
-      totalDietLogged += row.dietLoggedCount;
-    }
-    return { totalWorkouts, totalDietHit, totalDietLogged };
-  }, [yearLines]);
 
   // Slice month cells into horizontal Mon-Sun week rows and tally across all 7 real Mon-Sun days
   // (including adjacent-month dates like Nov 30 inside the Nov 30 – Dec 6 row!)
@@ -248,14 +234,18 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 1. Slim Above-The-Fold Header Bar: Month Navigation + Habit Layer Toggle */}
+      {/* 1. Slim Above-The-Fold Header Bar: Stationary Month Navigation + Month Heading + Habit Layer Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight mr-1">
-            {monthCalendar.monthLabel}
-          </h1>
-
-          <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0">
+          {/*
+            IMPORTANT: Keep the navigation stepper (< [Month] [Year] >) BEFORE the <h1> heading
+            and preserve the fixed widths on the <select> elements below.
+            Previously, the variable-width month heading ("May 2026" vs "September 2026") sat to
+            the left of the arrow buttons, causing both chevrons to jump horizontally on every
+            click so users could not rapidly step backward/forward through months.
+            Linked to: stepCalendarMonth, MONTH_OPTIONS, calendarYearOptions in this file.
+          */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               disabled={!canStepPrevMonth}
@@ -267,11 +257,12 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
               <ChevronLeft className="w-4 h-4" strokeWidth={1.8} />
             </button>
 
+            {/* Fixed width keeps the Next-month chevron stationary across all month name lengths. */}
             <select
               aria-label="Select calendar month"
               value={calMonth}
               onChange={(e) => setCalMonth(Number(e.target.value))}
-              className="h-9 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] cursor-pointer"
+              className="h-9 w-[114px] px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] cursor-pointer shrink-0"
             >
               {MONTH_OPTIONS.map((mName, idx) => (
                 <option key={mName} value={idx}>
@@ -280,11 +271,12 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
               ))}
             </select>
 
+            {/* Fixed width ensures 4-digit year rendering never shifts the Next-month chevron. */}
             <select
               aria-label="Select calendar year"
               value={calYear}
               onChange={(e) => setCalYear(Number(e.target.value))}
-              className="h-9 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium tabular-nums text-[var(--text)] cursor-pointer"
+              className="h-9 w-[74px] px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium tabular-nums text-[var(--text)] cursor-pointer shrink-0"
             >
               {calendarYearOptions.map((y) => (
                 <option key={y} value={y}>
@@ -304,6 +296,7 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
               <ChevronRight className="w-4 h-4" strokeWidth={1.8} />
             </button>
 
+            {/* Today shortcut lives after the arrows so appearing/disappearing never shifts either arrow. */}
             {!isViewingCurrentMonth && (
               <button
                 type="button"
@@ -312,12 +305,17 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
                   setCalMonth(currentMonthIndex);
                   setInspectedDate(todayKey);
                 }}
-                className="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--accent-ink)] hover:border-[var(--accent-ink)] transition-colors cursor-pointer whitespace-nowrap"
+                className="h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--accent-ink)] hover:border-[var(--accent-ink)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Today
               </button>
             )}
           </div>
+
+          {/* Month title sits to the right of the fixed stepper so varying month widths never move the controls. */}
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight whitespace-nowrap tabular-nums">
+            {monthCalendar.monthLabel}
+          </h1>
         </div>
 
         {/* Interactive Habit Layer Switch: Workouts (default) -> Diet -> Both */}
@@ -514,16 +512,21 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
                       {showWorkout && (
                         <div className="w-full">
                           {cell.status === 'done' ? (
-                            <div className="w-full rounded-[5px] bg-[#6B7F4E] text-white px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium leading-tight truncate">
-                              {workoutName}
+                            <div
+                              title={workoutName}
+                              className="w-full rounded-[5px] bg-[#6B7F4E] text-white px-1 sm:px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium leading-tight truncate text-center sm:text-left"
+                            >
+                              <span className="hidden sm:inline">{workoutName}</span>
+                              <span className="sm:hidden">Done</span>
                             </div>
                           ) : cell.status === 'rest' ? (
-                            <div className="w-full rounded-[5px] border border-[var(--accent-ink)]/30 bg-[var(--accent-ink)]/14 text-[var(--accent-ink)] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium leading-tight truncate">
+                            <div className="w-full rounded-[5px] border border-[var(--accent-ink)]/30 bg-[var(--accent-ink)]/14 text-[var(--accent-ink)] px-1 sm:px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium leading-tight truncate text-center sm:text-left">
                               Rest
                             </div>
                           ) : cell.status === 'skipped' ? (
-                            <div className="w-full rounded-[5px] bg-[#B5523B]/15 text-[#B5523B] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium leading-tight truncate">
-                              Skipped
+                            <div className="w-full rounded-[5px] bg-[#B5523B]/15 text-[#B5523B] px-1 sm:px-1.5 py-0.5 text-[9px] sm:text-[10px] font-medium leading-tight truncate text-center sm:text-left">
+                              <span className="hidden sm:inline">Skipped</span>
+                              <span className="sm:hidden">Skip</span>
                             </div>
                           ) : (
                             <div
@@ -885,7 +888,7 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
                 )}
               </div>
               <div>
-                <div className="text-xs text-[var(--muted)]">5+/wk streak</div>
+                <div className="text-xs text-[var(--muted)]">{gymStreak.weeklyTargetDays}+/wk streak</div>
                 <div className="text-2xl font-semibold tabular-nums mt-0.5">
                   {gymStreak.weeklyStreak}{' '}
                   <span className="text-xs font-normal text-[var(--muted)]">
@@ -893,7 +896,7 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
                   </span>
                 </div>
                 <div className="text-[11px] text-[var(--muted)] mt-0.5 tabular-nums">
-                  {gymStreak.thisWeekWorkoutDays}/5 this week
+                  {gymStreak.thisWeekWorkoutDays}/{gymStreak.weeklyTargetDays} this week
                 </div>
               </div>
               <div>
@@ -946,7 +949,9 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
 
             <div className="pt-3 border-t border-[var(--border)] space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-[var(--text)]">Recent weeks (5+/wk)</span>
+                <span className="text-xs font-medium text-[var(--text)]">
+                  Recent weeks ({gymStreak.weeklyTargetDays}+/wk)
+                </span>
                 <span className="text-[11px] text-[var(--muted)] tabular-nums">
                   Best: {gymStreak.bestWeeklyStreak} {gymStreak.bestWeeklyStreak === 1 ? 'wk' : 'wks'}
                 </span>
@@ -1059,118 +1064,6 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
             </div>
           </div>
         )}
-      </section>
-
-      {/* 5. Year-at-a-Glance Horizontal Month Lines (Jan – Dec for Selected Year) */}
-      <section
-        aria-label={`${calYear} monthly consistency lines`}
-        className="surface-card border border-[var(--border)] overflow-hidden"
-      >
-        <div className="px-5 py-4 border-b border-[var(--border)] flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-semibold">{calYear} monthly lines</h2>
-          <div className="text-xs text-[var(--muted)] tabular-nums">
-            {showWorkout && showDiet
-              ? `${yearTotals.totalWorkouts} workouts · ${yearTotals.totalDietHit} diet days on target`
-              : showWorkout
-              ? `${yearTotals.totalWorkouts} workouts logged`
-              : `${yearTotals.totalDietHit} diet days on target · ${yearTotals.totalDietLogged} logged`}
-          </div>
-        </div>
-
-        <div className="divide-y divide-[var(--border)]">
-          {yearLines.map((row) => {
-            const active = row.monthIndex === calMonth;
-            const gymPct = Math.min(
-              100,
-              Math.round((row.workoutDoneCount / row.workoutTargetCount) * 100)
-            );
-            const dietPct = Math.min(
-              100,
-              Math.round((row.dietHitCount / row.daysInMonth) * 100)
-            );
-
-            return (
-              <button
-                key={`${calYear}-${row.monthIndex}`}
-                type="button"
-                onClick={() => {
-                  setCalMonth(row.monthIndex);
-                  if (typeof window !== 'undefined') {
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }
-                }}
-                className={`w-full px-5 py-3 grid items-center gap-3 sm:gap-6 text-left transition-colors cursor-pointer ${
-                  showWorkout && showDiet
-                    ? 'grid-cols-[52px_1fr] sm:grid-cols-[72px_1fr_1fr]'
-                    : 'grid-cols-[64px_1fr]'
-                } ${active ? 'bg-[var(--bg)]' : 'hover:bg-[var(--bg)]/60'}`}
-              >
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`text-xs font-semibold ${
-                      active ? 'text-[var(--accent-ink)]' : 'text-[var(--text)]'
-                    }`}
-                  >
-                    {row.monthShort}
-                  </span>
-                  {row.isCurrentMonth && (
-                    <span className="text-[10px] text-[var(--muted)]">Now</span>
-                  )}
-                </div>
-
-                {/* Workout Horizontal Line */}
-                {showWorkout && (
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] tabular-nums">
-                      <span className="text-[var(--muted)]">Workouts</span>
-                      <span className="font-medium text-[var(--text)]">
-                        {row.workoutDoneCount}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-[var(--border)]/50 overflow-hidden">
-                      {row.workoutDoneCount > 0 && (
-                        <div
-                          className="h-full rounded-full bg-[#6B7F4E] transition-[width] duration-300"
-                          style={{ width: `${Math.max(4, gymPct)}%` }}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Diet Horizontal Line */}
-                {showDiet && (
-                  <div
-                    className={`${
-                      showWorkout ? 'col-start-2 sm:col-start-auto' : ''
-                    } space-y-1`}
-                  >
-                    <div className="flex items-center justify-between text-[11px] tabular-nums">
-                      <span className="text-[var(--muted)]">Diet on target</span>
-                      <span className="font-medium text-[var(--text)]">
-                        {row.dietHitCount}
-                        {row.dietLoggedCount > row.dietHitCount ? (
-                          <span className="text-[var(--muted)] font-normal">
-                            {' '}
-                            / {row.dietLoggedCount} logged
-                          </span>
-                        ) : null}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-[var(--border)]/50 overflow-hidden">
-                      {row.dietHitCount > 0 && (
-                        <div
-                          className="h-full rounded-full bg-[#2D7E76] transition-[width] duration-300"
-                          style={{ width: `${Math.max(4, dietPct)}%` }}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
       </section>
     </div>
   );

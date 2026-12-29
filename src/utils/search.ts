@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/search.ts
+ * Fuzzy exercise and food search engine with normalization, stemming, Damerau-Levenshtein scoring, and highlight spans.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/HighlightText.tsx, src/utils/calculations.ts, src/utils/milestones.ts
+ * - Tests: src/utils/search.test.ts
+ * - Note: Feeds WorkoutTab, FoodTab, and HighlightText.
+ * - CLEANUP (internal-only export; keep code, optional un-export): normalizeSearchText, tokenizeSearchText
+ */
 export interface SearchableExercise {
   id?: string;
   exerciseId?: string;
@@ -449,11 +460,11 @@ function buildExerciseSemanticTags(ex: SearchableExercise): FieldTokens {
     tags.add('ab');
   }
 
-  // Chest dumbbell presses are universally searched as "db bench" / "dumbbell bench" / "incline bench"
+  // Chest dumbbell/barbell presses are universally searched as "db bench" / "incline db bench"
   if (
     catNorm === 'chest' &&
     nameNorm.includes('press') &&
-    (nameNorm.includes('dumbbell') || nameNorm.includes('flat') || nameNorm.includes('incline') || nameNorm.includes('decline'))
+    (nameNorm.includes('dumbbell') || nameNorm.includes('barbell'))
   ) {
     tags.add('bench');
   }

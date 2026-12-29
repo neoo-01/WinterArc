@@ -1,3 +1,12 @@
+/**
+ * @file src/components/AmbientMotionOptInModal.tsx
+ * One-time modal asking users whether to enable ambient snowfall/particle motion.
+ *
+ * Links:
+ * - Imports: src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/utils/modalMotion.ts
+ * - Imported by: src/AuthGateAndShell.tsx
+ * - Note: Shown by AuthGateAndShell after onboarding/tab setup; persists preference via ambientMotion.ts.
+ */
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, Sparkles } from 'lucide-react';

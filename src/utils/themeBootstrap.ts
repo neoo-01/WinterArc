@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/themeBootstrap.ts
+ * Pre-mount theme snapshot reader/writer preventing flash of wrong theme (FOWT) and syncing system bar chrome.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/themePalette.ts
+ * - Imported by: src/context/GymDataContext.tsx
+ * - Tests: src/utils/themeBootstrap.test.ts
+ * - Note: Called synchronously in src/main.tsx before React mounts.
+ */
 import type { GradientPreset, ThemePreference, UiGlowPreset } from '../types';
 import { resolveAccentPair, resolveGradientPreset, resolveUiGlowColor } from './themePalette';
 
@@ -100,17 +110,7 @@ export interface SystemBarChrome {
   appleStatusBarStyle: 'black-translucent';
 }
 
-/**
- * Builds the pristine default WinterArc theme snapshot used on the Sign-In page
- * (preserving only Light/Dark mode while stripping any logged-in user's custom
- * accent, gradient preset, card radius, or UI glow).
- */
-export function buildDefaultSignInThemeSnapshot(
-  theme: ThemePreference,
-  devicePrefersDark: boolean
-): ThemeCssSnapshot {
-  return buildThemeCssSnapshot(theme, devicePrefersDark, undefined);
-}
+// (Removed unused buildDefaultSignInThemeSnapshot — Sign-In uses resetSignInThemeToDefault in GymDataContext.)
 
 /**
  * Computes the mobile standalone PWA system-bar metadata (Android WebAPK

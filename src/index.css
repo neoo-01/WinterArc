@@ -1,3 +1,19 @@
+/**
+ * @file src/index.css
+ * Global stylesheet for WinterArc (Tailwind CSS v4 + design tokens + GPU animations).
+ *
+ * Links:
+ * - Imported by: `src/main.tsx` (side-effect import — NOT an orphan!).
+ * - Runtime CSS custom properties (`--bg`, `--surface`, `--accent`, `--accent-fg`,
+ *   `--accent-ink`, `--ui-glow`, `--bg-gradient`, `--surface-gradient`, `--card-radius`)
+ *   are updated dynamically by `applyThemeToDom()` in `src/context/GymDataContext.tsx`
+ *   and pre-applied before React mount in `src/main.tsx` via `src/utils/themeBootstrap.ts`.
+ * - Contains compositor-only `@keyframes` for the startup intro, Naam Jap orb,
+ *   water vessel aura, Brahma Muhurat sun, welcome showcase emblems, winter sky,
+ *   touch ripples, and exercise focus highlight, all respecting `prefers-reduced-motion`.
+ * - Invariant: Keep `@custom-variant dark (&:where(.dark, .dark *));` so class-based
+ *   dark mode stays synced with `html.dark`.
+ */
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -84,13 +100,24 @@
 
   html, body, * {
     border-color: var(--border);
+  }
+
+  /* Scoped scrollbar hiding avoids applying scrollbar layout rules to every SVG/span/text node. */
+  html, body, main, section, aside, nav, div, ul, ol, .no-scrollbar {
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
 
   html::-webkit-scrollbar,
   body::-webkit-scrollbar,
-  *::-webkit-scrollbar {
+  main::-webkit-scrollbar,
+  section::-webkit-scrollbar,
+  aside::-webkit-scrollbar,
+  nav::-webkit-scrollbar,
+  div::-webkit-scrollbar,
+  ul::-webkit-scrollbar,
+  ol::-webkit-scrollbar,
+  .no-scrollbar::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
@@ -290,9 +317,7 @@
   contain: layout style paint;
 }
 
-.nj-arc-smooth {
-  transition: stroke-dashoffset 360ms cubic-bezier(0.16, 1, 0.3, 1);
-}
+/* Removed unused .nj-arc-smooth during code cleanup (ring uses spring physics in SacredMalaOrb). */
 
 /*
  * Tactile hover lift + customizable luminous glow using GPU-composited ::after opacity
@@ -605,7 +630,19 @@ html.page-hidden .wa-touch-contact-ripple {
   animation-play-state: paused !important;
 }
 
-/* Low-GPU / 0%-idle mode: stop all infinite ambient animations, free permanent will-change GPU layers, disable backdrop-blur readback, and strip idle multi-shadow glow pseudo-elements */
+/*
+ * Low-GPU / minimal CPU+GPU mode (`html[data-ambient-motion="off"]`):
+ * Driven by src/utils/ambientMotion.ts (top-bar toggle, SettingsModal, and
+ * AmbientMotionOptInModal) and paired with `<MotionConfig reducedMotion="always">`
+ * in src/AuthGateAndShell.tsx plus RAF/canvas shutdowns in InteractiveTiltCard,
+ * WelcomeAmbientCanvas, AuthAndOnboarding, SignInTouchHint, SacredMalaOrb, and WaterTab.
+ *
+ * Why this block is aggressive: Chromium on discrete GPUs (e.g. RTX 4050) and mobile
+ * SoCs keeps compositor VRAM surfaces and blur readbacks alive for backdrop-filter,
+ * filter: blur(), permanent will-change layers, multi-pass box-shadows, and pseudo-
+ * element hover/shine overlays even when text looks static. Stripping them here keeps
+ * the UI flat, crisp, readable, and near 0% idle GPU/CPU.
+ */
 html[data-ambient-motion="off"] .nj-levitate,
 html[data-ambient-motion="off"] .nj-levitate-mini,
 html[data-ambient-motion="off"] .nj-shadow-breathe,
@@ -630,37 +667,142 @@ html[data-ambient-motion="off"] .wa-steam-rise-2,
 html[data-ambient-motion="off"] .wa-steam-rise-3,
 html[data-ambient-motion="off"] .wa-mala-orbit,
 html[data-ambient-motion="off"] .wa-sky-breathe,
-html[data-ambient-motion="off"] .wa-touch-contact-ripple {
+html[data-ambient-motion="off"] .wa-touch-contact-ripple,
+html[data-ambient-motion="off"] .winterarc-intro-bar,
+html[data-ambient-motion="off"] .wa-exercise-focus-pulse,
+html[data-ambient-motion="off"] .wa-anim-nudge-right,
+html[data-ambient-motion="off"] .wa-anim-nudge-left,
+html[data-ambient-motion="off"] .wa-anim-plus-pop,
+html[data-ambient-motion="off"] .wa-anim-dock-ripple,
+html[data-ambient-motion="off"] .animate-spin,
+html[data-ambient-motion="off"] .animate-pulse,
+html[data-ambient-motion="off"] .animate-bounce,
+html[data-ambient-motion="off"] .animate-ping {
   animation: none !important;
   will-change: auto !important;
 }
 
-html[data-ambient-motion="off"] .backdrop-blur-md,
-html[data-ambient-motion="off"] .backdrop-blur-xl,
+/* Disable ALL backdrop-blur readbacks (covers backdrop-blur-xs in MilestonesTab, md, xl, and wa-frost-card). */
+html[data-ambient-motion="off"] [class*="backdrop-blur"],
 html[data-ambient-motion="off"] .wa-frost-card {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   will-change: auto !important;
 }
 
-html[data-ambient-motion="off"] .nj-ember {
+/* Release ALL permanent GPU compositor layer hints (class-based AND inline React style={{ willChange }} in AuthAndOnboarding, WelcomeFeatureShowcase, modalMotion, etc.). */
+html[data-ambient-motion="off"] [class*="will-change"],
+html[data-ambient-motion="off"] [style*="will-change"],
+html[data-ambient-motion="off"] [data-tilt-card],
+html[data-ambient-motion="off"] .wa-reveal-sheen {
+  will-change: auto !important;
+}
+
+/* Remove CSS blur/brightness filters (links to WinterFrostCap inline blur, glow-btn-primary hover, nj-aura-soft hover). */
+html[data-ambient-motion="off"] .wa-snow-crest,
+html[data-ambient-motion="off"] .wa-snow-mist,
+html[data-ambient-motion="off"] .wa-tile-active .nj-aura-soft,
+html[data-ambient-motion="off"] .group:hover .nj-aura-soft,
+html[data-ambient-motion="off"] .glow-btn-primary:hover,
+html[data-ambient-motion="off"] .glow-btn-primary[data-touch-hover="true"] {
+  filter: none !important;
+}
+
+/* Hide purely decorative floating/sheen/frost/ripple/aura overlays and the full-viewport
+ * masked sky wash (data-welcome-sky="true" in src/components/AuthAndOnboarding.tsx,
+ * .nj-aura-soft/.nj-aura-breathe/.nj-shadow-breathe in DashboardTab/NaamJapTab/SacredMalaOrb)
+ * so low-GPU mode avoids extra full-screen mask-image alpha buffers and radial gradient passes. */
+html[data-ambient-motion="off"] .nj-ember,
+html[data-ambient-motion="off"] .nj-aura-soft,
+html[data-ambient-motion="off"] .nj-aura-breathe,
+html[data-ambient-motion="off"] .nj-shadow-breathe,
+html[data-ambient-motion="off"] [data-welcome-sky="true"],
+html[data-ambient-motion="off"] .wa-reveal-sheen,
+html[data-ambient-motion="off"] .wa-touch-contact-ripple,
+html[data-ambient-motion="off"] .wa-cta-shine::before,
+html[data-ambient-motion="off"] .wa-frost-condensation,
+html[data-ambient-motion="off"] [data-tilt-sheen] {
   animation: none !important;
   display: none !important;
 }
 
+/* Hide ::after hover-shadow glow layers on cards, tabs, and buttons. */
 html[data-ambient-motion="off"] .interactive-card::after,
 html[data-ambient-motion="off"] .nav-tab-btn::after,
 html[data-ambient-motion="off"] .glow-btn::after,
 html[data-ambient-motion="off"] .glow-btn-primary::after,
 html[data-ambient-motion="off"] .glow-tile::after,
 html[data-ambient-motion="off"] .glow-btn-subtle::after {
-  display: none;
+  display: none !important;
 }
 
+/* Disable ALL decorative box-shadows (custom cards/pills, Tailwind shadow-* utilities, AND inline
+ * style={{ boxShadow }} glows in CustomizeTab, ThemeOnboardingModal, SacredMalaOrb, and NaamSelectionModal)
+ * for crisp flat 2D rendering. */
+html[data-ambient-motion="off"] .surface-card,
+.dark[data-ambient-motion="off"] .surface-card,
+html[data-ambient-motion="off"] .wa-frost-card,
 html[data-ambient-motion="off"] .nav-tab-active-pill,
-html[data-ambient-motion="off"] .nav-mobile-active-bar {
-  box-shadow: none;
+html[data-ambient-motion="off"] .nav-mobile-active-bar,
+html[data-ambient-motion="off"] [class*="shadow-"],
+html[data-ambient-motion="off"] [style*="box-shadow"] {
+  box-shadow: none !important;
 }
+
+/* Flatten full-viewport and card surface gradients in low-GPU mode so scroll/paint stays pure solid 2D color. */
+html[data-ambient-motion="off"] body,
+html[data-ambient-motion="off"] #root,
+html[data-ambient-motion="off"] .surface-card,
+html[data-ambient-motion="off"] [data-welcome-landing="true"] {
+  background-image: none !important;
+}
+
+/* Remove hover/active 3D lifts & scale transitions so scrolling or moving a mouse triggers zero GPU layer promotion. */
+html[data-ambient-motion="off"] .interactive-card,
+html[data-ambient-motion="off"] .nav-tab-btn,
+html[data-ambient-motion="off"] .glow-btn,
+html[data-ambient-motion="off"] .glow-btn-primary,
+html[data-ambient-motion="off"] .glow-tile,
+html[data-ambient-motion="off"] .glow-btn-subtle,
+html[data-ambient-motion="off"] .wa-accordion,
+html[data-ambient-motion="off"] .wa-dock-btn,
+html[data-ambient-motion="off"] .wa-dock-capsule-btn,
+html[data-ambient-motion="off"] .wa-dock-icon,
+html[data-ambient-motion="off"] .wa-snow-crest,
+html[data-ambient-motion="off"] .wa-snow-mist,
+html[data-ambient-motion="off"] .wa-frost-card,
+html[data-ambient-motion="off"] .surface-card,
+html[data-ambient-motion="off"] [data-tilt-card] {
+  transition: none !important;
+}
+
+html[data-ambient-motion="off"] .interactive-card:hover,
+html[data-ambient-motion="off"] .interactive-card:active,
+html[data-ambient-motion="off"] .interactive-card[data-touch-hover="true"],
+html[data-ambient-motion="off"] .nav-tab-btn:hover,
+html[data-ambient-motion="off"] .nav-tab-btn:active,
+html[data-ambient-motion="off"] .nav-tab-btn[data-touch-hover="true"],
+html[data-ambient-motion="off"] .glow-btn:hover,
+html[data-ambient-motion="off"] .glow-btn:active,
+html[data-ambient-motion="off"] .glow-btn[data-touch-hover="true"],
+html[data-ambient-motion="off"] .glow-btn-primary:hover,
+html[data-ambient-motion="off"] .glow-btn-primary:active,
+html[data-ambient-motion="off"] .glow-btn-primary[data-touch-hover="true"],
+html[data-ambient-motion="off"] .glow-tile:hover,
+html[data-ambient-motion="off"] .glow-tile:active,
+html[data-ambient-motion="off"] .glow-tile[data-touch-hover="true"],
+html[data-ambient-motion="off"] .glow-btn-subtle:hover,
+html[data-ambient-motion="off"] .glow-btn-subtle:active,
+html[data-ambient-motion="off"] .glow-btn-subtle[data-touch-hover="true"],
+html[data-ambient-motion="off"] .wa-tile-active .wa-tile-icon-box,
+html[data-ambient-motion="off"] .group:hover .wa-tile-icon-box,
+html[data-ambient-motion="off"] .wa-dock-btn:active:not(:disabled),
+html[data-ambient-motion="off"] .wa-dock-capsule-btn:active:not(:disabled) .wa-dock-icon,
+html[data-ambient-motion="off"] [data-tilt-card] {
+  transform: none !important;
+}
+
+/* Note: html[data-ambient-motion="off"] already sets `animation: none` and hides `wa-reveal-sheen` above. */
 
 @media (prefers-reduced-motion: reduce) {
   .nj-levitate,

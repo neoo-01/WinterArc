@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/naamJap.ts
+ * Mala/bead conversion math, mantra presets, daily progress, and streak calculations for Naam Jap.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/calculations.ts
+ * - Imported by: src/components/AuthAndOnboarding.tsx, src/components/DashboardTab.tsx, src/components/NaamJapTab.tsx, src/components/NaamSelectionModal.tsx
+ * - Tests: src/utils/naamJap.test.ts
+ * - Note: 1 mala = 108 beads (BEADS_PER_MALA).
+ * - CLEANUP (internal-only export; keep code, optional un-export): DEFAULT_MALA_GOAL
+ */
 import type { BrahmaMuhuratStatus, NaamJapDayLog, NaamJapEntry } from '../types';
 import { addDaysToKey, toLocalDateKey } from './calculations';
 

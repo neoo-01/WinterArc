@@ -1,18 +1,35 @@
+/**
+ * @file src/components/MilestonesTab.tsx
+ * Lazy-loaded Milestones tab featuring compact 4-stat strip, Standout lifts, Personal records with animated hover/touch ProgressionSparkline, Share PR actions, Strength standards, and Muscle-group volume.
+ *
+ * Links:
+ * - Imports: src/components/HighlightText.tsx, src/components/MilestonesInsightsSection.tsx, src/components/ShareCardModal.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/calculations.ts, src/utils/milestones.ts, src/utils/shareCard.ts
+ * - Imported by: src/AuthGateAndShell.tsx [dynamic]
+ * - Note: Loaded dynamically by AuthGateAndShell. Duplicate Recent breakthroughs strip was intentionally removed.
+ */
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   ChevronDown,
   Dumbbell,
   Search,
-  Sparkles,
+  Share2,
   TrendingUp,
   Trophy,
   X,
 } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import type { ExerciseCategory, Unit } from '../types';
-import { formatWeight, parseLocalDateKey, type DetailedPRRecord } from '../utils/calculations';
+import {
+  displayWeightNumber,
+  formatDurationSeconds,
+  formatWeight,
+  getLatestWeight,
+  parseLocalDateKey,
+  toLocalDateKey,
+  type DetailedPRRecord,
+} from '../utils/calculations';
 import {
   buildSparklineSeries,
   buildTrophyWallData,
@@ -24,23 +41,61 @@ import {
   type MilestoneSortMode,
 } from '../utils/milestones';
 import { HighlightText } from './HighlightText';
+import { MilestonesInsightsSection } from './MilestonesInsightsSection';
+import { ShareCardModal } from './ShareCardModal';
+import type { ShareCardPayload } from '../utils/shareCard';
 
+/**
+ * MilestonesTab presents personal records, interactive progression curves, standout lifts,
+ * strength standards, and weekly muscle-group volume in one focused view.
+ *
+ * Rework notes (important for future code cleaning):
+ * - Removed the bloated "PR timeline" and "Workout history" sections from MilestonesInsightsSection
+ *   and removed the redundant "Recent breakthroughs" strip here so Personal Records is the clear
+ *   primary centerpiece.
+ * - Added Share PR buttons directly on the Hero Latest PR card and inside each expanded lift
+ *   ladder so users can still export PR PNG cards without needing the removed PR timeline.
+ * - Upgraded ProgressionSparkline to an animated SVG chart with pointer/touch hover crosshair
+ *   and a dynamic floating tooltip showing exact date, logged set, metric value, and PR badge.
+ *
+ * Linked to:
+ * - src/utils/milestones.ts (buildTrophyWallData, buildSparklineSeries, filterAndSortMilestones)
+ * - src/components/MilestonesInsightsSection.tsx (Strength standards + Muscle-group volume)
+ * - src/components/ShareCardModal.tsx (exports PR PNG cards)
+ */
 interface MilestonesTabProps {
   onOpenWorkoutDate: (dateKey: string) => void;
   onStartWorkout: () => void;
 }
 
+// Formats YYYY-MM-DD as "Dec 28" for compact inline labels.
 function formatShortDate(dateKey: string): string {
   const dt = parseLocalDateKey(dateKey);
   return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+// Formats YYYY-MM-DD as "Dec 28, 2026" for tooltips, ladders, and share cards.
 function formatDateWithYear(dateKey: string): string {
   const dt = parseLocalDateKey(dateKey);
   return dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-/** Compact gradient-shaded inline trend curve for Standout Lifts & Personal Record cards */
+// Formats a single numeric Y-axis tick (duration, reps, or converted weight) cleanly.
+function formatMetricTick(
+  rawValue: number,
+  isTimed: boolean,
+  isRepsOnly: boolean,
+  unit: Unit
+): string {
+  if (isTimed) return formatDurationSeconds(Math.round(rawValue));
+  if (isRepsOnly) return `${Math.round(rawValue)}r`;
+  return `${Math.round(displayWeightNumber(rawValue, unit))}`;
+}
+
+/**
+ * Compact gradient-shaded inline trend curve used on Standout Lifts and collapsed Personal
+ * Record rows. Kept intentionally non-interactive so rows remain single-click accordions.
+ */
 const MiniSparkline: React.FC<{
   record: DetailedPRRecord;
   unit: Unit;
@@ -108,22 +163,48 @@ const MiniSparkline: React.FC<{
   );
 };
 
-/** Full session progression curve built directly from logged workout sessionPoints */
+/**
+ * Interactive, animated progression graph rendered inside each expanded Personal Record card.
+ *
+ * Key design choices (keep intact during future code cleaning):
+ * - Uses Framer Motion pathLength drawing on mount + staggered node pop-in so opening a lift
+ *   feels crisp and alive without causing layout shifts.
+ * - Pointer move/down snaps to the nearest horizontal data point across the full SVG plot area,
+ *   so users never need to pixel-hunt small circles on desktop mouse or mobile touch.
+ * - Clamps the floating HTML tooltip horizontally inside the card container (leftPct between
+ *   14% and 86%) so edge points never clip outside the viewport on 390px screens.
+ * - Displays subtle min/mid/max Y-axis ticks so the curve always has clear numeric scale.
+ */
 const ProgressionSparkline: React.FC<{
   record: DetailedPRRecord;
   unit: Unit;
 }> = ({ record, unit }) => {
   const gradId = useId();
   const series = useMemo(() => buildSparklineSeries(record, unit), [record, unit]);
+  // Index of the currently hovered/tapped/focused session point; null hides crosshair + tooltip.
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  // Reset hover selection if the user switches/re-renders with a different exercise record.
+  useEffect(() => {
+    setActiveIdx(null);
+  }, [record.exerciseId]);
+
   if (series.length < 2) return null;
 
   const width = 840;
-  const height = 104;
-  const padX = 16;
-  const padTop = 14;
-  const padBottom = 18;
-  const plotW = width - padX * 2;
+  const height = 168;
+  const padX = 48; // Leaves room on the left for Y-axis min/mid/max tick labels.
+  const padRight = 22;
+  const padTop = 20;
+  const padBottom = 30;
+  const plotW = width - padX - padRight;
   const plotH = height - padTop - padBottom;
+
+  const rawValues = series.map((p) => p.rawValue);
+  const minVal = Math.min(...rawValues);
+  const maxVal = Math.max(...rawValues);
+  const midVal = (minVal + maxVal) / 2;
 
   const coords = series.map((pt) => ({
     ...pt,
@@ -144,60 +225,223 @@ const ProgressionSparkline: React.FC<{
     ? 'Top-set reps progression'
     : 'Estimated 1RM progression';
 
+  const activePoint =
+    activeIdx !== null && activeIdx >= 0 && activeIdx < coords.length ? coords[activeIdx] : null;
+
+  // Snaps pointer X coordinate inside the SVG viewBox to the nearest session data point.
+  const handlePointerUpdate = (clientX: number) => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const viewX = ((clientX - rect.left) / rect.width) * width;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < coords.length; i++) {
+      const dist = Math.abs(coords[i].x - viewX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    setActiveIdx(bestIdx);
+  };
+
+  // Clamp tooltip horizontal anchor so leftmost and rightmost points stay completely visible.
+  const tooltipLeftPct = activePoint
+    ? Math.min(84, Math.max(16, (activePoint.x / width) * 100))
+    : 50;
+
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between text-xs text-[var(--muted)] tabular-nums">
-        <span className="font-medium text-[var(--text)]/80">{metricLabel}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted)] tabular-nums">
+        <span className="font-medium text-[var(--text)]/85">{metricLabel}</span>
         <span>
-          {formatShortDate(coords[0].date)} — {formatShortDate(coords[coords.length - 1].date)}
+          {activePoint
+            ? `${formatDateWithYear(activePoint.date)} · ${activePoint.label}`
+            : `Hover or tap curve · ${formatShortDate(coords[0].date)} – ${formatShortDate(
+                coords[coords.length - 1].date
+              )}`}
         </span>
       </div>
-      <div className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
+
+      <div
+        className="relative w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 select-none"
+        onMouseLeave={() => setActiveIdx(null)}
+      >
+        {/* Dynamic floating tooltip anchored cleanly to the active hovered/tapped point */}
+        <AnimatePresence>
+          {activePoint && (
+            <motion.div
+              key={`tip-${activePoint.date}-${activeIdx}`}
+              initial={{ opacity: 0, y: 4, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 2, scale: 0.96 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              style={{ left: `${tooltipLeftPct}%` }}
+              className="pointer-events-none absolute top-2 -translate-x-1/2 z-10 rounded-lg border border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur-xs shadow-lg px-2.5 py-1.5 text-center whitespace-nowrap tabular-nums"
+              role="status"
+            >
+              <div className="flex items-center justify-center gap-1.5 text-[10px] text-[var(--muted)]">
+                <span>{formatDateWithYear(activePoint.date)}</span>
+                {activePoint.isPR && (
+                  <span className="font-bold text-[#6B7F4E] uppercase tracking-wider">PR</span>
+                )}
+              </div>
+              <div className="text-xs font-semibold text-[var(--text)]">{activePoint.label}</div>
+              {!record.isTimed && !record.isRepsOnly && (
+                <div className="text-[10px] text-[var(--accent-ink)] font-medium">
+                  e1RM {formatWeight(activePoint.rawValue, unit)}
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-[80px] sm:h-[98px] overflow-visible"
+          className="w-full h-[148px] sm:h-[168px] overflow-visible touch-pan-y cursor-crosshair"
           role="img"
           aria-label={`${record.name} ${metricLabel.toLowerCase()} across ${series.length} sessions`}
+          onMouseMove={(e) => handlePointerUpdate(e.clientX)}
+          onClick={(e) => handlePointerUpdate(e.clientX)}
+          onTouchStart={(e) => {
+            if (e.touches[0]) handlePointerUpdate(e.touches[0].clientX);
+          }}
+          onTouchMove={(e) => {
+            if (e.touches[0]) handlePointerUpdate(e.touches[0].clientX);
+          }}
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--accent-ink)" stopOpacity="0.22" />
+              <stop offset="0%" stopColor="var(--accent-ink)" stopOpacity="0.24" />
               <stop offset="100%" stopColor="var(--accent-ink)" stopOpacity="0.01" />
             </linearGradient>
           </defs>
-          <line
-            x1={padX}
-            y1={height - padBottom}
-            x2={width - padX}
-            y2={height - padBottom}
-            stroke="var(--border)"
-            strokeWidth="1"
+
+          {/* Subtle horizontal gridlines + Y-axis reference labels for min, mid, and max */}
+          {[
+            { y: padTop, val: maxVal },
+            { y: padTop + plotH / 2, val: midVal },
+            { y: height - padBottom, val: minVal },
+          ].map((tick, idx) => (
+            <g key={`tick-${idx}`}>
+              <line
+                x1={padX}
+                y1={tick.y}
+                x2={width - padRight}
+                y2={tick.y}
+                stroke="var(--border)"
+                strokeDasharray={idx === 2 ? undefined : '4 5'}
+                strokeWidth="1"
+              />
+              <text
+                x={padX - 10}
+                y={tick.y + 4}
+                textAnchor="end"
+                fontSize="11"
+                fill="var(--muted)"
+                className="tabular-nums"
+              >
+                {formatMetricTick(tick.val, record.isTimed, record.isRepsOnly, unit)}
+              </text>
+            </g>
+          ))}
+
+          {/* X-axis start and end date labels */}
+          <text
+            x={padX}
+            y={height - 8}
+            textAnchor="start"
+            fontSize="11"
+            fill="var(--muted)"
+            className="tabular-nums"
+          >
+            {formatShortDate(coords[0].date)}
+          </text>
+          <text
+            x={width - padRight}
+            y={height - 8}
+            textAnchor="end"
+            fontSize="11"
+            fill="var(--muted)"
+            className="tabular-nums"
+          >
+            {formatShortDate(coords[coords.length - 1].date)}
+          </text>
+
+          {/* Fading gradient fill beneath the progression line */}
+          <motion.path
+            d={areaPath}
+            fill={`url(#${gradId})`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.55, delay: 0.12, ease: 'easeOut' }}
           />
-          <path d={areaPath} fill={`url(#${gradId})`} />
+
+          {/* Main progression curve draws smoothly from left to right when a lift opens */}
           <motion.path
             d={linePath}
             fill="none"
             stroke="var(--accent-ink)"
-            strokeWidth="2.4"
+            strokeWidth="2.6"
             strokeLinecap="round"
             strokeLinejoin="round"
-            initial={{ pathLength: 0, opacity: 0.45 }}
+            initial={{ pathLength: 0, opacity: 0.4 }}
             animate={{ pathLength: 1, opacity: 1 }}
-            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
           />
-          {coords.map((pt, idx) => (
-            <circle
-              key={`${pt.date}-${idx}`}
-              cx={pt.x}
-              cy={pt.y}
-              r={pt.isPR ? 4.8 : 3.2}
-              fill={pt.isPR ? 'var(--accent-ink)' : 'var(--surface)'}
+
+          {/* Vertical dashed crosshair snapped to the hovered/tapped session point */}
+          {activePoint && (
+            <line
+              x1={activePoint.x}
+              y1={padTop}
+              x2={activePoint.x}
+              y2={height - padBottom}
               stroke="var(--accent-ink)"
-              strokeWidth={1.8}
-            >
-              <title>{`${formatShortDate(pt.date)}: ${pt.label}${pt.isPR ? ' (PR)' : ''}`}</title>
-            </circle>
-          ))}
+              strokeOpacity="0.45"
+              strokeWidth="1.4"
+              strokeDasharray="3 4"
+            />
+          )}
+
+          {/* Staggered animated data nodes; hovered node scales up with a subtle outer ring */}
+          {coords.map((pt, idx) => {
+            const isHovered = activeIdx === idx;
+            return (
+              <g key={`${pt.date}-${idx}`}>
+                {isHovered && (
+                  <motion.circle
+                    cx={pt.x}
+                    cy={pt.y}
+                    r="11"
+                    fill="var(--accent-ink)"
+                    fillOpacity="0.16"
+                    initial={{ scale: 0.5, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ duration: 0.15 }}
+                  />
+                )}
+                <motion.circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={isHovered ? 6 : pt.isPR ? 4.8 : 3.2}
+                  fill={pt.isPR || isHovered ? 'var(--accent-ink)' : 'var(--surface)'}
+                  stroke="var(--accent-ink)"
+                  strokeWidth={isHovered ? 2.2 : 1.8}
+                  initial={{ scale: 0, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{
+                    duration: 0.24,
+                    delay: Math.min(0.45, 0.12 + idx * 0.04),
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                />
+              </g>
+            );
+          })}
         </svg>
       </div>
     </div>
@@ -208,10 +452,22 @@ interface MilestoneLadderProps {
   record: DetailedPRRecord;
   unit: Unit;
   onOpenWorkoutDate: (dateKey: string) => void;
+  onSharePR: (payload: ShareCardPayload) => void;
 }
 
-const MilestoneLadder: React.FC<MilestoneLadderProps> = ({ record, unit, onOpenWorkoutDate }) => {
-  // Show newest Current PR at top, stepping down to Starting mark at bottom
+/**
+ * Expanded detail panel inside each Personal Record card:
+ * - 4 compact summary tiles (Started, Current PR, Total climb, Est. 1RM / session total)
+ * - Animated & interactive ProgressionSparkline
+ * - Vertical PR history ladder with direct Share PR & View workout actions
+ */
+const MilestoneLadder: React.FC<MilestoneLadderProps> = ({
+  record,
+  unit,
+  onOpenWorkoutDate,
+  onSharePR,
+}) => {
+  // Display newest PR at top, stepping down chronologically to the starting benchmark.
   const rungs = useMemo(() => {
     const items = record.history.map((m, idx) => {
       const prev = idx > 0 ? record.history[idx - 1] : null;
@@ -222,6 +478,9 @@ const MilestoneLadder: React.FC<MilestoneLadderProps> = ({ record, unit, onOpenW
         isStartingMark: idx === 0,
         milestone: m,
         valueText: formatMilestoneMark(m, record.isTimed, record.isRepsOnly, unit),
+        previousText: prev
+          ? formatMilestoneMark(prev, record.isTimed, record.isRepsOnly, unit)
+          : null,
         deltaText: formatStepDelta(prev, m, record.isTimed, record.isRepsOnly, unit),
       };
     });
@@ -292,10 +551,10 @@ const MilestoneLadder: React.FC<MilestoneLadderProps> = ({ record, unit, onOpenW
         </div>
       </div>
 
-      {/* Real Session Progression Chart */}
+      {/* Animated & Interactive Progression Curve */}
       <ProgressionSparkline record={record} unit={unit} />
 
-      {/* Dead-Center Aligned Vertical PR History Timeline */}
+      {/* Vertical PR History Ladder with per-PR Share button (replaces old PR timeline sharing) */}
       <div className="relative pl-7 pt-1">
         {rungs.length > 1 && (
           <span
@@ -353,14 +612,38 @@ const MilestoneLadder: React.FC<MilestoneLadderProps> = ({ record, unit, onOpenW
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onOpenWorkoutDate(rung.milestone.date)}
-                className="glow-btn h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                <span>View workout</span>
-                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.7} />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {rung.isCurrentBest && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSharePR({
+                        kind: 'pr',
+                        exerciseName: record.name,
+                        category: record.category,
+                        valueLabel: rung.valueText,
+                        previousLabel: rung.previousText,
+                        deltaLabel: rung.deltaText,
+                        dateLabel: formatDateWithYear(rung.milestone.date),
+                      })
+                    }
+                    aria-label={`Share PR card for ${record.name}`}
+                    title="Share PR image"
+                    className="h-9 w-9 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center text-[var(--muted)] hover:text-[var(--accent-ink)] hover:border-[var(--accent-ink)] cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onOpenWorkoutDate(rung.milestone.date)}
+                  className="glow-btn h-9 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <span>View workout</span>
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.7} />
+                </button>
+              </div>
             </li>
           ))}
         </ol>
@@ -373,7 +656,10 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
   onOpenWorkoutDate,
   onStartWorkout,
 }) => {
-  const { settings, workouts } = useGymData();
+  const { settings, profile, workouts, weightLogs } = useGymData();
+  const latestWeight = useMemo(() => getLatestWeight(weightLogs), [weightLogs]);
+  const bodyWeightKg = latestWeight?.weightKg ?? profile?.weightKg ?? 75;
+  const userSex = profile?.sex ?? 'male';
   const unit: Unit = settings?.unit ?? 'kg';
 
   const [selectedCategory, setSelectedCategory] = useState<ExerciseCategory | 'All'>('All');
@@ -381,11 +667,15 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [closingId, setClosingId] = useState<string | null>(null);
+  // Controls ShareCardModal for exporting PR PNG cards directly from the hero or lift ladders.
+  const [sharePayload, setSharePayload] = useState<ShareCardPayload | null>(null);
+
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const scrollTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  // Keeps the closing accordion mounted for 250ms so its CSS collapse animation finishes cleanly.
   const toggleExpandedId = (nextId: string | null) => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
@@ -431,11 +721,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
     [wall.records, selectedCategory, sortBy, searchQuery]
   );
 
-  const recentFeed = useMemo(() => {
-    const improvements = wall.breakthroughs.filter((b) => b.isImprovement);
-    return (improvements.length > 0 ? improvements : wall.breakthroughs).slice(0, 5);
-  }, [wall.breakthroughs]);
-
+  // Clears filters, opens the targeted lift's interactive progression card, and scrolls it into view.
   const focusLiftRecord = (exerciseId: string) => {
     setSelectedCategory('All');
     setSearchQuery('');
@@ -458,7 +744,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
         <div className="space-y-1">
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Milestones</h1>
           <p className="text-sm text-[var(--muted)]">
-            Track your personal records, progression curves, and every mark climbed past your best.
+            Track your personal records, progression curves, and weekly muscle-group volume.
           </p>
         </div>
 
@@ -500,15 +786,14 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 1. Atmospheric Hero Card (matches Dashboard's top hero warmth + Latest PR spotlight) */}
+      {/* 1. Calm Hero Header + Latest PR Spotlight with quick Share action */}
       <section
         aria-label="Milestones overview"
         className="relative overflow-hidden surface-card border border-[var(--border)] p-5 sm:p-6"
       >
-        {/* Subtle ambient accent glow in top-right corner */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full opacity-30 dark:opacity-20"
+          className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full opacity-25 dark:opacity-20"
           style={{
             background:
               'radial-gradient(circle, color-mix(in srgb, var(--accent) 70%, transparent) 0%, transparent 70%)',
@@ -536,68 +821,83 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
           </div>
 
           {latest && (
-            <button
-              type="button"
-              onClick={() => focusLiftRecord(latest.exerciseId)}
-              className="interactive-card group text-left rounded-2xl border border-[var(--border)] bg-[var(--bg)]/85 px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer shrink-0 md:min-w-[260px]"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted)] tabular-nums">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--ontrack)] shrink-0" />
-                  <span>
-                    {latest.isImprovement ? 'Latest PR' : 'Latest mark'} ·{' '}
-                    {formatShortDate(latest.date)}
-                  </span>
-                </div>
-                <div className="text-sm font-semibold text-[var(--text)] truncate">
-                  {latest.exerciseName}
-                </div>
-                <div className="flex items-baseline gap-2 tabular-nums">
-                  <span className="text-lg font-semibold tracking-tight text-[var(--accent-ink)] whitespace-nowrap">
-                    {latest.valueLabel}
-                  </span>
-                  {latest.isImprovement && (
-                    <span className="text-xs font-semibold text-[#4E6036] dark:text-[#A4BA82] whitespace-nowrap">
-                      {latest.deltaLabel}
+            <div className="flex items-stretch gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => focusLiftRecord(latest.exerciseId)}
+                className="interactive-card group text-left rounded-2xl border border-[var(--border)] bg-[var(--bg)]/85 px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer flex-1 md:min-w-[240px]"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted)] tabular-nums">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--ontrack)] shrink-0" />
+                    <span>
+                      {latest.isImprovement ? 'Latest PR' : 'Latest mark'} ·{' '}
+                      {formatShortDate(latest.date)}
                     </span>
-                  )}
+                  </div>
+                  <div className="text-sm font-semibold text-[var(--text)] truncate">
+                    {latest.exerciseName}
+                  </div>
+                  <div className="flex items-baseline gap-2 tabular-nums">
+                    <span className="text-lg font-semibold tracking-tight text-[var(--accent-ink)] whitespace-nowrap">
+                      {latest.valueLabel}
+                    </span>
+                    {latest.isImprovement && (
+                      <span className="text-xs font-semibold text-[#4E6036] dark:text-[#A4BA82] whitespace-nowrap">
+                        {latest.deltaLabel}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div className="h-9 w-9 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center text-[var(--muted)] group-hover:text-[var(--accent-ink)] group-hover:border-[var(--accent-ink)]/50 transition-colors shrink-0">
-                <ArrowRight
-                  className="w-4 h-4 group-hover:translate-x-0.5 transition-transform"
-                  strokeWidth={1.75}
-                />
-              </div>
-            </button>
+                <div className="h-9 w-9 rounded-xl border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center text-[var(--muted)] group-hover:text-[var(--accent-ink)] group-hover:border-[var(--accent-ink)]/50 transition-colors shrink-0">
+                  <ArrowRight
+                    className="w-4 h-4 group-hover:translate-x-0.5 transition-transform"
+                    strokeWidth={1.75}
+                  />
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSharePayload({
+                    kind: 'pr',
+                    exerciseName: latest.exerciseName,
+                    category: latest.category,
+                    valueLabel: latest.valueLabel,
+                    previousLabel: latest.previousLabel,
+                    deltaLabel: latest.deltaLabel,
+                    dateLabel: formatDateWithYear(latest.date),
+                  })
+                }
+                aria-label={`Share latest PR card for ${latest.exerciseName}`}
+                title="Share latest PR card"
+                className="w-11 rounded-2xl border border-[var(--border)] bg-[var(--bg)]/85 flex items-center justify-center text-[var(--muted)] hover:text-[var(--accent-ink)] hover:border-[var(--accent-ink)]/60 cursor-pointer shrink-0 transition-colors"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+            </div>
           )}
         </div>
       </section>
 
-      {/* 2. Four Tactile KPI Cards (cohesive with DashboardTab's .interactive-card grid) */}
-      <section aria-label="Strength metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="surface-card border border-[var(--border)] p-4 sm:p-5 space-y-2.5 tabular-nums">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--muted)]">PRs broken</span>
-            <span className="h-8 w-8 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center text-[var(--accent-ink)]">
-              <Trophy className="w-4 h-4" strokeWidth={1.7} />
-            </span>
-          </div>
+      {/* 2. Compact 4-Metric Hairline Strip (lighter than 4 separate boxed cards) */}
+      <section
+        aria-label="Strength metrics"
+        className="surface-card border border-[var(--border)] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border)]/80 overflow-hidden tabular-nums"
+      >
+        <div className="p-4 sm:p-5 space-y-1">
+          <div className="text-[11px] font-medium text-[var(--muted)]">PRs broken</div>
           <div className="text-2xl font-semibold tracking-tight text-[var(--text)]">
             {wall.summary.totalPRsBroken}
           </div>
           <div className="text-xs text-[var(--muted)] truncate">
-            {wall.summary.totalSessionsTracked} logged lift entries
+            {wall.summary.totalSessionsTracked} logged entries
           </div>
         </div>
 
-        <div className="surface-card border border-[var(--border)] p-4 sm:p-5 space-y-2.5 tabular-nums">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--muted)]">Lifts tracked</span>
-            <span className="h-8 w-8 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center text-[var(--accent-ink)]">
-              <Dumbbell className="w-4 h-4" strokeWidth={1.7} />
-            </span>
-          </div>
+        <div className="p-4 sm:p-5 space-y-1 border-l border-[var(--border)]/80 lg:border-l-0">
+          <div className="text-[11px] font-medium text-[var(--muted)]">Lifts tracked</div>
           <div className="text-2xl font-semibold tracking-tight text-[var(--text)]">
             {wall.summary.totalLiftsTracked}
           </div>
@@ -611,13 +911,11 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
           <button
             type="button"
             onClick={() => focusLiftRecord(heaviestLift.exerciseId)}
-            className="interactive-card text-left surface-card border border-[var(--border)] p-4 sm:p-5 space-y-2.5 tabular-nums cursor-pointer"
+            className="text-left p-4 sm:p-5 space-y-1 hover:bg-[var(--bg)]/55 transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--muted)]">Heaviest lift</span>
-              <span className="h-8 w-8 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center text-[var(--accent-ink)]">
-                <Sparkles className="w-4 h-4" strokeWidth={1.7} />
-              </span>
+            <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--muted)]">
+              <span>Heaviest lift</span>
+              <Dumbbell className="w-3.5 h-3.5 text-[var(--accent-ink)]" strokeWidth={1.7} />
             </div>
             <div className="text-2xl font-semibold tracking-tight text-[var(--text)] truncate">
               {formatMilestoneMark(heaviestLift, false, false, unit)}
@@ -625,13 +923,8 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
             <div className="text-xs text-[var(--muted)] truncate">{heaviestLift.name}</div>
           </button>
         ) : (
-          <div className="surface-card border border-[var(--border)] p-4 sm:p-5 space-y-2.5 tabular-nums">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--muted)]">Milestones logged</span>
-              <span className="h-8 w-8 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center text-[var(--accent-ink)]">
-                <Sparkles className="w-4 h-4" strokeWidth={1.7} />
-              </span>
-            </div>
+          <div className="p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] font-medium text-[var(--muted)]">Milestones logged</div>
             <div className="text-2xl font-semibold tracking-tight text-[var(--text)]">
               {wall.summary.totalMilestonesLogged}
             </div>
@@ -643,13 +936,11 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
           <button
             type="button"
             onClick={() => focusLiftRecord(biggestClimber.exerciseId)}
-            className="interactive-card text-left surface-card border border-[var(--border)] p-4 sm:p-5 space-y-2.5 tabular-nums cursor-pointer"
+            className="text-left p-4 sm:p-5 space-y-1 border-l border-[var(--border)]/80 lg:border-l-0 hover:bg-[var(--bg)]/55 transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--muted)]">Biggest climb</span>
-              <span className="h-8 w-8 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center text-[#4E6036] dark:text-[#A4BA82]">
-                <TrendingUp className="w-4 h-4" strokeWidth={1.8} />
-              </span>
+            <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--muted)]">
+              <span>Biggest climb</span>
+              <TrendingUp className="w-3.5 h-3.5 text-[#4E6036] dark:text-[#A4BA82]" strokeWidth={1.8} />
             </div>
             <div className="text-2xl font-semibold tracking-tight text-[#4E6036] dark:text-[#A4BA82] truncate">
               {formatTotalGainLabel(biggestClimber, unit)}
@@ -657,13 +948,8 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
             <div className="text-xs text-[var(--muted)] truncate">{biggestClimber.name}</div>
           </button>
         ) : (
-          <div className="surface-card border border-[var(--border)] p-4 sm:p-5 space-y-2.5 tabular-nums">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--muted)]">Latest session</span>
-              <span className="h-8 w-8 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-center text-[var(--accent-ink)]">
-                <TrendingUp className="w-4 h-4" strokeWidth={1.7} />
-              </span>
-            </div>
+          <div className="p-4 sm:p-5 space-y-1 border-l border-[var(--border)]/80 lg:border-l-0">
+            <div className="text-[11px] font-medium text-[var(--muted)]">Latest session</div>
             <div className="text-2xl font-semibold tracking-tight text-[var(--text)] truncate">
               {latest ? formatShortDate(latest.date) : '—'}
             </div>
@@ -674,7 +960,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
         )}
       </section>
 
-      {/* 3. Standout Lifts — Tactile 3-Card Showcase Grid */}
+      {/* 3. Standout Lifts — Quick Jump Cards with Mini Sparklines */}
       {wall.summary.crownTrophies.length > 0 && (
         <section aria-label="Standout lifts" className="space-y-3">
           <div className="flex items-baseline justify-between gap-2 px-0.5">
@@ -683,7 +969,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
           </div>
 
           <div
-            className={`grid grid-cols-1 gap-4 ${
+            className={`grid grid-cols-1 gap-3.5 ${
               wall.summary.crownTrophies.length === 1
                 ? 'md:grid-cols-1'
                 : wall.summary.crownTrophies.length === 2
@@ -705,13 +991,11 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
                   key={`${crown.role}-${crown.record.exerciseId}`}
                   type="button"
                   onClick={() => focusLiftRecord(crown.record.exerciseId)}
-                  className={`interactive-card text-left surface-card border p-5 flex flex-col justify-between gap-4 cursor-pointer ${
-                    isSelected
-                      ? 'border-[var(--accent-ink)]'
-                      : 'border-[var(--border)]'
+                  className={`interactive-card text-left surface-card border p-4 sm:p-5 flex flex-col justify-between gap-3.5 cursor-pointer ${
+                    isSelected ? 'border-[var(--accent-ink)]' : 'border-[var(--border)]'
                   }`}
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className={`h-1.5 w-6 rounded-full shrink-0 ${accentBarClass}`} />
@@ -743,7 +1027,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-[var(--border)]/75 flex items-center justify-between gap-2 text-xs tabular-nums">
+                  <div className="pt-2.5 border-t border-[var(--border)]/75 flex items-center justify-between gap-2 text-xs tabular-nums">
                     <span className="text-[var(--muted)] truncate">
                       {crown.record.prCount > 1
                         ? `${crown.startValue} → ${crown.headlineValue}`
@@ -764,90 +1048,13 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
         </section>
       )}
 
-      {/* 4. Recent Breakthroughs — Clean Date-Anchored Timeline Strip (Zero duplicate #2 rank labels) */}
-      {recentFeed.length > 0 && (
-        <section aria-label="Recent PR breakthroughs" className="space-y-3">
-          <div className="flex items-baseline justify-between gap-2 px-0.5">
-            <h2 className="text-sm font-semibold">Recent breakthroughs</h2>
-            <span className="text-xs text-[var(--muted)]">Newest first</span>
-          </div>
-
-          <div className="surface-card border border-[var(--border)] overflow-hidden divide-y divide-[var(--border)]/80">
-            {recentFeed.map((item) => {
-              const isSelected = expandedId === item.exerciseId;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => focusLiftRecord(item.exerciseId)}
-                  className={`w-full px-4 sm:px-5 py-3.5 text-left flex items-center justify-between gap-4 transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-[var(--bg)]/80'
-                      : 'hover:bg-[var(--bg)]/55'
-                  }`}
-                >
-                  <div className="min-w-0 flex items-center gap-3.5 sm:gap-4">
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span
-                        aria-hidden="true"
-                        className={`h-2 w-2 rounded-full ${
-                          item.isImprovement ? 'bg-[#6B7F4E]' : 'bg-[var(--accent-ink)]'
-                        }`}
-                      />
-                      <span className="w-12 text-xs font-medium text-[var(--muted)] tabular-nums whitespace-nowrap">
-                        {formatShortDate(item.date)}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[var(--text)] truncate">
-                        {item.exerciseName}
-                      </div>
-                      <div className="text-xs text-[var(--muted)] truncate tabular-nums">
-                        {item.category}
-                        {item.previousLabel ? (
-                          <>
-                            {' '}
-                            <span aria-hidden="true">·</span> Beat {item.previousLabel}
-                          </>
-                        ) : (
-                          <>
-                            {' '}
-                            <span aria-hidden="true">·</span> Starting benchmark
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-right shrink-0 tabular-nums">
-                    <div className="text-sm font-semibold text-[var(--text)]">
-                      {item.valueLabel}
-                    </div>
-                    <div
-                      className={`text-xs font-semibold ${
-                        item.isImprovement
-                          ? 'text-[#4E6036] dark:text-[#A4BA82]'
-                          : 'text-[var(--muted)] font-normal'
-                      }`}
-                    >
-                      {item.deltaLabel}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* 5. Personal Records — Airy Interactive Lift Cards with Search, Sort & Muscle Filters */}
+      {/* 4. Personal Records — Primary Centerpiece with Search, Sort, Filters & Interactive Curve */}
       <section aria-label="Personal records" className="space-y-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
           <h2 className="text-sm font-semibold">Personal records</h2>
           <span className="text-xs text-[var(--muted)] tabular-nums">
             {visibleRecords.length === wall.records.length
-              ? `${wall.records.length} ${wall.records.length === 1 ? 'lift' : 'lifts'}`
+              ? `${wall.records.length} ${wall.records.length === 1 ? 'lift' : 'lifts'} · tap to expand graph`
               : `Showing ${visibleRecords.length} of ${wall.records.length} lifts`}
           </span>
         </div>
@@ -866,7 +1073,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
               autoComplete="off"
               spellCheck={false}
               aria-label="Search milestones"
-              placeholder="Search lifts (e.g. bench, squats, db press)..."
+              placeholder="Search lifts (e.g. incline press, squats, db press)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -952,7 +1159,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
           })}
         </div>
 
-        {/* Interactive Lift Cards */}
+        {/* Expandable Personal Record Rows */}
         {visibleRecords.length === 0 ? (
           <div className="surface-card border border-[var(--border)] p-8 text-center space-y-3">
             <p className="text-sm font-medium">
@@ -997,12 +1204,9 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
                     onClick={() => toggleExpandedId(isExpanded ? null : rec.exerciseId)}
                     className="w-full px-4 sm:px-5 py-4 text-left flex items-center justify-between gap-4 cursor-pointer"
                   >
-                    {/* Left: Exercise name & quiet session metadata */}
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-sm sm:text-[15px] font-semibold text-[var(--text)] truncate">
-                          <HighlightText text={rec.name} query={searchQuery} />
-                        </span>
+                      <div className="text-sm sm:text-[15px] font-semibold text-[var(--text)] truncate">
+                        <HighlightText text={rec.name} query={searchQuery} />
                       </div>
                       <div className="text-xs text-[var(--muted)] truncate tabular-nums">
                         {rec.category} <span aria-hidden="true">·</span>{' '}
@@ -1012,12 +1216,10 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
                       </div>
                     </div>
 
-                    {/* Middle: Inline Sparkline (desktop, aligned along a consistent vertical spine) */}
                     <div className="hidden md:flex items-center justify-center w-[96px] shrink-0">
                       <MiniSparkline record={rec} unit={unit} />
                     </div>
 
-                    {/* Right: Current PR + Climb + Chevron */}
                     <div className="flex items-center justify-end gap-3.5 sm:gap-5 md:min-w-[228px] shrink-0 tabular-nums">
                       <div className="text-right">
                         <div className="text-sm sm:text-base font-semibold tracking-tight text-[var(--text)] whitespace-nowrap">
@@ -1041,7 +1243,9 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
 
                       <span
                         className={`h-8 w-8 rounded-xl border border-[var(--border)] bg-[var(--bg)] inline-flex items-center justify-center text-[var(--muted)] transition-transform duration-200 ${
-                          isExpanded ? 'rotate-180 text-[var(--accent-ink)] border-[var(--accent-ink)]/50' : ''
+                          isExpanded
+                            ? 'rotate-180 text-[var(--accent-ink)] border-[var(--accent-ink)]/50'
+                            : ''
                         }`}
                       >
                         <ChevronDown className="w-4 h-4" strokeWidth={1.75} />
@@ -1049,7 +1253,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
                     </div>
                   </button>
 
-                  {/* Silky CSS grid-row accordion (zero height-measurement stutter on open & close) */}
+                  {/* CSS grid-row accordion avoids JS height-measurement jitter when expanding/collapsing */}
                   <div className="wa-accordion" data-open={isExpanded ? 'true' : 'false'}>
                     <div className="wa-accordion-inner">
                       {shouldRenderLadder && (
@@ -1057,6 +1261,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
                           record={rec}
                           unit={unit}
                           onOpenWorkoutDate={onOpenWorkoutDate}
+                          onSharePR={(payload) => setSharePayload(payload)}
                         />
                       )}
                     </div>
@@ -1067,6 +1272,24 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
           </div>
         )}
       </section>
+
+      {/* 5. Streamlined Insights: Strength Standards + Weekly Muscle-Group Volume */}
+      <MilestonesInsightsSection
+        records={wall.records}
+        workouts={workouts}
+        todayKey={toLocalDateKey()}
+        bodyWeightKg={bodyWeightKg}
+        sex={userSex}
+        unit={unit}
+      />
+
+      {/* Shared modal for exporting PR PNG cards from the Hero card or any expanded lift */}
+      <ShareCardModal
+        open={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+        accentHex={settings?.accentHex}
+      />
     </div>
   );
 };

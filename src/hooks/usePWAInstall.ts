@@ -1,3 +1,18 @@
+/**
+ * @file src/hooks/usePWAInstall.ts
+ * Manages PWA installation prompt state across the app lifecycle.
+ *
+ * Why module-level listeners:
+ * Chromium fires `beforeinstallprompt` very early during page load — often
+ * before Settings or Install buttons mount. Capturing it immediately at module
+ * import time guarantees no prompt event is missed during the startup intro.
+ *
+ * Links:
+ * - Imports: `react` only.
+ * - Imported by: `src/components/PWAInstallButton.tsx` (used in Settings/Sign-in).
+ * - Detects standalone display mode (desktop/Android + iOS `navigator.standalone`)
+ *   and iframe context so embedded previews show accurate install instructions.
+ */
 import { useEffect, useState } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {

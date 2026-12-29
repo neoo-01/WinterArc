@@ -1,3 +1,12 @@
+/**
+ * @file src/components/ExerciseImage.tsx
+ * Resilient exercise thumbnail renderer with graceful fallback when an image URL is missing or fails to load.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/WorkoutExerciseCard.tsx, src/components/WorkoutTab.tsx
+ * - Note: Used across workout cards, library pickers, and reorder lists.
+ */
 import React, { useEffect, useState } from 'react';
 import { Dumbbell } from 'lucide-react';
 

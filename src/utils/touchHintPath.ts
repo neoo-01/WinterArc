@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/touchHintPath.ts
+ * Path-waypoint generator & sampler animating the mobile touch-glide hint on SignInScreen.
+ *
+ * Links:
+ * - Imports: src/utils/touchPointer.ts
+ * - Imported by: src/components/SignInTouchHint.tsx
+ * - Tests: src/utils/touchHintPath.test.ts
+ * - Note: Used by SignInTouchHint.
+ * - CLEANUP (test-only, not called internally): buildTouchHintWaypoints, sampleTouchHintFrame, sampleTouchHintTrail, buildTrailSvgPath
+ */
 import type { RectLike } from './touchPointer';
 
 export interface TouchHintEnvironment {

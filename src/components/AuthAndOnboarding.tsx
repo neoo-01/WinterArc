@@ -1,3 +1,12 @@
+/**
+ * @file src/components/AuthAndOnboarding.tsx
+ * Exports SignInScreen (Google sign-in hero with animated canvas, showcase & touch hint) and OnboardingScreen (biometric profile & target setup).
+ *
+ * Links:
+ * - Imports: src/components/InteractiveTiltCard.tsx, src/components/SignInTouchHint.tsx, src/components/WelcomeAmbientCanvas.tsx, src/components/WelcomeFeatureShowcase.tsx, src/components/WinterFrostCap.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/calculations.ts (+3 more)
+ * - Imported by: src/AuthGateAndShell.tsx
+ * - Note: First impression & initial profile creation flow; syncs initial targets via GymDataContext.saveProfile.
+ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Moon, Sun } from 'lucide-react';
@@ -11,6 +20,7 @@ import {
   lbsToKg,
   toLocalDateKey,
 } from '../utils/calculations';
+import { AMBIENT_MOTION_EVENT, getAmbientMotionEnabled } from '../utils/ambientMotion';
 import { validateOnboardingDraft } from '../utils/naamJap';
 import { computeMagneticOffset } from '../utils/pointerMotion';
 import { isPointInsideRect, subscribeTouchPointer } from '../utils/touchPointer';
@@ -42,7 +52,8 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
     return () => obs.disconnect();
   }, []);
 
-  // On-demand viewport pointer parallax (springs smoothly on move, stops RAF when settled)
+  // On-demand viewport pointer parallax (springs smoothly on move, stops RAF when settled).
+  // Link: also disables immediately in low-GPU mode (AMBIENT_MOTION_EVENT / src/utils/ambientMotion.ts).
   useEffect(() => {
     const reduced =
       typeof window !== 'undefined' &&
@@ -50,14 +61,24 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) return;
 
+    let ambientEnabled = getAmbientMotionEnabled();
     let targetX = 0;
     let targetY = 0;
     let curX = 0;
     let curY = 0;
     let rafId = 0;
 
+    const clearTransforms = () => {
+      if (bgOrbRef.current) bgOrbRef.current.style.transform = '';
+      if (heroRef.current) heroRef.current.style.transform = '';
+    };
+
     const tick = () => {
       rafId = 0;
+      if (!ambientEnabled) {
+        clearTransforms();
+        return;
+      }
       curX += (targetX - curX) * 0.1;
       curY += (targetY - curY) * 0.1;
       if (bgOrbRef.current) {
@@ -72,25 +93,44 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
     };
 
     const schedule = () => {
+      if (!ambientEnabled) return;
       if (!rafId) rafId = window.requestAnimationFrame(tick);
     };
 
     const applyViewportPoint = (clientX: number, clientY: number) => {
+      if (!ambientEnabled) return;
       targetX = (clientX / Math.max(1, window.innerWidth)) * 2 - 1;
       targetY = (clientY / Math.max(1, window.innerHeight)) * 2 - 1;
       schedule();
     };
     const onMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
+      if (!ambientEnabled || e.pointerType === 'touch') return;
       applyViewportPoint(e.clientX, e.clientY);
     };
     const onLeave = () => {
+      if (!ambientEnabled) return;
       targetX = 0;
       targetY = 0;
       schedule();
     };
 
+    const onAmbientChange = () => {
+      ambientEnabled = getAmbientMotionEnabled();
+      if (!ambientEnabled) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        targetX = 0;
+        targetY = 0;
+        curX = 0;
+        curY = 0;
+        clearTransforms();
+      }
+    };
+
     const unsubscribeTouch = subscribeTouchPointer((ev) => {
+      if (!ambientEnabled) return;
       if (ev.active) {
         applyViewportPoint(ev.x, ev.y);
       } else {
@@ -98,11 +138,13 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
       }
     });
 
+    window.addEventListener(AMBIENT_MOTION_EVENT, onAmbientChange);
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('pointerleave', onLeave, { passive: true });
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener(AMBIENT_MOTION_EVENT, onAmbientChange);
       unsubscribeTouch();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerleave', onLeave);
@@ -110,6 +152,8 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
   }, []);
 
   const applyCtaMagnetAt = (clientX: number, clientY: number) => {
+    // Low-GPU mode: skip bounding-rect read and inline transform writes (also neutralized by src/index.css).
+    if (!getAmbientMotionEnabled()) return;
     const wrap = ctaWrapRef.current;
     const btn = ctaRef.current;
     if (!wrap || !btn) return;
@@ -124,6 +168,11 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
   const resetCtaMagnet = () => {
     const btn = ctaRef.current;
     if (!btn) return;
+    if (!getAmbientMotionEnabled()) {
+      btn.style.transition = '';
+      btn.style.transform = '';
+      return;
+    }
     btn.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)';
     btn.style.transform = 'translate3d(0px, 0px, 0)';
   };
@@ -180,9 +229,12 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
       {/* Cinematic Depth-of-Field Winter Snowfall Canvas */}
       <WelcomeAmbientCanvas particleCount={112} />
 
-      {/* Quiet Cold Winter Sky Wash — feathered cleanly to pure --bg at y=0 so mobile status bar & camera cutout blend seamlessly */}
+      {/* Quiet Cold Winter Sky Wash — feathered cleanly to pure --bg at y=0 so mobile status bar & camera cutout blend seamlessly.
+          Link: data-welcome-sky="true" is hidden by `html[data-ambient-motion="off"]` in src/index.css so low-GPU mode
+          frees all 3 full-viewport gradient layers and the full-screen CSS mask-image alpha surface. */}
       <div
         ref={bgOrbRef}
+        data-welcome-sky="true"
         aria-hidden="true"
         style={{
           willChange: 'transform',

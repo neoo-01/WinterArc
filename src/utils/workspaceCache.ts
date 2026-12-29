@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/workspaceCache.ts
+ * Safe localStorage workspace snapshot cache enabling instant warm starts before Firestore snapshots arrive.
+ *
+ * Links:
+ * - Imports: src/types.ts
+ * - Imported by: src/context/GymDataContext.tsx
+ * - Tests: src/utils/workspaceCache.test.ts
+ * - Note: Read/written by GymDataContext per signed-in UID.
+ */
 import type {
   BottlePreset,
   DayKey,
@@ -36,15 +46,7 @@ export interface CachedWorkspaceSnapshot {
   naamJapLogs: Record<string, NaamJapDayLog>;
 }
 
-export function getLastSignedInUid(storage: Pick<Storage, 'getItem'> | null): string | null {
-  if (!storage) return null;
-  try {
-    const uid = storage.getItem(LAST_UID_KEY);
-    return uid && uid.trim() ? uid.trim() : null;
-  } catch {
-    return null;
-  }
-}
+// (Removed unused getLastSignedInUid during cleanup.)
 
 export function setLastSignedInUid(storage: Pick<Storage, 'setItem' | 'removeItem'> | null, uid: string | null): void {
   if (!storage) return;

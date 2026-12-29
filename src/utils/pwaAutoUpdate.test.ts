@@ -11,7 +11,6 @@ import {
   markReloadingForPwaUpdate,
   shouldCheckUpdateOnResume,
   shouldServeSpaFallback,
-  shouldTriggerIntroUpdateReload,
   stripCacheBustParam,
   type StorageLike,
 } from './pwaAutoUpdate';
@@ -29,46 +28,15 @@ function createMemoryStorage(): StorageLike {
   };
 }
 
-test('first-ever install (no prior controller) never triggers an update reload', () => {
-  const storage = createMemoryStorage();
-  assert.equal(
-    shouldTriggerIntroUpdateReload({
-      hadControllerAtBoot: false,
-      introWindowOpen: true,
-      nowMs: 10_000,
-      storage,
-    }),
-    false
-  );
-});
-
-test('returning visitor update during intro triggers reload once, skips second intro once, and blocks reload loops', () => {
+test('update handoff skips second intro once and blocks reload loops during cooldown', () => {
   const storage = createMemoryStorage();
   const t0 = 100_000;
 
-  assert.equal(
-    shouldTriggerIntroUpdateReload({
-      hadControllerAtBoot: true,
-      introWindowOpen: true,
-      nowMs: t0,
-      storage,
-    }),
-    true
-  );
-
+  assert.equal(canReloadForPwaUpdate(t0, storage), true);
   markReloadingForPwaUpdate(t0, storage);
 
   // Immediately after reload (within cooldown): cannot trigger another reload loop
   assert.equal(canReloadForPwaUpdate(t0 + 1500, storage), false);
-  assert.equal(
-    shouldTriggerIntroUpdateReload({
-      hadControllerAtBoot: true,
-      introWindowOpen: true,
-      nowMs: t0 + 1500,
-      storage,
-    }),
-    false
-  );
 
   // Freshly reloaded page skips the second 3-second intro exactly once
   assert.equal(consumeSkipIntroAfterPwaUpdate(t0 + 1500, storage), true);
@@ -76,19 +44,6 @@ test('returning visitor update during intro triggers reload once, skips second i
 
   // Cooldown expires cleanly so future updates can reload again
   assert.equal(canReloadForPwaUpdate(t0 + PWA_RELOAD_COOLDOWN_MS + 1, storage), true);
-});
-
-test('mid-session update after intro finishes never forces a reload', () => {
-  const storage = createMemoryStorage();
-  assert.equal(
-    shouldTriggerIntroUpdateReload({
-      hadControllerAtBoot: true,
-      introWindowOpen: false,
-      nowMs: 50_000,
-      storage,
-    }),
-    false
-  );
 });
 
 test('resume background check is throttled to conserve battery and network', () => {

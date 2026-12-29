@@ -1,13 +1,24 @@
+/**
+ * @file src/components/WorkoutSummaryModal.tsx
+ * Post-workout summary dialog displaying sets, volume, duration, PR highlights, and Share Card launch.
+ *
+ * Links:
+ * - Imports: src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/components/ShareCardModal.tsx, src/types.ts, src/utils/modalMotion.ts, src/utils/trainingInsights.ts, src/utils/workoutSummary.ts
+ * - Imported by: src/components/WorkoutTab.tsx
+ * - Note: Data assembled by src/utils/workoutSummary.ts; launches ShareCardModal.
+ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ClipboardList, Copy, X } from 'lucide-react';
+import { Check, ClipboardList, Copy, Share2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { Unit, WorkoutExercise, WorkoutSession } from '../types';
+import type { Unit, WorkoutExercise, WorkoutLog, WorkoutSession } from '../types';
 import {
   buildMultiSessionWorkoutSummary,
   buildWorkoutSummary,
   copyTextToClipboard,
+  formatSummaryVolume,
   formatWorkoutSummaryText,
 } from '../utils/workoutSummary';
+import { computeWorkoutComparison } from '../utils/trainingInsights';
 import {
   MODAL_BACKDROP_MOTION,
   MODAL_BACKDROP_STYLE,
@@ -16,6 +27,7 @@ import {
 } from '../utils/modalMotion';
 import { InteractiveTiltCard } from './InteractiveTiltCard';
 import { ModalPortal } from './ModalPortal';
+import { ShareCardModal } from './ShareCardModal';
 
 interface WorkoutSummaryModalProps {
   open: boolean;
@@ -27,6 +39,9 @@ interface WorkoutSummaryModalProps {
   unit: Unit;
   allSessions?: WorkoutSession[];
   activeSessionIndex?: number;
+  workoutsByDate?: Record<string, WorkoutLog>;
+  durationLabel?: string | null;
+  accentHex?: string;
 }
 
 export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
@@ -39,10 +54,14 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   unit,
   allSessions,
   activeSessionIndex = 0,
+  workoutsByDate,
+  durationLabel,
+  accentHex,
 }) => {
   const hasMultipleSessions = Boolean(allSessions && allSessions.length > 1);
   const [scope, setScope] = useState<'session' | 'all'>('session');
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [shareOpen, setShareOpen] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -78,6 +97,21 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   }, [hasMultipleSessions, scope, allSessions, dateKey, workoutTitle, status, exercises, unit]);
 
   const clipboardText = useMemo(() => formatWorkoutSummaryText(summary), [summary]);
+
+  const comparison = useMemo(() => {
+    if (!workoutsByDate || exercises.length === 0) return null;
+    const activeEx =
+      hasMultipleSessions && scope === 'all' && allSessions
+        ? allSessions.flatMap((s) => s.exercises || [])
+        : exercises;
+    return computeWorkoutComparison({
+      currentDateKey: dateKey,
+      currentTitle: summary.title,
+      currentExercises: activeEx,
+      workoutsByDate,
+      unit,
+    });
+  }, [workoutsByDate, hasMultipleSessions, scope, allSessions, exercises, dateKey, summary.title, unit]);
 
   const handleCopy = async () => {
     const ok = await copyTextToClipboard(clipboardText);
@@ -208,6 +242,63 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
                 {/* Scrollable ordered exercises list */}
                 <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-5">
+                  {comparison && (
+                    <div
+                      data-workout-comparison="true"
+                      className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/55 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[var(--text)]">
+                          vs. {comparison.previousTitle} ({comparison.previousDate})
+                        </span>
+                        <span className="text-[var(--muted)] tabular-nums">
+                          {comparison.progressedCount} up · {comparison.matchedCount} same
+                          {comparison.droppedCount > 0 ? ` · ${comparison.droppedCount} down` : ''}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
+                        <span className="text-[var(--muted)]">
+                          Sets:{' '}
+                          <strong
+                            className={
+                              comparison.setsDelta > 0
+                                ? 'text-[#6B7F4E]'
+                                : comparison.setsDelta < 0
+                                ? 'text-[#B5523B]'
+                                : 'text-[var(--text)]'
+                            }
+                          >
+                            {comparison.setsDelta > 0 ? `+${comparison.setsDelta}` : comparison.setsDelta}
+                          </strong>
+                        </span>
+                        {(comparison.volumeDeltaKg !== 0 || comparison.volumePctDelta !== null) && (
+                          <span className="text-[var(--muted)]">
+                            Volume:{' '}
+                            <strong
+                              className={
+                                comparison.volumeDeltaKg > 0
+                                  ? 'text-[#6B7F4E]'
+                                  : comparison.volumeDeltaKg < 0
+                                  ? 'text-[#B5523B]'
+                                  : 'text-[var(--text)]'
+                              }
+                            >
+                              {comparison.volumeDeltaKg > 0
+                                ? '+'
+                                : comparison.volumeDeltaKg < 0
+                                ? '-'
+                                : ''}
+                              {formatSummaryVolume(Math.abs(comparison.volumeDeltaKg), unit)}
+                              {comparison.volumePctDelta !== null
+                                ? ` (${comparison.volumePctDelta > 0 ? '+' : ''}${comparison.volumePctDelta}%)`
+                                : ''}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   {summary.exerciseCount === 0 ? (
                     <div className="py-10 text-center text-sm text-[var(--muted)]">
                       No exercises logged in this workout yet.
@@ -296,34 +387,45 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                   )}
                 </div>
 
-                {/* Fixed bottom footer with Copy to clipboard CTA */}
+                {/* Fixed bottom footer with Copy & Share Card CTAs */}
                 <div className="relative z-10 px-5 py-4 border-t border-[var(--border)] bg-[var(--surface)] space-y-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    disabled={summary.exerciseCount === 0}
-                    className={`w-full h-12 px-4 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                      copyState === 'copied'
-                        ? 'bg-[#6B7F4E] text-white'
-                        : 'accent-fill text-[var(--accent-fg)] hover:opacity-92 active:scale-[0.99]'
-                    }`}
-                  >
-                    {copyState === 'copied' ? (
-                      <>
-                        <Check className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-                        <span>Copied to clipboard</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-4 h-4 shrink-0" strokeWidth={1.8} />
-                        <span>Copy to clipboard</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopy}
+                      disabled={summary.exerciseCount === 0}
+                      className={`flex-1 h-11 px-4 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        copyState === 'copied'
+                          ? 'bg-[#6B7F4E] text-white'
+                          : 'accent-fill text-[var(--accent-fg)] hover:opacity-92 active:scale-[0.99]'
+                      }`}
+                    >
+                      {copyState === 'copied' ? (
+                        <>
+                          <Check className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-4 h-4 shrink-0" strokeWidth={1.8} />
+                          <span>Copy text</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShareOpen(true)}
+                      disabled={summary.exerciseCount === 0}
+                      className="h-11 px-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+                    >
+                      <Share2 className="w-4 h-4 shrink-0" strokeWidth={1.8} />
+                      <span>Share card</span>
+                    </button>
+                  </div>
                   <p className="text-[11px] text-center text-[var(--muted)]">
                     {copyState === 'failed'
                       ? 'Could not access clipboard — please try again.'
-                      : 'Copies your workout in order so you can paste it into any AI chat.'}
+                      : 'Copy as plain text or export a PNG recap card.'}
                   </p>
                 </div>
               </InteractiveTiltCard>
@@ -331,6 +433,18 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ShareCardModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        accentHex={accentHex}
+        payload={{
+          kind: 'workout',
+          summary,
+          durationLabel,
+          prCount: comparison?.progressedCount ?? 0,
+        }}
+      />
     </ModalPortal>
   );
 };

@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/previewAuth.ts
+ * Localhost/dev-only query-param resolver (?autostart=preview&fresh=1) for synthetic preview mode without Firestore.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/WinterArcIntro.tsx, src/context/GymDataContext.tsx
+ * - Tests: src/utils/previewAuth.test.ts
+ * - Note: SECURITY INVARIANT: Never enable synthetic preview on production hostnames.
+ */
 export type LocalPreviewMode = 'none' | 'dashboard' | 'onboarding' | 'tabsetup';
 
 export interface LocalPreviewInput {

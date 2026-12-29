@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/milestones.ts
+ * Pure PR breakthrough ranking, standout lift scoring, trophy tier mapping, and sparkline point builders.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/calculations.ts, src/utils/search.ts
+ * - Imported by: src/components/MilestonesTab.tsx, src/components/PinnedFocusLiftsCard.tsx, src/utils/trainingInsights.ts
+ * - Tests: src/utils/exerciseMigration.test.ts, src/utils/milestones.test.ts, src/utils/trainingInsights.test.ts
+ * - Note: Feeds MilestonesTab, MilestonesInsightsSection, and PinnedFocusLiftsCard.
+ * - CLEANUP (internal-only export; keep code, optional un-export): getNormalizedGainScore
+ */
 import type { ExerciseCategory, Unit, WorkoutLog } from '../types';
 import {
   displayWeightNumber,

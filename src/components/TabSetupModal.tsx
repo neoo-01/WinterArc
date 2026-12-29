@@ -1,3 +1,12 @@
+/**
+ * @file src/components/TabSetupModal.tsx
+ * First-run customization modal letting users toggle optional core tabs (Food, Water, Body, Milestones, Consistency) and Naam Jap.
+ *
+ * Links:
+ * - Imports: src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/types.ts, src/utils/modalMotion.ts, src/utils/tabPreferences.ts
+ * - Imported by: src/AuthGateAndShell.tsx
+ * - Note: Supersedes legacy NaamJapOptInModal.tsx (deleted during cleanup). Uses tabPreferences.ts.
+ */
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {

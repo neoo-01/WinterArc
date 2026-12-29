@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/exerciseMigration.ts
+ * Idempotent migration mapping legacy Chest Press exercise entries/templates/workouts to Incline Chest Press.
+ *
+ * Links:
+ * - Imports: src/types.ts
+ * - Imported by: src/context/GymDataContext.tsx
+ * - Tests: src/utils/exerciseMigration.test.ts
+ * - Note: Executed once per signed-in user by GymDataContext on initial sync.
+ * - CLEANUP (internal-only export; keep code, optional un-export): INCLINE_CHEST_PRESS_MACHINE_NAME, INCLINE_CHEST_PRESS_NOTES, migrateWorkoutExerciseList
+ */
 import type {
   DayKey,
   DayTemplate,

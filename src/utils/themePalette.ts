@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/themePalette.ts
+ * Accent color, gradient preset, Naam Jap glow, and UI glow preset tables + contrast-safe color resolvers.
+ *
+ * Links:
+ * - Imports: src/types.ts [dynamic]
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/CustomizeTab.tsx, src/components/ThemeOnboardingModal.tsx, src/context/GymDataContext.tsx, src/utils/themeBootstrap.ts
+ * - Tests: src/utils/themePalette.test.ts
+ * - Note: Feeds GymDataContext.applyThemeToDom, CustomizeTab, ThemeOnboardingModal, and AuthGateAndShell.
+ * - CLEANUP (test-only, not called internally): VALID_GRADIENT_PRESETS, VALID_NAAM_JAP_GLOW_PRESETS, VALID_UI_GLOW_PRESETS
+ */
 import type { GradientPreset } from '../types';
 
 export interface PaletteAccentOption {

@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/sessionKeepAlive.ts
+ * Persists last active tab/date across reloads and manages Screen Wake Lock keep-alive during active workouts.
+ *
+ * Links:
+ * - Imports: src/types.ts
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/WinterArcIntro.tsx
+ * - Tests: src/utils/sessionKeepAlive.test.ts
+ * - Note: Used by AuthGateAndShell.
+ */
 import type { TabId } from '../types';
 
 export const RESUME_SESSION_STORAGE_KEY = 'winterarc_resume_session_v1';
@@ -103,14 +113,7 @@ export function writeStoredResumeSession(state: ResumeSessionState): void {
   }
 }
 
-export function clearStoredResumeSession(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(RESUME_SESSION_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors
-  }
-}
+// (Removed unused clearStoredResumeSession during cleanup.)
 
 /**
  * Returns true if the user was actively in the app recently (e.g., mobile OS discarded

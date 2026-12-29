@@ -1,3 +1,30 @@
+/**
+ * @file src/context/GymDataContext.tsx
+ * Central React context & persistence layer for all WinterArc user data.
+ *
+ * Role:
+ * - Subscribes to Firebase Auth (`onAuthStateChanged`) and Firestore real-time
+ *   listeners for `profiles`, `settings`, `exercises`, `templates`, `workouts`,
+ *   `foods`, `foodLogs`, `bottles`, `waterLogs`, `sleep`, `weights`, and `naamJapLogs`.
+ * - Provides optimistic local state updates with debounced Firestore writes
+ *   (`WORKOUT_WRITE_DEBOUNCE_MS = 400`), pending-write flushing, input sanitizers,
+ *   first-run seeding (`createInitialSeedBundle`), and default-exercise migrations
+ *   (e.g. legacy Chest Press -> Incline Chest Press via `src/utils/exerciseMigration.ts`).
+ * - Exposes `applyThemeToDom()` / `resetSignInThemeToDefault()` to sync Tailwind
+ *   CSS custom properties on `<html>` with `UserSettings`.
+ * - Supports a localhost/dev-only synthetic demo mode (`?autostart=preview&fresh=1`)
+ *   via `src/utils/previewAuth.ts` that bypasses Firestore completely.
+ * - Handles portable JSON backup export (`exportBackupJson`) and full restore
+ *   (`importBackupJson`), plus full account deletion (`deleteAccount`).
+ *
+ * Links:
+ * - Imported by: `src/App.tsx`, `src/AuthGateAndShell.tsx`, and 12 feature tabs/modals.
+ * - Depends on: `src/firebase.ts`, `src/data/defaultExercises.ts`,
+ *   `src/data/defaultFoods.ts`, `src/types.ts`, and core `src/utils/*` helpers.
+ * - Invariant: Every `sanitize*` helper and `writeDocSafe` payload MUST match
+ *   `firestore.rules` `hasOnly()` schemas verbatim. Do not drop/rename persisted
+ *   keys during code cleanup without updating `firestore.rules` together.
+ */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
@@ -275,6 +302,9 @@ export function resetSignInThemeToDefault(
   applyThemeToDom(effectivePref, undefined, false, 'bg');
 }
 
+// ---------------------------------------------------------------------------
+// First-run seed bundle (default exercises, templates, bottles, foods)
+// ---------------------------------------------------------------------------
 function createInitialSeedBundle(uid: string) {
   const nowIso = new Date().toISOString();
 
@@ -306,6 +336,10 @@ function createInitialSeedBundle(uid: string) {
   return { settings, exercises, templates, bottles, foods };
 }
 
+// ---------------------------------------------------------------------------
+// Localhost/dev-only synthetic demo state (?autostart=preview&fresh=1)
+// Never hits Firestore; guarded by src/utils/previewAuth.ts.
+// ---------------------------------------------------------------------------
 function createDemoPreviewState(previewMode: Exclude<LocalPreviewMode, 'none'>) {
   const showOnboarding = previewMode === 'onboarding';
   const showTabSetup = previewMode === 'tabsetup';
@@ -818,6 +852,9 @@ function createDemoPreviewState(previewMode: Exclude<LocalPreviewMode, 'none'>) 
   };
 }
 
+// ---------------------------------------------------------------------------
+// Firestore payload sanitizers — MUST stay synced with firestore.rules hasOnly()
+// ---------------------------------------------------------------------------
 function sanitizeExercise(item: ExerciseItem): ExerciseItem {
   const clean: ExerciseItem = {
     id: item.id.slice(0, 128),
@@ -940,6 +977,9 @@ function sanitizeWorkoutExercises(list: WorkoutExercise[] | undefined): WorkoutE
 
 const WORKOUT_WRITE_DEBOUNCE_MS = 400;
 
+// ---------------------------------------------------------------------------
+// Provider state, debounced Firestore writer & real-time collection sync
+// ---------------------------------------------------------------------------
 export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const previewMode = getBrowserLocalPreviewMode();
   const isDemoMode = previewMode !== 'none';
@@ -1608,7 +1648,9 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         weightLogs,
         naamJapLogs,
       });
-    }, 800);
+      // Coalesce rapid edits (sets, water taps, mala taps) for 2.5s so phones avoid repeated
+      // full-workspace JSON.stringify CPU & GC spikes during active sessions.
+    }, 2500);
     return () => window.clearTimeout(timer);
   }, [
     isDemoMode,
@@ -1637,6 +1679,9 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { uid: fbUser.uid, email: fbUser.email, displayName: fbUser.displayName };
   }, [isDemoMode, demoSignedOut, fbUser]);
 
+  // -------------------------------------------------------------------------
+  // Auth lifecycle actions: signIn, signOut, deleteAccount
+  // -------------------------------------------------------------------------
   const signIn = useCallback(async () => {
     setAuthError(null);
     if (isDemoMode) {
@@ -1892,6 +1937,9 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [flushPendingWorkoutWrites, isDemoMode]);
 
+  // -------------------------------------------------------------------------
+  // Domain CRUD mutations (optimistic UI state + Firestore persistence)
+  // -------------------------------------------------------------------------
   const saveProfile = useCallback(
     async (next: Omit<UserProfile, 'uid' | 'updatedAt'>) => {
       if (!user) return;
@@ -2425,6 +2473,9 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [user, isDemoMode, persistDemoState, writeDocSafe]
   );
 
+  // -------------------------------------------------------------------------
+  // Portable JSON backup export & restore (GymLogBackup envelope)
+  // -------------------------------------------------------------------------
   const exportBackupJson = useCallback((): GymLogBackup => {
     return {
       version: 1,
@@ -2525,7 +2576,20 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (Array.isArray(data.workouts)) {
         for (const w of data.workouts) {
           if (w?.date && /^\d{4}-\d{2}-\d{2}$/.test(w.date)) {
-            nextWorkoutsMap[w.date] = { ...w, uid, updatedAt: nowIso };
+            const sanitizedExercises = sanitizeWorkoutExercises(w.exercises);
+            const sanitizedSessions = Array.isArray(w.sessions)
+              ? w.sessions.map((sess) => ({
+                  ...sess,
+                  exercises: sanitizeWorkoutExercises(sess.exercises),
+                }))
+              : undefined;
+            nextWorkoutsMap[w.date] = {
+              ...w,
+              uid,
+              exercises: sanitizedExercises,
+              ...(sanitizedSessions ? { sessions: sanitizedSessions } : {}),
+              updatedAt: nowIso,
+            };
           }
         }
       }
@@ -2542,9 +2606,18 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ];
       }
       const nextFoods = Array.isArray(data.customFoods)
-        ? data.customFoods
-            .filter((f) => f && f.isCustom !== false)
-            .map((f) => sanitizeFood({ ...f, isCustom: true, uid }))
+        ? (() => {
+            const merged = new Map<string, FoodItem>();
+            for (const f of DEFAULT_FOODS) {
+              merged.set(f.id, sanitizeFood({ ...f, uid }));
+            }
+            for (const f of data.customFoods) {
+              if (f && f.isCustom !== false && f.id) {
+                merged.set(f.id, sanitizeFood({ ...f, isCustom: true, uid }));
+              }
+            }
+            return Array.from(merged.values());
+          })()
         : foods;
       const nextFoodLogsMap = { ...foodLogs };
       if (Array.isArray(data.foodLogs)) {

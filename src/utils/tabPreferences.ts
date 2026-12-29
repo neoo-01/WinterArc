@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/tabPreferences.ts
+ * Sanitizes hidden core tabs and optional Naam Jap visibility plus mobile bottom-dock grid column class mapping.
+ *
+ * Links:
+ * - Imports: src/types.ts
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/DashboardTab.tsx, src/components/SettingsModal.tsx, src/components/TabSetupModal.tsx, src/context/GymDataContext.tsx
+ * - Tests: src/utils/tabPreferences.test.ts
+ * - Note: Syncs with UserSettings.hiddenTabs and UserSettings.naamJapEnabled.
+ * - CLEANUP (internal-only export; keep code, optional un-export): HIDEABLE_CORE_TABS
+ */
 import type { CustomizableTabId, HideableCoreTabId, TabId, UserSettings } from '../types';
 
 export const HIDEABLE_CORE_TABS: readonly HideableCoreTabId[] = [

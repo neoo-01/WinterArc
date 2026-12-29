@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/touchPointer.ts
+ * Single-finger touch state reducer and synthetic pointer helpers used for smooth mobile drag/tilt interactions.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/AuthAndOnboarding.tsx, src/components/InteractiveTiltCard.tsx, src/components/WelcomeAmbientCanvas.tsx, src/components/WelcomeFeatureShowcase.tsx, src/main.tsx, src/utils/touchHintPath.ts
+ * - Tests: src/utils/touchHintPath.test.ts, src/utils/touchPointer.test.ts
+ * - Note: Shared across InteractiveTiltCard, ExerciseReorderList, WorkoutRestTimer, and SignInTouchHint.
+ */
 export interface TouchPointInput {
   id: number;
   x: number;
@@ -160,7 +170,6 @@ const TOUCH_HOVER_SELECTOR = [
 ].join(', ');
 
 let currentState: SingleFingerPointerState = INITIAL_SINGLE_FINGER_STATE;
-let syntheticActive = false;
 const listeners = new Set<TouchPointerListener>();
 let bridgeInitialized = false;
 let currentHoverEl: Element | null = null;
@@ -202,6 +211,12 @@ function syncHoveredElement(state: Pick<VirtualTouchPointerEvent, 'active' | 'x'
 
 function flushPointerBroadcast() {
   rafScheduled = false;
+  // Low-GPU mode: skip per-touch elementFromPoint layout hit-tests and hover-tilt broadcasts.
+  // Drag-and-drop (ExerciseReorderList) and rest-timer dragging use native PointerEvents directly.
+  if (typeof document !== 'undefined' && document.documentElement.dataset.ambientMotion === 'off') {
+    clearHoveredElement();
+    return;
+  }
   syncHoveredElement(currentState);
   const payload: VirtualTouchPointerEvent = {
     active: currentState.active,
@@ -225,27 +240,13 @@ function scheduleBroadcast(immediate = false) {
   }
 }
 
-/**
- * Emits a synthetic single-finger pointer event (used by the one-shot mobile Sign-In hover hint).
- * Strictly yields whenever a real physical touch is active so user input always wins immediately.
- */
-export function emitSyntheticTouchPointer(ev: VirtualTouchPointerEvent): void {
-  if (currentState.active) {
-    syntheticActive = false;
-    return;
-  }
-  if (!ev.active && !syntheticActive) return;
-  syntheticActive = ev.active;
-  syncHoveredElement(ev);
-  listeners.forEach((fn) => fn(ev));
-}
+// (Removed unused emitSyntheticTouchPointer / syntheticActive state during cleanup.)
 
 export function initTouchHoverBridge(): void {
   if (bridgeInitialized || typeof window === 'undefined') return;
   bridgeInitialized = true;
 
   const onTouchStart = (e: TouchEvent) => {
-    syntheticActive = false;
     const next = reduceSingleFingerTouch(currentState, 'start', readTouchList(e.touches));
     const becameInactive = currentState.active && !next.active;
     currentState = next;
@@ -254,7 +255,6 @@ export function initTouchHoverBridge(): void {
   };
 
   const onTouchMove = (e: TouchEvent) => {
-    syntheticActive = false;
     const next = reduceSingleFingerTouch(currentState, 'move', readTouchList(e.touches));
     const becameInactive = currentState.active && !next.active;
     currentState = next;
@@ -266,7 +266,6 @@ export function initTouchHoverBridge(): void {
   };
 
   const onTouchEnd = (e: TouchEvent) => {
-    syntheticActive = false;
     const next = reduceSingleFingerTouch(currentState, 'end', readTouchList(e.touches));
     const changed = currentState.active !== next.active;
     currentState = next;
@@ -276,7 +275,6 @@ export function initTouchHoverBridge(): void {
   };
 
   const onTouchCancel = () => {
-    syntheticActive = false;
     currentState = reduceSingleFingerTouch(currentState, 'cancel', []);
     scheduleBroadcast(true);
   };

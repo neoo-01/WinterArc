@@ -1,5 +1,15 @@
-/* eslint-disable no-restricted-globals */
-// Push notification & click handler imported by the generated Workbox Service Worker.
+/**
+ * @file public/push-sw.js
+ * Web Push & notification-click handler loaded inside the generated Workbox Service Worker.
+ *
+ * Links:
+ * - Referenced by: `vite.config.ts` via Workbox `workbox.importScripts: ['/push-sw.js']`.
+ * - Triggered by: `server.ts` `/api/push/schedule` jobs sent via Web Push (VAPID)
+ *   from `src/utils/pushNotifications.ts` when a rest timer ends in the background.
+ * - Notification click routes back into `/?tab=workout`, focusing an existing
+ *   client window when available or opening a new window otherwise.
+ * - Invariant: Keep `payload.url.startsWith('/')` check to prevent open redirects.
+ */
 
 self.addEventListener('push', (event) => {
   let payload = {
@@ -52,8 +62,15 @@ self.addEventListener('notificationclick', (event) => {
       : '/';
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
+        if ('navigate' in client && typeof client.url === 'string' && !client.url.includes('tab=workout')) {
+          try {
+            await client.navigate(targetUrl);
+          } catch {
+            // Focus existing client even if navigate is blocked
+          }
+        }
         if ('focus' in client) {
           return client.focus();
         }

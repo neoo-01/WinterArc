@@ -1,5 +1,15 @@
+/**
+ * @file src/components/SignInTouchHint.tsx
+ * Subtle animated touch-glide hint overlaid on mobile SignInScreen to invite users to explore feature tiles.
+ *
+ * Links:
+ * - Imports: src/utils/ambientMotion.ts, src/utils/touchHintPath.ts
+ * - Imported by: src/components/AuthAndOnboarding.tsx
+ * - Note: Uses path sampling helpers from src/utils/touchHintPath.ts and respects low-GPU / reduced motion.
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pointer } from 'lucide-react';
+import { AMBIENT_MOTION_EVENT, getAmbientMotionEnabled } from '../utils/ambientMotion';
 import {
   canLaunchMobileTouchHint,
   sampleCenteredGlideMotion,
@@ -77,6 +87,8 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (!ready || launchedRef.current || dismissedRef.current) return;
+    // Low-GPU mode: skip listeners and launch timer completely (also stops RAF loop below).
+    if (!getAmbientMotionEnabled()) return;
 
     const prefersReducedMotion =
       typeof window.matchMedia === 'function' &&
@@ -174,14 +186,29 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
     };
   }, [ready, clearScheduled, triggerDismiss]);
 
-  // Continuous 60-120Hz GPU-composited harmonic figure-8 glide (zero keyframe stops, zero backdrop blur)
+  // Continuous 60-120Hz GPU-composited harmonic figure-8 glide (zero keyframe stops, zero backdrop blur).
+  // Link: halts immediately in low-GPU mode (AMBIENT_MOTION_EVENT / ambientMotion.ts) or reduced motion.
   const isMotionActive = phase === 'entering' || phase === 'visible' || phase === 'exiting';
   useEffect(() => {
     if (!isMotionActive) return;
+    const isBlocked = () =>
+      !getAmbientMotionEnabled() ||
+      (typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
+    if (isBlocked()) {
+      triggerDismiss();
+      return;
+    }
+
     let rafId = 0;
     const startTs = performance.now();
 
     const applyFrame = (now: number) => {
+      if (isBlocked()) {
+        rafId = 0;
+        triggerDismiss();
+        return;
+      }
       if (!document.hidden) {
         const frame = sampleCenteredGlideMotion(now - startTs);
         const orb = orbRef.current;
@@ -197,12 +224,24 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
       rafId = window.requestAnimationFrame(applyFrame);
     };
 
+    const onAmbientChange = () => {
+      if (isBlocked()) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        triggerDismiss();
+      }
+    };
+
+    window.addEventListener(AMBIENT_MOTION_EVENT, onAmbientChange);
     applyFrame(startTs);
 
     return () => {
+      window.removeEventListener(AMBIENT_MOTION_EVENT, onAmbientChange);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isMotionActive]);
+  }, [isMotionActive, triggerDismiss]);
 
   if (phase === 'idle' || phase === 'done') return null;
 

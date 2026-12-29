@@ -1,3 +1,12 @@
+/**
+ * @file src/components/WinterArcIntro.tsx
+ * Animated startup splash overlay displaying the WinterArc wordmark and GPU progress bar while initial auth/theme hydrate.
+ *
+ * Links:
+ * - Imports: src/utils/previewAuth.ts, src/utils/pwaAutoUpdate.ts, src/utils/sessionKeepAlive.ts
+ * - Imported by: src/AuthGateAndShell.tsx
+ * - Note: Coordinates with pwaAutoUpdate.ts so update reloads happen cleanly before active workout use.
+ */
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {

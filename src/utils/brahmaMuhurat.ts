@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/brahmaMuhurat.ts
+ * Pure time/timer helpers and streak stats for the optional Brahma Muhurat practice inside Naam Jap.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/calculations.ts
+ * - Imported by: src/components/ConsistencyTab.tsx, src/components/NaamJapTab.tsx, src/context/GymDataContext.tsx
+ * - Tests: src/utils/brahmaMuhurat.test.ts
+ * - Note: Persisted field shape matches UserSettings.brahmaMuhurat* and NaamJapDayLog.brahmaMuhurat in firestore.rules.
+ * - CLEANUP (internal-only export; keep code, optional un-export): MIN_BRAHMA_MINUTES, MAX_BRAHMA_MINUTES
+ */
 import type { BrahmaMuhuratStatus, NaamJapDayLog, UserSettings } from '../types';
 import { addDaysToKey, toLocalDateKey } from './calculations';
 

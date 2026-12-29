@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/dayTransition.ts
+ * Pure direction comparison (-1/0/1) and slide offset math for date-switching animations.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/BodyTab.tsx, src/components/DashboardTab.tsx, src/components/DayTransitionStage.tsx, src/components/FoodTab.tsx, src/components/NaamJapTab.tsx, src/components/WaterTab.tsx, src/components/WorkoutTab.tsx
+ * - Tests: src/utils/dayTransition.test.ts
+ * - Note: Used by DayTransitionStage and all day-scoped tabs.
+ */
 export type DayDirection = -1 | 0 | 1;
 
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;

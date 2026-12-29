@@ -1,3 +1,12 @@
+/**
+ * @file src/components/ExerciseReorderList.tsx
+ * Touch- and pointer-friendly drag-to-reorder list for exercises in workouts and day templates.
+ *
+ * Links:
+ * - Imports: src/utils/exerciseReorder.ts
+ * - Imported by: src/components/WorkoutTab.tsx
+ * - Note: Uses pure geometry helpers from src/utils/exerciseReorder.ts (edge auto-scroll + target index math).
+ */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   computeDragTargetIndex,

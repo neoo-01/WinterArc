@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/weightLoading.ts
+ * Barbell plate-per-side <-> total weight math, unit rounding, and barbell-eligibility checks.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/calculations.ts
+ * - Imported by: src/components/WorkoutExerciseCard.tsx, src/components/WorkoutTab.tsx, src/utils/planParser.ts
+ * - Tests: src/utils/weightLoading.test.ts
+ * - Note: Supports loadMode="plates" on WorkoutSet/WorkoutDrop.
+ * - CLEANUP (internal-only export; keep code, optional un-export): DEFAULT_BARBELL_KG, DEFAULT_BARBELL_LBS, roundWeight2
+ */
 import type { Unit, WeightInputMode, WorkoutDrop, WorkoutExercise, WorkoutSet } from '../types';
 import { displayWeightNumber, lbsToKg } from './calculations';
 

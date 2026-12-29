@@ -1,3 +1,12 @@
+/**
+ * @file src/hooks/useOnlineStatus.ts
+ * Lightweight React hook tracking browser network connectivity (`online` / `offline`).
+ *
+ * Links:
+ * - Imports: `react` only.
+ * - Imported by: `src/AuthGateAndShell.tsx` (shows offline indicator/banner state).
+ * - Invariant: SSR-safe fallback returns `true` when `navigator` is undefined.
+ */
 import { useEffect, useState } from 'react';
 
 export function useOnlineStatus() {

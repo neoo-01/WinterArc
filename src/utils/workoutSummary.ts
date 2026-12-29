@@ -1,7 +1,18 @@
+/**
+ * @file src/utils/workoutSummary.ts
+ * Builds structured single- and multi-session summaries for WorkoutSummaryModal and ShareCardModal.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/calculations.ts, src/utils/workoutSessions.ts
+ * - Imported by: src/components/WorkoutSummaryModal.tsx, src/utils/shareCard.ts
+ * - Tests: src/utils/workoutSummary.test.ts
+ * - Note: Pure formatter/aggregator over WorkoutLog/WorkoutSession data.
+ */
 import type { Unit, WorkoutExercise, WorkoutSession, WorkoutSet } from '../types';
 import {
   calculateWorkoutSummary,
   displayWeightNumber,
+  formatCardioSetSummary,
   formatDurationSeconds,
   formatWeight,
   getExerciseLogMode,
@@ -171,11 +182,32 @@ function formatStageForSummary(
  * and AI-ready plain text.
  */
 export function formatSetForSummary(
-  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'drops'>,
+  set: Pick<
+    WorkoutSet,
+    'weightType' | 'weightKg' | 'reps' | 'drops' | 'durationMinutes' | 'distanceKm' | 'incline' | 'calories'
+  >,
   setNumber: number,
   unit: Unit,
   logMode: ExerciseLogMode
 ): SummarySetLine {
+  if (logMode === 'cardio') {
+    const cardioText = formatCardioSetSummary(set, unit);
+    const isEmpty =
+      (Number(set.durationMinutes) || 0) <= 0 &&
+      (Number(set.distanceKm) || 0) <= 0 &&
+      (Number(set.calories) || 0) <= 0 &&
+      (Number(set.reps) || 0) <= 0;
+    return {
+      setNumber,
+      weightLabel: 'Cardio',
+      repsLabel: cardioText,
+      formatted: cardioText,
+      isEmpty,
+      isDropSet: false,
+      dropCount: 0,
+    };
+  }
+
   const reps = Math.max(0, Number(set.reps) || 0);
   const drops = Array.isArray(set.drops) ? set.drops : [];
   const isEmpty = reps <= 0 && drops.every((d) => (Number(d.reps) || 0) <= 0);

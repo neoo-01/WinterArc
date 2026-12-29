@@ -1,6 +1,15 @@
+/**
+ * @file src/components/DashboardTab.tsx
+ * Primary eager-loaded Dashboard tab showing today overview, weekly strip, Wrapped trigger button, quick stats, and pinned focus lifts.
+ *
+ * Links:
+ * - Imports: src/components/DateBar.tsx, src/components/DayTransitionStage.tsx, src/components/PinnedFocusLiftsCard.tsx, src/components/SacredMalaOrb.tsx, src/components/WrappedModal.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/calculations.ts (+6 more)
+ * - Imported by: src/AuthGateAndShell.tsx
+ * - Note: Hosts the Wrapped button in DateBar rightSlot (aligned on the same row as Today on mobile & desktop) opening WrappedModal.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, ArrowRight, Flame } from 'lucide-react';
+import { Check, ArrowRight, Flame, CalendarRange } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import type { TabId } from '../types';
 import {
@@ -42,6 +51,8 @@ import {
   getWeekDayRevealDelay,
 } from '../utils/welcomeFlow';
 import { getDashboardKpiGridColsClass, isTabVisible } from '../utils/tabPreferences';
+import { PinnedFocusLiftsCard } from './PinnedFocusLiftsCard';
+import { WrappedModal } from './WrappedModal';
 
 interface DashboardTabProps {
   selectedDate: string;
@@ -82,9 +93,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     naamJapLogs,
     saveNaamJapDayLog,
     saveWorkout,
+    deleteWorkout,
   } = useGymData();
 
   const todayKey = toLocalDateKey();
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const unit = settings?.unit ?? 'kg';
   const calTarget = settings?.calorieTarget ?? 2700;
   const protTarget = settings?.proteinTarget ?? 104;
@@ -230,13 +243,44 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   );
 
   const streakStats = useMemo(
-    () => calculateGymStreakStats(workouts, todayKey, { restWeekdays }),
-    [workouts, todayKey, restWeekdays]
+    () =>
+      calculateGymStreakStats(workouts, todayKey, {
+        restWeekdays,
+        weeklyTargetDays: plannedDaysCount,
+      }),
+    [workouts, todayKey, restWeekdays, plannedDaysCount]
   );
+
+  const [restUndo, setRestUndo] = useState<{
+    dates: string[];
+    previous: Record<string, (typeof workouts)[string] | undefined>;
+    label: string;
+  } | null>(null);
+  const restUndoTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (restUndoTimerRef.current !== null) window.clearTimeout(restUndoTimerRef.current);
+    };
+  }, []);
+
+  const formatShortDateList = (dates: string[]) => {
+    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const fmt = (d: string) => {
+      const [, m, day] = d.split('-').map(Number);
+      return `${names[(m || 1) - 1]} ${day}`;
+    };
+    if (dates.length === 1) return fmt(dates[0]);
+    if (dates.length === 2) return `${fmt(dates[0])}, ${fmt(dates[1])}`;
+    return `${fmt(dates[0])}–${fmt(dates[dates.length - 1])}`;
+  };
 
   const handleMarkMissedAsRest = useCallback(
     async (dates: string[]) => {
+      if (dates.length === 0) return;
+      const previous: Record<string, (typeof workouts)[string] | undefined> = {};
       for (const d of dates) {
+        previous[d] = workouts[d];
         await saveWorkout({
           date: d,
           status: 'rest',
@@ -246,9 +290,31 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           totalVolumeKg: 0,
         });
       }
+      if (restUndoTimerRef.current !== null) window.clearTimeout(restUndoTimerRef.current);
+      setRestUndo({
+        dates,
+        previous,
+        label: `Marked ${formatShortDateList(dates)} as rest`,
+      });
+      restUndoTimerRef.current = window.setTimeout(() => setRestUndo(null), 6000);
     },
-    [saveWorkout]
+    [saveWorkout, workouts]
   );
+
+  const handleUndoRestMark = useCallback(async () => {
+    if (!restUndo) return;
+    const snap = restUndo;
+    setRestUndo(null);
+    if (restUndoTimerRef.current !== null) window.clearTimeout(restUndoTimerRef.current);
+    for (const d of snap.dates) {
+      const prev = snap.previous[d];
+      if (prev) {
+        await saveWorkout(prev);
+      } else {
+        await deleteWorkout(d);
+      }
+    }
+  }, [deleteWorkout, restUndo, saveWorkout]);
 
   const latestWeight = getLatestWeight(weightLogs, selectedDate);
   const sleepEntries = Object.values(sleepLogs)
@@ -279,7 +345,21 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.dateBar, lowGpuMotion)}
         style={tileWillChange}
       >
-        <DateBar selectedDate={selectedDate} onChangeDate={onChangeDate} />
+        <DateBar
+          selectedDate={selectedDate}
+          onChangeDate={onChangeDate}
+          rightSlot={
+            <button
+              type="button"
+              onClick={() => setWrappedOpen(true)}
+              aria-label="Open training wrapped recap"
+              className="glow-btn h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <CalendarRange className="w-4 h-4 text-[var(--accent-ink)]" strokeWidth={1.7} />
+              <span>Wrapped</span>
+            </button>
+          }
+        />
       </motion.div>
 
       <DayTransitionStage dateKey={selectedDate} direction={dateDirection} className="space-y-6">
@@ -320,6 +400,53 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 {formatWeight(workout.totalVolumeKg, unit)} volume
               </p>
             )}
+            <div className="pt-1.5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('consistency')}
+                aria-label={`Workout streak: ${streakStats.dailyStreak} ${streakStats.dailyStreak === 1 ? 'day' : 'days'}`}
+                className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
+                  streakStats.inGrace
+                    ? 'border-[#C88A2E]/55 bg-[#C88A2E]/10 text-[#C88A2E]'
+                    : streakStats.dailyStreak > 0
+                    ? 'border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent-ink)]'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
+                }`}
+              >
+                <Flame
+                  className={`w-3.5 h-3.5 ${
+                    streakStats.inGrace
+                      ? 'text-[#C88A2E]'
+                      : streakStats.dailyStreak > 0
+                      ? 'text-[var(--accent-ink)]'
+                      : 'text-[var(--muted)]'
+                  }`}
+                  strokeWidth={1.9}
+                />
+                <span>
+                  {streakStats.dailyStreak} {streakStats.dailyStreak === 1 ? 'day' : 'days'}
+                </span>
+              </button>
+
+              {((streakStats.inGrace && streakStats.graceMissingDates.length > 0) ||
+                streakStats.brokenByDates.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleMarkMissedAsRest(
+                      streakStats.inGrace
+                        ? streakStats.graceMissingDates
+                        : streakStats.brokenByDates
+                    )
+                  }
+                  className="h-7 px-2.5 rounded-lg border border-[var(--accent-ink)]/45 bg-[var(--bg)] text-[11px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--surface)] cursor-pointer whitespace-nowrap"
+                >
+                  {streakStats.inGrace
+                    ? `Mark ${formatShortDateList(streakStats.graceMissingDates)} rest`
+                    : `Restore (${formatShortDateList(streakStats.brokenByDates)})`}
+                </button>
+              )}
+            </div>
           </div>
 
           <button
@@ -340,57 +467,28 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </button>
         </motion.section>
 
-        {/* Gym Streak & 5-Days/Week Progress Strip */}
-        <motion.section
-          {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.hero + 0.05, lowGpuMotion)}
-          style={tileWillChange}
-          aria-label={`Workout streak: ${streakStats.dailyStreak} ${streakStats.dailyStreak === 1 ? 'day' : 'days'}`}
-          className={`surface-card border px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3 ${
-            streakStats.inGrace
-              ? 'border-[#C88A2E]/60 bg-[#C88A2E]/6'
-              : streakStats.thisWeekQualified
-              ? 'border-[#6B7F4E]/50'
-              : 'border-[var(--border)]'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => onNavigate('consistency')}
-            className="flex items-center gap-3 min-w-0 cursor-pointer text-left"
-          >
-            <div
-              className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
-                streakStats.inGrace
-                  ? 'bg-[#C88A2E]/15 text-[#C88A2E]'
-                  : streakStats.dailyStreak > 0
-                  ? 'bg-[var(--accent-ink)]/12 text-[var(--accent-ink)]'
-                  : 'bg-[var(--bg)] border border-[var(--border)] text-[var(--muted)]'
-              }`}
+        <AnimatePresence>
+          {restUndo && (
+            <motion.div
+              key="rest-undo-banner"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+              role="status"
+              className="surface-card border border-[var(--accent-ink)]/40 px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
             >
-              <Flame className="w-4 h-4" strokeWidth={1.9} />
-            </div>
-            <span className="text-lg font-semibold tracking-tight text-[var(--text)] tabular-nums leading-none">
-              {streakStats.dailyStreak} {streakStats.dailyStreak === 1 ? 'day' : 'days'}
-            </span>
-          </button>
-
-          {((streakStats.inGrace && streakStats.graceMissingDates.length > 0) ||
-            streakStats.brokenByDates.length > 0) && (
-            <button
-              type="button"
-              onClick={() =>
-                void handleMarkMissedAsRest(
-                  streakStats.inGrace
-                    ? streakStats.graceMissingDates
-                    : streakStats.brokenByDates
-                )
-              }
-              className="h-8 px-3 rounded-lg border border-[var(--accent-ink)]/45 bg-[var(--bg)] text-[11px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--surface)] cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {streakStats.inGrace ? 'Mark rest' : 'Restore streak'}
-            </button>
+              <span className="text-[var(--text)] font-medium">{restUndo.label}</span>
+              <button
+                type="button"
+                onClick={() => void handleUndoRestMark()}
+                className="h-7 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] font-semibold text-[var(--accent-ink)] hover:border-[var(--accent-ink)] cursor-pointer"
+              >
+                Undo
+              </button>
+            </motion.div>
           )}
-        </motion.section>
+        </AnimatePresence>
 
         {/* Compact KPI Cards: only shown for enabled trackers */}
         {visibleKpiKeys.length > 0 && (
@@ -612,12 +710,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         )}
 
         {/* Week Strip + Conditional Naam Jap Mini-Sanctuary (only for opted-in users) */}
-        <div className={naamJapEnabled ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch' : ''}>
+        <div className={naamJapEnabled ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : ''}>
           <motion.section
             {...getTileRevealMotion(welcomeRevealActive, WELCOME_REVEAL_DELAYS.weekStrip, lowGpuMotion)}
             style={tileWillChange}
             className={`surface-card border border-[var(--border)] p-5 space-y-4 ${
-              naamJapEnabled ? 'lg:col-span-7 flex flex-col justify-between' : ''
+              naamJapEnabled ? 'lg:col-span-7' : ''
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -831,6 +929,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         )}
       </div>
 
+      {/* Pinned Focus Lifts */}
+      <PinnedFocusLiftsCard
+        uid={user?.uid || 'guest'}
+        workoutsByDate={workouts}
+        unit={unit}
+        onOpenMilestones={() => onNavigate('milestones')}
+      />
+
       {/* Latest Body Weight and Last Night's Sleep (only when Body tracker is enabled) */}
       {bodyEnabled && (
         <motion.section
@@ -853,6 +959,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </motion.section>
       )}
       </DayTransitionStage>
+
+      <WrappedModal
+        open={wrappedOpen}
+        onClose={() => setWrappedOpen(false)}
+        workouts={workouts}
+        unit={unit}
+        accentHex={settings?.accentHex}
+      />
     </div>
   );
 };

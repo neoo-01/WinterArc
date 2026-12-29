@@ -1,3 +1,13 @@
+/**
+ * @file src/data/defaultExercises.ts
+ * Built-in default exercise library, 7-day split templates, and default water bottle presets seeded for new accounts.
+ *
+ * Links:
+ * - Imports: src/types.ts
+ * - Imported by: src/context/GymDataContext.tsx
+ * - Tests: src/data/seedCheck.test.ts, src/utils/search.test.ts
+ * - Note: Seeded by GymDataContext.createInitialSeedBundle(). Covered by src/data/seedCheck.test.ts.
+ */
 import type { BottlePreset, DayTemplate, ExerciseItem } from '../types';
 
 export type SeedExercise = Omit<ExerciseItem, 'uid'>;

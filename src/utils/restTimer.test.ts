@@ -6,7 +6,6 @@ import {
   clampRestSeconds,
   computeRemainingMs,
   computeRestProgress,
-  formatPresetLabel,
   formatRestClock,
   parseStoredRestTimerSnapshot,
   pauseRestTimerState,
@@ -30,10 +29,6 @@ describe('restTimer utilities', () => {
     assert.equal(formatRestClock(0), '0:00');
     assert.equal(formatRestClock(-4), '0:00');
     assert.equal(formatRestClock(60.2), '1:01');
-    assert.equal(formatPresetLabel(60), '1m');
-    assert.equal(formatPresetLabel(90), '90s');
-    assert.equal(formatPresetLabel(120), '2m');
-    assert.equal(formatPresetLabel(180), '3m');
   });
 
   it('tracks accurate timestamp-based countdown across background pauses without drift', () => {
@@ -115,11 +110,17 @@ describe('restTimer utilities', () => {
     assert.equal(resolveVerticalDragPresetIndex(0, -76, 3), 1);
     assert.equal(resolveVerticalDragPresetIndex(0, -124, 3), 2);
     assert.equal(resolveVerticalDragPresetIndex(0, -180, 3), 2);
+    // 4-preset stack (1:00, 1:30, 2:00, 3:00)
+    assert.equal(resolveVerticalDragPresetIndex(0, -28, 4), 0);
+    assert.equal(resolveVerticalDragPresetIndex(0, -76, 4), 1);
+    assert.equal(resolveVerticalDragPresetIndex(0, -124, 4), 2);
+    assert.equal(resolveVerticalDragPresetIndex(0, -172, 4), 3);
+    assert.equal(resolveVerticalDragPresetIndex(0, -240, 4), 3);
     // Cancel when dragged too far sideways, downward, or past the top
-    assert.equal(resolveVerticalDragPresetIndex(-140, -80, 3), null);
-    assert.equal(resolveVerticalDragPresetIndex(140, -80, 3), null);
-    assert.equal(resolveVerticalDragPresetIndex(0, 48, 3), null);
-    assert.equal(resolveVerticalDragPresetIndex(0, -280, 3), null);
+    assert.equal(resolveVerticalDragPresetIndex(-140, -80, 4), null);
+    assert.equal(resolveVerticalDragPresetIndex(140, -80, 4), null);
+    assert.equal(resolveVerticalDragPresetIndex(0, 48, 4), null);
+    assert.equal(resolveVerticalDragPresetIndex(0, -340, 4), null);
     assert.equal(resolveVerticalDragPresetIndex(0, -80, 0), null);
   });
 });

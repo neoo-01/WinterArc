@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/welcomeFlow.ts
+ * Deterministic onboarding step resolver and reveal-phase animation timing choreography.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/DashboardTab.tsx, src/components/WelcomeRevealStage.tsx, src/context/GymDataContext.tsx
+ * - Tests: src/utils/welcomeFlow.test.ts
+ * - Note: Controls sequence: SignIn -> Onboarding -> ThemeOnboarding -> TabSetup -> AmbientMotionOptIn -> Workspace.
+ * - CLEANUP (internal-only export; keep code, optional un-export): THEME_ONBOARDING_USER_KEY_PREFIX, THEME_ONBOARDING_FALLBACK_KEY, getThemeOnboardingUserStorageKey
+ */
 import type { MotionProps } from 'motion/react';
 
 export const THEME_ONBOARDING_USER_KEY_PREFIX = 'winterarc_theme_onboarding_v1:';

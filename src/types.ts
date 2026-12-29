@@ -1,3 +1,29 @@
+/**
+ * @file src/types.ts
+ * Central TypeScript domain schema for WinterArc.
+ *
+ * Role:
+ * Defines all persisted document shapes, UI enum unions, navigation tab IDs,
+ * and JSON backup format shared across state management, Firestore writes,
+ * components, pure utility modules, and unit tests.
+ *
+ * Links:
+ * - Imported by: 41 runtime modules and 13 test suites (highest fan-in file in repo).
+ * - MUST STAY IN SYNC with `firestore.rules` `hasOnly()` allowlists whenever
+ *   fields are added, renamed, or removed on any persisted interface:
+ *   UserProfile, UserSettings, ExerciseItem, DayTemplate, WorkoutLog (and
+ *   WorkoutSession/WorkoutExercise/WorkoutSet/WorkoutDrop), FoodItem, FoodDayLog,
+ *   BottlePreset, WaterDayLog, SleepLog, WeightLog, NaamJapDayLog.
+ * - Imports: none (leaf type module).
+ *
+ * Cleanup note:
+ * Keep every exported type here aligned with `src/context/GymDataContext.tsx`
+ * sanitizers and `firestore.rules` before deleting any optional field.
+ */
+
+// ---------------------------------------------------------------------------
+// Core scalar unions & visual/theme preferences
+// ---------------------------------------------------------------------------
 export type Goal = 'muscle_gain' | 'maintain' | 'fat_loss';
 export type Sex = 'male' | 'female';
 export type Unit = 'kg' | 'lbs';
@@ -47,6 +73,7 @@ export type UiGlowPreset =
   | 'pearl'
   | 'off';
 
+// Navigation tab IDs shared with AuthGateAndShell, CustomizeTab, and tabPreferences.
 export type TabId =
   | 'dashboard'
   | 'workout'
@@ -61,6 +88,9 @@ export type TabId =
 export type HideableCoreTabId = 'food' | 'water' | 'body' | 'milestones' | 'consistency';
 export type CustomizableTabId = HideableCoreTabId | 'naamjap';
 
+// ---------------------------------------------------------------------------
+// User profile & settings (Firestore: `profiles/{uid}`, `settings/{uid}`)
+// ---------------------------------------------------------------------------
 export interface UserProfile {
   uid: string;
   heightCm: number;
@@ -97,6 +127,9 @@ export interface UserSettings {
   updatedAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Training library, split templates & workout logs
+// ---------------------------------------------------------------------------
 export interface ExerciseItem {
   id: string;
   uid: string;
@@ -139,6 +172,10 @@ export interface WorkoutSet {
   perSideKg?: number;
   barWeightKg?: number;
   drops?: WorkoutDrop[];
+  durationMinutes?: number;
+  distanceKm?: number;
+  incline?: number;
+  calories?: number;
 }
 
 export interface WorkoutExercise {
@@ -177,6 +214,9 @@ export interface WorkoutLog {
   updatedAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Nutrition, hydration, body & sleep logs
+// ---------------------------------------------------------------------------
 export interface FoodItem {
   id: string;
   uid: string;
@@ -243,6 +283,9 @@ export interface WeightLog {
   updatedAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Optional Naam Jap tracker logs
+// ---------------------------------------------------------------------------
 export interface NaamJapEntry {
   id: string;
   malas: number;
@@ -263,6 +306,9 @@ export interface NaamJapDayLog {
   updatedAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Portable JSON backup envelope (exportBackupJson / importBackupJson)
+// ---------------------------------------------------------------------------
 export interface GymLogBackup {
   version: number;
   exportedAt: string;

@@ -1,3 +1,15 @@
+/**
+ * Vite build & PWA configuration for WinterArc.
+ *
+ * Key links (do not break during code cleaning):
+ * - Injects `__APP_ICON_VERSION__` (SHA-256 hash of `public/` icon files) for cache-busted icons.
+ * - Configures `vite-plugin-pwa` in `prompt` mode (`skipWaiting: false`) so active workouts
+ *   never auto-reload mid-set; `src/main.tsx` listens for `onNeedRefresh` and dispatches
+ *   `winterarc:sw-update-ready` to the app shell.
+ * - Workbox `importScripts: ['/push-sw.js']` bundles push handling from `public/push-sw.js`.
+ * - Custom `copy-unbundled-src-assets` plugin copies `src/assets` into `dist/src/assets` on build.
+ * - Dev HMR respects `DISABLE_HMR=true` inside the AI Studio preview environment.
+ */
 import crypto from 'crypto';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -112,6 +124,23 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      // Split heavy vendor libraries into long-lived cacheable chunks so updates to app code
+      // (WorkoutTab, GymDataContext, BodyTab) never force users to re-download Firebase/Recharts/Motion.
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
+            // (Removed vendor-recharts chunk after replacing Recharts in BodyTab.tsx with zero-dep SVG.)
+            if (id.includes('/motion/') || id.includes('/framer-motion/')) return 'vendor-motion';
+            if (id.includes('/lucide-react/')) return 'vendor-icons';
+            if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react';
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

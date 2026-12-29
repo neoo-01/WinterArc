@@ -1,3 +1,12 @@
+/**
+ * @file src/components/NaamJapTab.tsx
+ * Lazy-loaded optional Naam Jap tracker with luminous mala orb, tap/quick-add logging, Brahma Muhurat timer, and mantra picker.
+ *
+ * Links:
+ * - Imports: src/components/BrahmaSunIcon.tsx, src/components/DateBar.tsx, src/components/DayTransitionStage.tsx, src/components/NaamSelectionModal.tsx, src/components/SacredMalaOrb.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/brahmaMuhurat.ts (+3 more)
+ * - Imported by: src/AuthGateAndShell.tsx [dynamic]
+ * - Note: Loaded dynamically by AuthGateAndShell when enabled in UserSettings.naamJapEnabled.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Pause, Pencil, Play, RotateCcw, Undo2 } from 'lucide-react';

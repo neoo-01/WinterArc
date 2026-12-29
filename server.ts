@@ -1,3 +1,20 @@
+/**
+ * Express entry point for WinterArc (`npm run dev` via tsx, `npm start` in production).
+ *
+ * Responsibilities:
+ * - In development (`NODE_ENV !== 'production'`), mounts Vite as middleware for SPA serving.
+ * - In production, serves `dist/` with long-lived immutable caching on hashed assets and
+ *   SPA fallback rules imported from `src/utils/pwaAutoUpdate.ts`.
+ * - Exposes Web Push notification endpoints (`/api/push/vapid-public-key`, `/subscribe`,
+ *   `/test`, `/schedule`, `/cancel`) used by `src/utils/pushNotifications.ts` and delivered
+ *   to `public/push-sw.js`.
+ * - Persists VAPID keys and push subscriptions in `.runtime/` so restarts keep devices subscribed.
+ *
+ * CRITICAL FOR CODE CLEANING:
+ * - `getStaticCacheControl` and `shouldServeSpaFallback` in `src/utils/pwaAutoUpdate.ts` ARE
+ *   actively used here even though `src/` alone does not import them.
+ * - All endpoints enforce strict push-host allowlisting (`ALLOWED_PUSH_HOST_PATTERNS`).
+ */
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,12 +28,57 @@ const __dirname = path.dirname(__filename);
 const isProd = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT) || 3000;
 
-// VAPID keys: prefer configured server environment variables, otherwise generate an in-memory pair
-// so scheduled push notifications work immediately in preview/development without manual setup.
-const envPublic = process.env.VAPID_PUBLIC_KEY?.trim() || '';
-const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim() || '';
-const vapidKeys =
-  envPublic && envPrivate ? { publicKey: envPublic, privateKey: envPrivate } : webpush.generateVAPIDKeys();
+const RUNTIME_DIR = path.resolve(__dirname, '.runtime');
+const VAPID_FILE = path.join(RUNTIME_DIR, 'vapid-keys.json');
+const SUBS_FILE = path.join(RUNTIME_DIR, 'push-subs.json');
+
+function ensureRuntimeDir() {
+  try {
+    if (!fs.existsSync(RUNTIME_DIR)) {
+      fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+    }
+  } catch {
+    // Non-fatal: fall back to in-memory only
+  }
+}
+
+function loadOrCreateVapidKeys(): { publicKey: string; privateKey: string } {
+  const envPublic = process.env.VAPID_PUBLIC_KEY?.trim() || '';
+  const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim() || '';
+  if (envPublic && envPrivate) {
+    return { publicKey: envPublic, privateKey: envPrivate };
+  }
+  try {
+    if (fs.existsSync(VAPID_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8')) as {
+        publicKey?: unknown;
+        privateKey?: unknown;
+      };
+      if (
+        typeof parsed.publicKey === 'string' &&
+        parsed.publicKey.length > 20 &&
+        typeof parsed.privateKey === 'string' &&
+        parsed.privateKey.length > 20
+      ) {
+        return { publicKey: parsed.publicKey, privateKey: parsed.privateKey };
+      }
+    }
+  } catch {
+    // Re-generate below if corrupt
+  }
+  const generated = webpush.generateVAPIDKeys();
+  ensureRuntimeDir();
+  try {
+    fs.writeFileSync(VAPID_FILE, JSON.stringify(generated, null, 2), { mode: 0o600 });
+  } catch {
+    // Non-fatal
+  }
+  return generated;
+}
+
+// VAPID keys: prefer configured env vars, otherwise persist a generated pair in .runtime/
+// so restarts keep existing mobile/desktop push subscriptions valid.
+const vapidKeys = loadOrCreateVapidKeys();
 const vapidSubject = process.env.VAPID_SUBJECT?.trim() || 'mailto:notifications@winterarc.app';
 
 webpush.setVapidDetails(vapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
@@ -57,6 +119,40 @@ function isValidSubscriptionPayload(raw: unknown): raw is PushSubscription {
 
 const subscriptions = new Map<string, PushSubscription>();
 const scheduledTimers = new Map<string, { handle: ReturnType<typeof setTimeout>; timerId: string; fireAtMs: number }>();
+let persistSubsTimer: ReturnType<typeof setTimeout> | null = null;
+
+function loadPersistedSubscriptions() {
+  try {
+    if (!fs.existsSync(SUBS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(SUBS_FILE, 'utf8'));
+    if (!Array.isArray(raw)) return;
+    for (const item of raw.slice(0, 500)) {
+      if (isValidSubscriptionPayload(item)) {
+        subscriptions.set(item.endpoint, {
+          endpoint: item.endpoint,
+          keys: { p256dh: item.keys.p256dh, auth: item.keys.auth },
+        });
+      }
+    }
+  } catch {
+    // Ignore corrupt file
+  }
+}
+
+function schedulePersistSubscriptions() {
+  if (persistSubsTimer) return;
+  persistSubsTimer = setTimeout(() => {
+    persistSubsTimer = null;
+    ensureRuntimeDir();
+    try {
+      fs.writeFileSync(SUBS_FILE, JSON.stringify(Array.from(subscriptions.values())), { mode: 0o600 });
+    } catch {
+      // Non-fatal
+    }
+  }, 400);
+}
+
+loadPersistedSubscriptions();
 
 function clearScheduledForEndpoint(endpoint: string) {
   const existing = scheduledTimers.get(endpoint);
@@ -92,7 +188,44 @@ function createApp() {
       endpoint: sub.endpoint,
       keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
     });
+    schedulePersistSubscriptions();
     res.json({ ok: true });
+  });
+
+  app.post('/api/push/test', async (req, res) => {
+    const endpoint = req.body?.endpoint;
+    if (!isValidPushEndpoint(endpoint)) {
+      res.status(400).json({ error: 'Invalid endpoint.' });
+      return;
+    }
+    const sub = subscriptions.get(endpoint);
+    if (!sub) {
+      res.status(404).json({ error: 'Subscription not registered.' });
+      return;
+    }
+    try {
+      await webpush.sendNotification(
+        sub,
+        JSON.stringify({
+          title: 'WinterArc alerts active',
+          body: 'Rest timer notifications are working on this device.',
+          tag: 'winterarc-rest-timer-test',
+          url: '/?tab=workout',
+        }),
+        { TTL: 60, urgency: 'high' }
+      );
+      res.json({ ok: true });
+    } catch (err: unknown) {
+      const statusCode =
+        typeof err === 'object' && err !== null && 'statusCode' in err
+          ? Number((err as { statusCode?: unknown }).statusCode)
+          : 0;
+      if (statusCode === 404 || statusCode === 410) {
+        subscriptions.delete(endpoint);
+        schedulePersistSubscriptions();
+      }
+      res.status(502).json({ error: 'Push delivery failed.', statusCode });
+    }
   });
 
   app.post('/api/push/schedule', (req, res) => {
@@ -151,6 +284,7 @@ function createApp() {
             : 0;
         if (statusCode === 404 || statusCode === 410) {
           subscriptions.delete(endpoint);
+          schedulePersistSubscriptions();
         }
       }
     }, durationSeconds * 1000);

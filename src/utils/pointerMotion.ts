@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/pointerMotion.ts
+ * Pure 3D card tilt, magnetic offset, wind/snowflake particle kinematics, and pointer velocity math.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/AuthAndOnboarding.tsx, src/components/InteractiveTiltCard.tsx, src/components/WelcomeAmbientCanvas.tsx, src/components/WelcomeFeatureShowcase.tsx
+ * - Tests: src/utils/pointerMotion.test.ts
+ * - Note: Powers InteractiveTiltCard and WelcomeAmbientCanvas.
+ */
 export interface PointerVec2 {
   x: number;
   y: number;

@@ -1,3 +1,12 @@
+/**
+ * @file src/components/WorkoutRestTimer.tsx
+ * Draggable floating rest timer dock with presets (1:00, 1:30, 2:00, 3:00), audible Web Audio alert presets, wake-lock-safe countdown, and background Web Push scheduling.
+ *
+ * Links:
+ * - Imports: src/components/InteractiveTiltCard.tsx, src/utils/modalMotion.ts, src/utils/pushNotifications.ts, src/utils/restAlertSounds.ts, src/utils/restTimer.ts
+ * - Imported by: src/components/WorkoutTab.tsx
+ * - Note: Links to restTimer.ts, restAlertSounds.ts, and pushNotifications.ts (/api/push/schedule in server.ts).
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
@@ -36,9 +45,17 @@ import {
   ensurePushSubscription,
   getNotificationPermissionState,
   scheduleRestPushAlert,
+  sendTestPushNotification,
   showLocalRestNotification,
   type PushSupportState,
 } from '../utils/pushNotifications';
+import {
+  DEFAULT_REST_SOUND_PRESET,
+  REST_SOUND_OPTIONS,
+  playRestAlertSound,
+  resolveRestSoundPreset,
+  type RestSoundPreset,
+} from '../utils/restAlertSounds';
 
 const PREFS_KEY = 'winterarc_rest_timer_prefs_v2';
 const ACTIVE_STATE_KEY = 'winterarc_rest_timer_active_v1';
@@ -69,21 +86,31 @@ function writeStoredActiveState(snapshot: RestTimerSnapshot | null) {
 interface StoredRestPrefs {
   soundEnabled: boolean;
   notificationsEnabled: boolean;
+  soundPreset: RestSoundPreset;
 }
 
 function readStoredPrefs(): StoredRestPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) {
-      return { soundEnabled: true, notificationsEnabled: true };
+      return {
+        soundEnabled: true,
+        notificationsEnabled: true,
+        soundPreset: DEFAULT_REST_SOUND_PRESET,
+      };
     }
     const parsed = JSON.parse(raw) as Partial<StoredRestPrefs>;
     return {
       soundEnabled: parsed.soundEnabled !== false,
       notificationsEnabled: parsed.notificationsEnabled !== false,
+      soundPreset: resolveRestSoundPreset(parsed.soundPreset),
     };
   } catch {
-    return { soundEnabled: true, notificationsEnabled: true };
+    return {
+      soundEnabled: true,
+      notificationsEnabled: true,
+      soundPreset: DEFAULT_REST_SOUND_PRESET,
+    };
   }
 }
 
@@ -123,37 +150,11 @@ function unlockRestAudioContext() {
   }
 }
 
-function playRestCompleteChime() {
+function playRestCompleteChime(preset: RestSoundPreset) {
   try {
     const ctx = getOrCreateAudioContext();
     if (!ctx) return;
-
-    const scheduleNotes = () => {
-      const now = ctx.currentTime;
-      const playTone = (freq: number, startOffset: number, duration: number, peakGain: number) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + startOffset);
-        gain.gain.setValueAtTime(0.0001, now + startOffset);
-        gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + startOffset);
-        osc.stop(now + startOffset + duration + 0.02);
-      };
-
-      playTone(880, 0, 0.22, 0.14);
-      playTone(1318.5, 0.16, 0.34, 0.16);
-      playTone(1760, 0.36, 0.42, 0.14);
-    };
-
-    if (ctx.state === 'suspended') {
-      void ctx.resume().then(scheduleNotes).catch(() => {});
-    } else {
-      scheduleNotes();
-    }
+    playRestAlertSound(ctx, preset);
   } catch {
     // Audio playback unavailable
   }
@@ -204,6 +205,8 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
   const [dragSelectedIdx, setDragSelectedIdx] = useState<number | null>(null);
   const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
   const [alertNotice, setAlertNotice] = useState<string | null>(null);
+  const [soundPanelOpen, setSoundPanelOpen] = useState(false);
+  const [testingAlert, setTestingAlert] = useState(false);
 
   const barRef = useRef<HTMLDivElement | null>(null);
   const dockWrapRef = useRef<HTMLDivElement | null>(null);
@@ -317,7 +320,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     setPushPermission(res.permission);
     if (res.ok && res.permission === 'granted') {
       updatePrefs({ notificationsEnabled: true });
-      showNotice(res.endpoint ? 'Push alerts enabled' : 'Browser alerts enabled');
+      showNotice(res.endpoint ? 'Push alerts enabled' : res.error || 'Browser alerts enabled');
       const cur = snapshotRef.current;
       if (cur?.running) {
         const remSec = Math.ceil(computeRemainingMs(cur, Date.now()) / 1000);
@@ -330,9 +333,31 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
     } else if (res.permission === 'denied') {
       showNotice('Notifications blocked in browser settings');
     } else {
-      showNotice('Notifications unavailable on this browser');
+      showNotice(res.error || 'Notifications unavailable on this browser');
     }
   }, [prefs.notificationsEnabled, pushPermission, showNotice, updatePrefs]);
+
+  const handleSelectSoundPreset = useCallback(
+    (preset: RestSoundPreset) => {
+      unlockRestAudioContext();
+      updatePrefs({ soundEnabled: true, soundPreset: preset });
+      playRestCompleteChime(preset);
+      gentleHaptic(18);
+    },
+    [updatePrefs]
+  );
+
+  const handleTestPushAlert = useCallback(async () => {
+    if (testingAlert) return;
+    setTestingAlert(true);
+    try {
+      const res = await sendTestPushNotification();
+      setPushPermission(getNotificationPermissionState());
+      showNotice(res.message);
+    } finally {
+      setTestingAlert(false);
+    }
+  }, [showNotice, testingAlert]);
 
   const startTimer = useCallback(
     (seconds: number) => {
@@ -407,7 +432,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
           prev ? { ...prev, running: false, endTimeMs: null, pausedRemainingMs: 0 } : prev
         );
         if (prefs.soundEnabled) {
-          playRestCompleteChime();
+          playRestCompleteChime(prefs.soundPreset);
         }
         gentleHaptic(220);
         // Fire local SW notification as fallback if page is hidden and server push wasn't scheduled
@@ -434,7 +459,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
       window.removeEventListener('pageshow', tick);
       window.removeEventListener('focus', tick);
     };
-  }, [snapshot, prefs.soundEnabled, prefs.notificationsEnabled]);
+  }, [snapshot, prefs.soundEnabled, prefs.soundPreset, prefs.notificationsEnabled]);
 
   const handleTogglePause = () => {
     if (!snapshot) return;
@@ -769,13 +794,13 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
                   </button>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-4 gap-1.5">
                   {REST_PRESET_SECONDS.map((sec) => (
                     <button
                       key={sec}
                       type="button"
                       onClick={() => startTimer(sec)}
-                      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs font-semibold tabular-nums text-[var(--text)] hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
+                      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-semibold tabular-nums text-[var(--text)] hover:border-[var(--accent-ink)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
                     >
                       {formatTimerOptionLabel(sec)}
                     </button>
@@ -854,7 +879,7 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
             ? completed
               ? 'Rest timer finished — open quick controls'
               : `Rest timer ${formatRestClock(remainingSec)} — open quick controls`
-            : 'Open rest timer options (1:30, 2:00, 3:00)'
+            : 'Open rest timer options (1:00, 1:30, 2:00, 3:00)'
         }
         aria-expanded={isActive ? quickMenuOpen : pickerOpen}
         title="Tap to pick rest, or hold 0.5s & slide up"
@@ -1054,21 +1079,102 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
                 </button>
                 <button
                   type="button"
-                  onClick={() => updatePrefs({ soundEnabled: !prefs.soundEnabled })}
-                  aria-label={prefs.soundEnabled ? 'Mute rest chime' : 'Enable rest chime'}
-                  title={prefs.soundEnabled ? 'Chime on' : 'Chime muted'}
-                  className="h-7 w-7 rounded-lg border border-[var(--border)] bg-[var(--bg)] flex items-center justify-center text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                  data-rest-sound-toggle="true"
+                  onClick={() => setSoundPanelOpen((v) => !v)}
+                  aria-expanded={soundPanelOpen}
+                  aria-label="Rest timer sound options"
+                  title="Choose rest alert sound"
+                  className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    soundPanelOpen
+                      ? 'border-[var(--accent-ink)] bg-[var(--bg)] text-[var(--accent-ink)]'
+                      : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]'
+                  }`}
                 >
                   {prefs.soundEnabled ? (
                     <Volume2 className="w-3.5 h-3.5" strokeWidth={1.7} />
                   ) : (
                     <VolumeX className="w-3.5 h-3.5" strokeWidth={1.7} />
                   )}
+                  <span>
+                    {prefs.soundEnabled
+                      ? REST_SOUND_OPTIONS.find((o) => o.id === prefs.soundPreset)?.shortLabel || 'Sound'
+                      : 'Muted'}
+                  </span>
                 </button>
               </>
             )}
           </div>
         </div>
+
+        <AnimatePresence>
+          {soundPanelOpen && (
+            <motion.div
+              key="rest-sound-panel"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.16 }}
+              className="overflow-hidden"
+            >
+              <div className="pt-2.5 border-t border-[var(--border)]/70 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[var(--muted)]">
+                    Alert sound (cuts through music)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updatePrefs({ soundEnabled: !prefs.soundEnabled })}
+                    className="text-[11px] font-medium text-[var(--accent-ink)] hover:underline cursor-pointer"
+                  >
+                    {prefs.soundEnabled ? 'Mute' : 'Unmute'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {REST_SOUND_OPTIONS.map((opt) => {
+                    const selected = prefs.soundEnabled && prefs.soundPreset === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-rest-sound-preset={opt.id}
+                        onClick={() => handleSelectSoundPreset(opt.id)}
+                        className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                          selected
+                            ? 'border-transparent accent-fill text-[var(--accent-fg)]'
+                            : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text)] hover:border-[var(--accent-ink)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlockRestAudioContext();
+                      playRestCompleteChime(prefs.soundPreset);
+                    }}
+                    className="h-8 px-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" strokeWidth={1.7} />
+                    <span>Test sound</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={testingAlert}
+                    onClick={() => void handleTestPushAlert()}
+                    className="h-8 px-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Bell className="w-3.5 h-3.5" strokeWidth={1.7} />
+                    <span>{testingAlert ? 'Sending…' : 'Test notification'}</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {alertNotice && (
           <div className="text-[11px] text-[var(--muted)]">{alertNotice}</div>
@@ -1114,15 +1220,18 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
                 </button>
                 <button
                   type="button"
-                  onClick={() => updatePrefs({ soundEnabled: !prefs.soundEnabled })}
-                  aria-label={prefs.soundEnabled ? 'Mute rest chime' : 'Enable rest chime'}
-                  className="hover:text-[var(--text)] cursor-pointer inline-flex items-center"
+                  onClick={() => setSoundPanelOpen((v) => !v)}
+                  aria-label="Rest timer sound options"
+                  className="hover:text-[var(--text)] cursor-pointer inline-flex items-center gap-1"
                 >
                   {prefs.soundEnabled ? (
                     <Volume2 className="w-3 h-3" strokeWidth={1.7} />
                   ) : (
                     <VolumeX className="w-3 h-3" strokeWidth={1.7} />
                   )}
+                  <span className="hidden sm:inline">
+                    {REST_SOUND_OPTIONS.find((o) => o.id === prefs.soundPreset)?.shortLabel || 'Sound'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1202,17 +1311,18 @@ export const WorkoutRestTimer: React.FC<WorkoutRestTimerProps> = ({ trigger }) =
           document.body
         )}
 
-      {/* Dock-mounted Floating Quick Rest Timer button */}
-      {dockSlot
-        ? createPortal(floatingQuickButton, dockSlot)
-        : typeof document !== 'undefined'
-        ? createPortal(
-            <div className="fixed right-4 bottom-[calc(11.25rem+env(safe-area-inset-bottom))] md:bottom-[7.5rem] z-[45]">
-              {floatingQuickButton}
-            </div>,
-            document.body
-          )
-        : null}
+      {/* Dock-mounted Floating Quick Rest Timer button (hidden while inline bar is visible & idle to avoid duplicate controls) */}
+      {(!isBarVisible || isActive || pickerOpen || dragActive || quickMenuOpen) &&
+        (dockSlot
+          ? createPortal(floatingQuickButton, dockSlot)
+          : typeof document !== 'undefined'
+          ? createPortal(
+              <div className="fixed right-4 bottom-[calc(11.25rem+env(safe-area-inset-bottom))] md:bottom-[7.5rem] z-[40]">
+                {floatingQuickButton}
+              </div>,
+              document.body
+            )
+          : null)}
     </>
   );
 };

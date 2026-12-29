@@ -1,3 +1,12 @@
+/**
+ * @file src/components/DayTransitionStage.tsx
+ * Direction-aware slide transition wrapper for switching dates inside day-scoped tabs.
+ *
+ * Links:
+ * - Imports: src/utils/dayTransition.ts
+ * - Imported by: src/components/BodyTab.tsx, src/components/DashboardTab.tsx, src/components/FoodTab.tsx, src/components/NaamJapTab.tsx, src/components/WaterTab.tsx, src/components/WorkoutTab.tsx
+ * - Note: Paired with DateBar and compareDateDirection/getDaySlideOffsets from src/utils/dayTransition.ts.
+ */
 import React from 'react';
 import { motion } from 'motion/react';
 import { getDaySlideOffsets, type DayDirection } from '../utils/dayTransition';

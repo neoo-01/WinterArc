@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/exerciseSwap.ts
+ * Pure helpers to swap an exercise inside a workout day while preserving compatible set structure.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/calculations.ts
+ * - Imported by: src/components/WorkoutTab.tsx
+ * - Tests: src/utils/exerciseSwap.test.ts
+ * - Note: Used by WorkoutTab.
+ */
 import type { ExerciseItem, WorkoutExercise, WorkoutSet } from '../types';
 import { getExerciseLogMode, type PriorExerciseStats } from './calculations';
 

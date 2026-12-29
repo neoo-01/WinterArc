@@ -1,3 +1,12 @@
+/**
+ * @file src/components/WelcomeAmbientCanvas.tsx
+ * Full-viewport HTML5 canvas rendering ambient snowfall & winter sky particles behind SignInScreen.
+ *
+ * Links:
+ * - Imports: src/utils/ambientMotion.ts, src/utils/pointerMotion.ts, src/utils/touchPointer.ts
+ * - Imported by: src/components/AuthAndOnboarding.tsx
+ * - Note: Respects prefers-reduced-motion and ambientMotion.ts preference; pauses when hidden.
+ */
 import React, { useEffect, useRef } from 'react';
 import { AMBIENT_MOTION_EVENT, getAmbientMotionEnabled } from '../utils/ambientMotion';
 import {
@@ -251,8 +260,11 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       };
     };
 
-    let visuals = resolveVisuals();
+    let ambientEnabled = getAmbientMotionEnabled();
+    // Lazy-allocated: in low-GPU mode we do NOT allocate 5 offscreen sprite canvases or 112 particles at all.
+    let visuals: ReturnType<typeof resolveVisuals> | null = null;
     const themeObs = new MutationObserver(() => {
+      if (reducedMotion || !ambientEnabled) return;
       visuals = resolveVisuals();
     });
     themeObs.observe(document.documentElement, {
@@ -261,9 +273,10 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     });
 
     const getTargetCount = (w: number) => (w < 640 ? Math.min(54, particleCount) : particleCount);
-    let particles: AmbientParticle[] = createAmbientParticles(getTargetCount(width), width, height);
+    let particles: AmbientParticle[] = [];
 
     const resize = () => {
+      if (reducedMotion || !ambientEnabled) return;
       const rect = canvas.getBoundingClientRect();
       width = Math.max(1, Math.round(rect.width || window.innerWidth));
       height = Math.max(1, Math.round(rect.height || window.innerHeight));
@@ -276,7 +289,10 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
         particles = createAmbientParticles(nextCount, width, height);
       }
     };
-    resize();
+    if (ambientEnabled && !reducedMotion) {
+      visuals = resolveVisuals();
+      resize();
+    }
 
     const pointerTarget: PointerVec2 = { x: width * 0.5, y: height * 0.5, active: false };
     const pointerSmooth: PointerVec2 = { x: width * 0.5, y: height * 0.5, active: false };
@@ -307,7 +323,7 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
+      if (reducedMotion || !ambientEnabled || e.pointerType === 'touch') return;
       feedPointerCoords(e.clientX, e.clientY);
     };
 
@@ -319,6 +335,7 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     };
 
     const unsubscribeTouch = subscribeTouchPointer((ev) => {
+      if (reducedMotion || !ambientEnabled) return;
       if (ev.active) {
         feedPointerCoords(ev.x, ev.y);
       } else {
@@ -336,7 +353,6 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     let rafId = 0;
     let lastTime = performance.now();
     const startTime = lastTime;
-    let ambientEnabled = getAmbientMotionEnabled();
 
     const stopLoop = () => {
       if (rafId) {
@@ -370,6 +386,7 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
       }
 
       ctx.clearRect(0, 0, width, height);
+      if (!visuals) return;
       const { isDark, farSprite, flakeASprite, flakeBSprite, bokehSprite, dustSprite } = visuals;
 
       for (let i = 0; i < particles.length; i += 1) {
@@ -425,11 +442,25 @@ export const WelcomeAmbientCanvas: React.FC<WelcomeAmbientCanvasProps> = ({
     const syncLoopMode = () => {
       ambientEnabled = getAmbientMotionEnabled();
       if (reducedMotion || !ambientEnabled) {
+        // True 0% idle GPU/VRAM/RAM in low-GPU mode: stop RAF, free sprite canvases & particles,
+        // hide the full-screen canvas, and shrink its backing bitmap to 1x1.
         stopLoop();
-        drawFrame(performance.now(), false);
-      } else if (!rafId) {
-        lastTime = performance.now();
-        rafId = window.requestAnimationFrame(loop);
+        onPointerLeave();
+        visuals = null;
+        particles = [];
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.width = 1;
+        canvas.height = 1;
+        canvas.style.display = 'none';
+      } else {
+        canvas.style.display = '';
+        visuals = resolveVisuals();
+        resize();
+        if (!rafId) {
+          lastTime = performance.now();
+          rafId = window.requestAnimationFrame(loop);
+        }
       }
     };
 

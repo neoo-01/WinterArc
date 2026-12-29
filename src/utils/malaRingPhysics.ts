@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/malaRingPhysics.ts
+ * Spring physics & SVG ring geometry constants for SacredMalaOrb progress ring.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/SacredMalaOrb.tsx
+ * - Tests: src/utils/malaRingPhysics.test.ts
+ * - Note: Pure numeric module with unit tests.
+ */
 export interface MalaRingSpringState {
   pos: number;
   vel: number;

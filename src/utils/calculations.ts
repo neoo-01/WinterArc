@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/calculations.ts
+ * Core math, date-key, unit conversion, TDEE/target suggestion, workout volume/PR, rename-cascade, and streak helper library.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/search.ts
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/AuthAndOnboarding.tsx, src/components/BodyTab.tsx, src/components/ConsistencyTab.tsx, src/components/DashboardTab.tsx, src/components/DateBar.tsx, src/components/FoodTab.tsx, src/components/MilestonesInsightsSection.tsx (+20 more)
+ * - Tests: src/utils/calculations.test.ts, src/utils/exerciseSwap.test.ts, src/utils/trainingInsights.test.ts, src/utils/workoutSessions.test.ts
+ * - Note: Highest fan-in utility (28 prod importers). Local YYYY-MM-DD date keys avoid UTC off-by-one bugs.
+ * - Note: getLastTimeForExercise & isSetPR are kept intentionally as reference oracles for calculations.test.ts.
+ */
 import type {
   DayKey,
   FoodDayLog,
@@ -85,7 +96,7 @@ export function formatWeight(kg: number, unit: Unit): string {
   return `${displayWeightNumber(kg, unit)} ${unit}`;
 }
 
-export type ExerciseLogMode = 'timed' | 'reps' | 'weighted';
+export type ExerciseLogMode = 'timed' | 'reps' | 'weighted' | 'cardio';
 
 export function isTimedExercise(ex: {
   id?: string;
@@ -107,10 +118,53 @@ export function getExerciseLogMode(ex: {
   category?: string;
   type?: string;
 }): ExerciseLogMode {
+  if (ex.category === 'Cardio') return 'cardio';
   if (isTimedExercise(ex)) return 'timed';
   if (ex.type === 'Bodyweight') return 'reps';
   if (ex.category === 'Core' && ex.type !== 'Cable' && ex.type !== 'Machine') return 'reps';
   return 'weighted';
+}
+
+export function formatCardioPace(
+  durationMinutes?: number,
+  distanceKm?: number,
+  unit: Unit = 'kg'
+): string | null {
+  const mins = Number(durationMinutes) || 0;
+  const km = Number(distanceKm) || 0;
+  if (mins <= 0 || km <= 0) return null;
+  const dist = unit === 'lbs' ? km * 0.621371 : km;
+  const paceMin = mins / dist;
+  if (!Number.isFinite(paceMin) || paceMin <= 0 || paceMin > 99) return null;
+  const whole = Math.floor(paceMin);
+  const secs = Math.round((paceMin - whole) * 60);
+  const adjMin = secs === 60 ? whole + 1 : whole;
+  const adjSec = secs === 60 ? 0 : secs;
+  return `${adjMin}:${String(adjSec).padStart(2, '0')} /${unit === 'lbs' ? 'mi' : 'km'}`;
+}
+
+export function formatCardioSetSummary(
+  set: Pick<WorkoutSet, 'durationMinutes' | 'distanceKm' | 'incline' | 'calories' | 'reps'>,
+  unit: Unit = 'kg'
+): string {
+  const parts: string[] = [];
+  const mins = Number(set.durationMinutes) || 0;
+  const km = Number(set.distanceKm) || 0;
+  const incline = Number(set.incline) || 0;
+  const cals = Number(set.calories) || 0;
+  if (mins > 0) parts.push(`${Math.round(mins * 10) / 10} min`);
+  if (km > 0) {
+    const shownDist = unit === 'lbs' ? Math.round(km * 0.621371 * 100) / 100 : Math.round(km * 100) / 100;
+    parts.push(`${shownDist} ${unit === 'lbs' ? 'mi' : 'km'}`);
+  }
+  const pace = formatCardioPace(mins, km, unit);
+  if (pace) parts.push(pace);
+  if (incline > 0) parts.push(`${Math.round(incline * 10) / 10}% incl`);
+  if (cals > 0) parts.push(`${Math.round(cals)} kcal`);
+  if (parts.length === 0 && set.reps > 0) {
+    return `${set.reps} ${set.reps === 1 ? 'rep' : 'reps'}`;
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Not logged';
 }
 
 export function formatDurationSeconds(totalSeconds: number): string {
@@ -179,7 +233,20 @@ function formatSingleStageSummary(
 }
 
 export function formatSetSummary(
-  set: Pick<WorkoutSet, 'weightType' | 'weightKg' | 'reps' | 'drops' | 'loadMode' | 'perSideKg' | 'barWeightKg'>,
+  set: Pick<
+    WorkoutSet,
+    | 'weightType'
+    | 'weightKg'
+    | 'reps'
+    | 'drops'
+    | 'loadMode'
+    | 'perSideKg'
+    | 'barWeightKg'
+    | 'durationMinutes'
+    | 'distanceKm'
+    | 'incline'
+    | 'calories'
+  >,
   unit: Unit,
   modeOrRepsOnly: ExerciseLogMode | boolean = false
 ): string {
@@ -189,6 +256,10 @@ export function formatSetSummary(
         ? 'reps'
         : 'weighted'
       : modeOrRepsOnly;
+
+  if (mode === 'cardio') {
+    return formatCardioSetSummary(set, unit);
+  }
 
   const base = formatSingleStageSummary(set, unit, mode);
   if (!Array.isArray(set.drops) || set.drops.length === 0) {
@@ -336,17 +407,25 @@ export function calculateWorkoutSummary(exercises: WorkoutExercise[]): {
   let totalSets = 0;
   let totalVolumeKg = 0;
   for (const ex of exercises) {
+    const isCardio = ex.category === 'Cardio';
     for (const s of ex.sets) {
       const drops = Array.isArray(s.drops) ? s.drops : [];
-      const mainLogged = s.reps > 0;
+      const cardioLogged =
+        isCardio &&
+        ((Number(s.durationMinutes) || 0) > 0 ||
+          (Number(s.distanceKm) || 0) > 0 ||
+          (Number(s.calories) || 0) > 0);
+      const mainLogged = s.reps > 0 || cardioLogged;
       let anyDropLogged = false;
-      if (mainLogged) {
+      if (!isCardio && s.reps > 0) {
         totalVolumeKg += (s.weightKg || 0) * s.reps;
       }
       for (const d of drops) {
         if (d.reps > 0) {
           anyDropLogged = true;
-          totalVolumeKg += (d.weightKg || 0) * d.reps;
+          if (!isCardio) {
+            totalVolumeKg += (d.weightKg || 0) * d.reps;
+          }
         }
       }
       if (mainLogged || anyDropLogged) {
@@ -978,6 +1057,13 @@ export function generateCsvExport(data: {
   waterLogs: WaterDayLog[];
   sleep: SleepLog[];
   weights: WeightLog[];
+  naamJapLogs?: Array<{
+    date: string;
+    completedMalas: number;
+    currentBeads: number;
+    totalBeads: number;
+    brahmaMuhurat?: string;
+  }>;
 }): string {
   const rows: string[] = [];
   const esc = (v: unknown) => {
@@ -985,16 +1071,17 @@ export function generateCsvExport(data: {
     return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
   };
 
-  rows.push('type,date,detail_1,detail_2,detail_3,value_1,value_2');
+  rows.push('type,date,detail_1,detail_2,detail_3,value_1,value_2,note');
 
   for (const w of [...data.workouts].sort((a, b) => a.date.localeCompare(b.date))) {
     if (w.exercises.length === 0) {
-      rows.push(['workout', w.date, w.status, w.templateLabel, '', w.totalSets, w.totalVolumeKg].map(esc).join(','));
+      rows.push(['workout', w.date, w.status, w.templateLabel, '', w.totalSets, w.totalVolumeKg, ''].map(esc).join(','));
     } else {
       for (const ex of w.exercises) {
+        const noteText = [ex.targetNote, ex.notes].filter(Boolean).join(' | ');
         for (const s of ex.sets) {
           rows.push(
-            ['workout_set', w.date, ex.name, ex.category, s.weightType, s.weightKg, s.reps].map(esc).join(',')
+            ['workout_set', w.date, ex.name, ex.category, s.weightType, s.weightKg, s.reps, noteText].map(esc).join(',')
           );
           if (Array.isArray(s.drops) && s.drops.length > 0) {
             s.drops.forEach((d, dropIdx) => {
@@ -1007,6 +1094,7 @@ export function generateCsvExport(data: {
                   `${d.weightType} (drop ${dropIdx + 1})`,
                   d.weightKg,
                   d.reps,
+                  noteText,
                 ]
                   .map(esc)
                   .join(',')
@@ -1029,6 +1117,7 @@ export function generateCsvExport(data: {
           `${e.quantity} x ${e.servingSize}`,
           Math.round(e.caloriesPerServing * e.quantity),
           Math.round(e.proteinPerServing * e.quantity * 10) / 10,
+          '',
         ]
           .map(esc)
           .join(',')
@@ -1038,15 +1127,34 @@ export function generateCsvExport(data: {
 
   for (const wl of [...data.waterLogs].sort((a, b) => a.date.localeCompare(b.date))) {
     const total = sumWaterMl(wl);
-    rows.push(['water', wl.date, `${wl.entries.length} drinks`, '', '', total, 'ml'].map(esc).join(','));
+    rows.push(['water', wl.date, `${wl.entries.length} drinks`, '', '', total, 'ml', ''].map(esc).join(','));
   }
 
   for (const sl of [...data.sleep].sort((a, b) => a.date.localeCompare(b.date))) {
-    rows.push(['sleep', sl.date, 'hours', '', '', sl.hours, 'h'].map(esc).join(','));
+    rows.push(['sleep', sl.date, 'hours', '', '', sl.hours, 'h', ''].map(esc).join(','));
   }
 
   for (const wt of [...data.weights].sort((a, b) => a.date.localeCompare(b.date))) {
-    rows.push(['weight', wt.date, 'kg', '', '', wt.weightKg, 'kg'].map(esc).join(','));
+    rows.push(['weight', wt.date, 'kg', '', '', wt.weightKg, 'kg', ''].map(esc).join(','));
+  }
+
+  if (Array.isArray(data.naamJapLogs)) {
+    for (const nj of [...data.naamJapLogs].sort((a, b) => a.date.localeCompare(b.date))) {
+      rows.push(
+        [
+          'naam_jap',
+          nj.date,
+          `${nj.completedMalas} malas + ${nj.currentBeads} beads`,
+          nj.brahmaMuhurat || '',
+          '',
+          nj.totalBeads,
+          'beads',
+          '',
+        ]
+          .map(esc)
+          .join(',')
+      );
+    }
   }
 
   return rows.join('\n');
@@ -1591,77 +1699,7 @@ export function getMonthDietSummary(
   };
 }
 
-export interface YearMonthLineSummary {
-  monthIndex: number;
-  monthShort: string;
-  monthName: string;
-  daysInMonth: number;
-  workoutDoneCount: number;
-  workoutTargetCount: number;
-  dietHitCount: number;
-  dietLoggedCount: number;
-  isCurrentMonth: boolean;
-  isFutureMonth: boolean;
-}
-
-export function buildYearConsistencyLines(
-  year: number,
-  workoutsByDate: Record<string, WorkoutLog>,
-  foodLogsByDate: Record<
-    string,
-    { date: string; entries?: Array<{ quantity: number; caloriesPerServing: number; proteinPerServing: number }> }
-  >,
-  calorieTarget: number,
-  proteinTarget: number,
-  plannedPerWeek: number = 6,
-  todayKey: string = toLocalDateKey()
-): YearMonthLineSummary[] {
-  const [todayY, todayM] = todayKey.split('-').map(Number);
-  const currentMonthIdx = Math.max(0, Math.min(11, (todayM || 1) - 1));
-  const safePlanned = Math.max(1, Math.min(7, plannedPerWeek || 6));
-
-  return MONTH_NAMES.map((monthName, monthIndex) => {
-    const daysInMonth = new Date(year, monthIndex + 1, 0, 12, 0, 0, 0).getDate();
-    const prefix = `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
-
-    let workoutDoneCount = 0;
-    for (const [dateKey, w] of Object.entries(workoutsByDate)) {
-      if (!dateKey.startsWith(prefix) || !w || w.status === 'rest' || w.status === 'skipped') {
-        continue;
-      }
-      if (Array.isArray(w.sessions) && w.sessions.length > 0) {
-        workoutDoneCount += w.sessions.filter((s) => s.status === 'done').length;
-      } else if (w.status === 'done') {
-        workoutDoneCount += 1;
-      }
-    }
-
-    const diet = getMonthDietSummary(
-      year,
-      monthIndex,
-      foodLogsByDate,
-      calorieTarget,
-      proteinTarget
-    );
-
-    const workoutTargetCount = Math.max(1, Math.round((daysInMonth / 7) * safePlanned));
-    const isCurrentMonth = year === todayY && monthIndex === currentMonthIdx;
-    const isFutureMonth = year > todayY || (year === todayY && monthIndex > currentMonthIdx);
-
-    return {
-      monthIndex,
-      monthShort: MONTH_SHORT_NAMES[monthIndex],
-      monthName,
-      daysInMonth,
-      workoutDoneCount,
-      workoutTargetCount,
-      dietHitCount: diet.hitDays,
-      dietLoggedCount: diet.loggedDays,
-      isCurrentMonth,
-      isFutureMonth,
-    };
-  });
-}
+// (Removed YearMonthLineSummary and buildYearConsistencyLines — Consistency monthly lines UI was removed.)
 
 export function cascadeFoodRename(
   foodLogs: Record<string, FoodDayLog>,

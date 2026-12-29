@@ -1,3 +1,12 @@
+/**
+ * @file src/components/ScrollNavButtons.tsx
+ * Floating contextual scroll/jump controls (top/bottom + next/prev exercise navigation inside WorkoutTab).
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/exerciseNavigation.ts
+ * - Imported by: src/AuthGateAndShell.tsx
+ * - Note: Coordinates jump targeting with src/utils/exerciseNavigation.ts.
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus } from 'lucide-react';
@@ -40,6 +49,7 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
   const [nextRippleId, setNextRippleId] = useState(0);
   const [prevRippleId, setPrevRippleId] = useState(0);
   const [addRippleId, setAddRippleId] = useState(0);
+  const [dialogOpen, setDialogOpen] = useState(false);
 
   const lastJumpRef = useRef<LastExerciseJump | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
@@ -141,6 +151,23 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
       mutationObserver?.disconnect();
     };
   }, [activeTab]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncDialogState = () => {
+      const hasModal = Boolean(
+        document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')
+      );
+      setDialogOpen((prev) => (prev === hasModal ? prev : hasModal));
+    };
+    syncDialogState();
+    const obs =
+      typeof MutationObserver !== 'undefined' ? new MutationObserver(syncDialogState) : null;
+    obs?.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      obs?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -273,62 +300,82 @@ export const ScrollNavButtons: React.FC<ScrollNavButtonsProps> = ({ activeTab })
     );
   };
 
-  const showExerciseNavBtns = activeTab === 'workout' && exerciseCount >= 2;
-  const showAddExerciseBtn = activeTab === 'workout' && hasActiveWorkout;
+  const showExerciseNavBtns = activeTab === 'workout' && exerciseCount >= 2 && !dialogOpen;
+  const showAddExerciseBtn = activeTab === 'workout' && hasActiveWorkout && !dialogOpen;
 
   return (
     <>
-      {/* Left Floating Dock: Page Scroll-to-Top / Scroll-to-Bottom (clears desktop left sidebar cleanly) */}
-      <div
-        data-floating-scroll-dock="true"
-        className="fixed left-4 md:left-[16rem] bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-[45] flex flex-col items-start pointer-events-none"
-      >
-        <AnimatePresence>
-          {state.scrollable && (
-            <motion.div
-              key="scroll-nav-capsule"
-              data-scroll-nav-group="true"
-              initial={{ opacity: 0, y: 10, scale: 0.94 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.94 }}
-              transition={{ duration: 0.22, ease: DOCK_EASE }}
-              role="group"
-              aria-label="Page scroll shortcuts"
-              className="pointer-events-auto flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden divide-y divide-[var(--border)]"
-            >
-              <button
+      {/* Left Floating Dock: Page Scroll-to-Top / Scroll-to-Bottom (desktop full capsule; mobile only shows compact scroll-to-top after scrolling down so card text is never covered) */}
+      {!dialogOpen && (
+        <div
+          data-floating-scroll-dock="true"
+          className="fixed left-4 md:left-[16rem] bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-30 flex flex-col items-start pointer-events-none"
+        >
+          <AnimatePresence>
+            {state.scrollable && (
+              <motion.div
+                key="scroll-nav-capsule"
+                data-scroll-nav-group="true"
+                initial={{ opacity: 0, y: 10, scale: 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.94 }}
+                transition={{ duration: 0.22, ease: DOCK_EASE }}
+                role="group"
+                aria-label="Page scroll shortcuts"
+                className="pointer-events-auto hidden md:flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm overflow-hidden divide-y divide-[var(--border)]"
+              >
+                <button
+                  type="button"
+                  disabled={state.atTop}
+                  onClick={() => scrollToPos(0)}
+                  aria-label="Scroll to top"
+                  title="Back to top"
+                  className="wa-dock-capsule-btn group h-10 w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                >
+                  <span className="wa-dock-icon inline-flex items-center justify-center group-hover:-translate-y-0.5">
+                    <ArrowUp className="w-4 h-4" strokeWidth={1.8} />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={state.atBottom}
+                  onClick={() => scrollToPos(document.documentElement.scrollHeight)}
+                  aria-label="Scroll to bottom"
+                  title="Jump to bottom"
+                  className="wa-dock-capsule-btn group h-10 w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                >
+                  <span className="wa-dock-icon inline-flex items-center justify-center group-hover:translate-y-0.5">
+                    <ArrowDown className="w-4 h-4" strokeWidth={1.8} />
+                  </span>
+                </button>
+              </motion.div>
+            )}
+            {state.scrollable && !state.atTop && (
+              <motion.button
+                key="scroll-top-mobile"
                 type="button"
-                disabled={state.atTop}
+                initial={{ opacity: 0, y: 8, scale: 0.92 }}
+                animate={{ opacity: 0.92, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.92 }}
+                transition={{ duration: 0.2, ease: DOCK_EASE }}
                 onClick={() => scrollToPos(0)}
                 aria-label="Scroll to top"
                 title="Back to top"
-                className="wa-dock-capsule-btn group h-11 w-11 md:h-10 md:w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
+                className="pointer-events-auto md:hidden h-10 w-10 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 shadow-sm flex items-center justify-center text-[var(--text)] hover:text-[var(--accent-ink)] cursor-pointer"
               >
-                <span className="wa-dock-icon inline-flex items-center justify-center group-hover:-translate-y-0.5">
-                  <ArrowUp className="w-4 h-4" strokeWidth={1.8} />
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={state.atBottom}
-                onClick={() => scrollToPos(document.documentElement.scrollHeight)}
-                aria-label="Scroll to bottom"
-                title="Jump to bottom"
-                className="wa-dock-capsule-btn group h-11 w-11 md:h-10 md:w-10 flex items-center justify-center text-[var(--text)] hover:bg-[var(--bg)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-default"
-              >
-                <span className="wa-dock-icon inline-flex items-center justify-center group-hover:translate-y-0.5">
-                  <ArrowDown className="w-4 h-4" strokeWidth={1.8} />
-                </span>
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+                <ArrowUp className="w-4 h-4" strokeWidth={1.85} />
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
 
       {/* Right Floating Dock: Focused Workout Controls (Quick Timer -> Next/Prev Exercise -> Add After) */}
       <div
         data-floating-dock="true"
-        className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-[45] flex flex-col items-end gap-2.5 pointer-events-none"
+        className={`fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6 z-30 flex flex-col items-end gap-2.5 pointer-events-none ${
+          dialogOpen ? 'hidden' : ''
+        }`}
       >
         <div
           id="floating-dock-top-slot"

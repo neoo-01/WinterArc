@@ -13,11 +13,9 @@
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "0.0.2",
-    "@google/genai": "2.32.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "6.3.0",
-    "dotenv": "17.4.2",
     "eslint": "10.15.0",
     "express": "4.22.3",
     "firebase": "13.4.0",
@@ -25,8 +23,6 @@
     "motion": "12.43.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-is": "19.3.1",
-    "recharts": "3.10.1",
     "vite": "8.3.8",
     "vite-plugin-pwa": "2.0.0",
     "web-push": "^4.0.0"

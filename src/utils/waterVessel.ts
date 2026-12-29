@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/waterVessel.ts
+ * SVG geometry path constants & specular band coordinates for the sculpted glass water bottle in WaterTab.
+ *
+ * Links:
+ * - Imports: src/utils/waterPhysics.ts
+ * - Imported by: src/components/WaterTab.tsx
+ * - Tests: src/utils/waterVessel.test.ts
+ * - Note: Keep viewBox constants aligned with WaterTab fluid clipPath.
+ */
 import { clamp01, smoothstep } from './waterPhysics';
 
 export const BOTTLE_VIEWBOX_W = 180;

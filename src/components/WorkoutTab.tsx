@@ -1,3 +1,12 @@
+/**
+ * @file src/components/WorkoutTab.tsx
+ * Largest feature tab (lazy-loaded): manages active day workouts, multi-session support, persistent workout session timer, template edits, library search, paste-plan import, exercise swap/reorder, rest timer, and summary modal.
+ *
+ * Links:
+ * - Imports: src/components/DateBar.tsx, src/components/DayTransitionStage.tsx, src/components/ExerciseImage.tsx, src/components/ExerciseReorderList.tsx, src/components/HighlightText.tsx, src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/components/PastePlanModal.tsx (+14 more)
+ * - Imported by: src/AuthGateAndShell.tsx [dynamic]
+ * - Note: Loaded dynamically by AuthGateAndShell. Writes through GymDataContext debounced saveWorkout.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
@@ -68,6 +77,14 @@ import {
   type PriorExerciseStats,
 } from '../utils/calculations';
 import { calculateGymStreakStats } from '../utils/streakStats';
+import {
+  clearSessionTimer,
+  computeSessionElapsedMs,
+  ensureSessionTimerStarted,
+  formatElapsedDuration,
+  freezeSessionTimer,
+  readSessionTimerRecord,
+} from '../utils/sessionTimer';
 import {
   appendNewSession,
   buildWorkoutLogFromSessions,
@@ -264,10 +281,6 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     daySessions.length > 0 ? Math.min(activeSessionIdx, daySessions.length - 1) : 0;
   const activeSession = daySessions[safeSessionIdx] ?? null;
   const activeExercises = activeSession?.exercises ?? [];
-  const doneExerciseCount = useMemo(
-    () => activeExercises.filter((ex) => Boolean(ex.completed)).length,
-    [activeExercises]
-  );
   const restWeekdays = useMemo(
     () =>
       Object.values(templates)
@@ -275,36 +288,64 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
         .map((t) => t.id),
     [templates]
   );
+  const weeklyTargetDays = Math.max(1, 7 - restWeekdays.length);
 
   const streakStats = useMemo(
-    () => calculateGymStreakStats(workouts, toLocalDateKey(), { restWeekdays }),
-    [workouts, restWeekdays]
+    () =>
+      calculateGymStreakStats(workouts, toLocalDateKey(), {
+        restWeekdays,
+        weeklyTargetDays,
+      }),
+    [workouts, restWeekdays, weeklyTargetDays]
   );
 
-  // Live session elapsed stopwatch persisted locally per date+sessionId (avoids touching firestore.rules)
+  // Persistent local session elapsed stopwatch (survives reloads, reopens, and single -> multi-session upgrades)
   useEffect(() => {
-    if (!activeSession || activeSession.status !== 'in_progress') {
+    if (!activeSession) {
       setElapsedMs(0);
       return;
     }
-    const key = `winterarc_session_start_v1_${selectedDate}_${activeSession.id}`;
-    let startMs = Date.now();
-    try {
-      const saved = localStorage.getItem(key);
-      const parsed = saved ? Number(saved) : NaN;
-      if (Number.isFinite(parsed) && parsed > 0 && parsed <= Date.now()) {
-        startMs = parsed;
-      } else {
-        localStorage.setItem(key, String(startMs));
+    const sessionId = activeSession.id;
+    const status = activeSession.status;
+
+    const getStorage = () => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
       }
-    } catch {
-      // ignore storage errors
-    }
-    const tick = () => setElapsedMs(Math.max(0, Date.now() - startMs));
-    tick();
-    const id = window.setInterval(tick, 15000);
-    return () => window.clearInterval(id);
-  }, [selectedDate, activeSession?.id, activeSession?.status]);
+    };
+
+    const syncElapsed = () => {
+      const storage = getStorage();
+      if (!storage) return;
+      const now = Date.now();
+      let record = readSessionTimerRecord(storage, selectedDate, sessionId, safeSessionIdx, now);
+      if (status === 'in_progress') {
+        record = ensureSessionTimerStarted(storage, selectedDate, sessionId, safeSessionIdx, now);
+      } else if (status === 'done' && record && record.stoppedAtMs === undefined) {
+        record = freezeSessionTimer(storage, selectedDate, sessionId, safeSessionIdx, now);
+      }
+      setElapsedMs(computeSessionElapsedMs(record, status, now));
+    };
+
+    syncElapsed();
+    if (status !== 'in_progress') return;
+
+    const intervalId = window.setInterval(syncElapsed, 5000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncElapsed();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', syncElapsed);
+    window.addEventListener('focus', syncElapsed);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', syncElapsed);
+      window.removeEventListener('focus', syncElapsed);
+    };
+  }, [selectedDate, activeSession?.id, activeSession?.status, safeSessionIdx]);
 
   // Auto-dismiss undo banner after 4 seconds
   useEffect(() => {
@@ -720,6 +761,11 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       label: `Removed Session ${safeSessionIdx + 1} (${removedName})`,
       snapshot: currentWorkout,
     });
+    try {
+      clearSessionTimer(window.localStorage, selectedDate, activeSession.id, safeSessionIdx);
+    } catch {
+      // ignore storage errors
+    }
     const { sessions: remaining, nextActiveIndex } = removeSessionAtIndex(
       daySessions,
       safeSessionIdx
@@ -1345,6 +1391,13 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
       label: 'Cleared all workouts for this day',
       snapshot: currentWorkout,
     });
+    try {
+      daySessions.forEach((s, idx) => {
+        clearSessionTimer(window.localStorage, selectedDate, s.id, idx);
+      });
+    } catch {
+      // ignore storage errors
+    }
     await deleteWorkout(selectedDate);
   };
 
@@ -1377,21 +1430,37 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
     [persistActiveSession]
   );
 
-  const toggleExerciseCompleted = useCallback(
-    async (exIdx: number) => {
-      const sess = activeSessionRef.current;
-      if (!currentWorkoutRef.current || !sess) return;
-      const next = activeExercisesRef.current.map((ex, i) =>
-        i === exIdx ? { ...ex, completed: !ex.completed } : ex
-      );
-      await persistActiveSession(next, sess.status, sess.label);
-    },
-    [persistActiveSession]
-  );
-
   const handleImportParsedPlan = useCallback(
     async (imported: WorkoutExercise[], mode: 'replace' | 'append') => {
       if (imported.length === 0) return;
+
+      // Promote newly parsed custom exercises (plan_*) into the user's Exercise Library
+      const existingIds = new Set(exercises.map((e) => e.id));
+      const existingNames = new Set(exercises.map((e) => e.name.trim().toLowerCase()));
+      const seenNew = new Set<string>();
+      for (const ex of imported) {
+        const lowerName = ex.name.trim().toLowerCase();
+        if (
+          ex.exerciseId.startsWith('plan_') &&
+          !existingIds.has(ex.exerciseId) &&
+          !existingNames.has(lowerName) &&
+          !seenNew.has(ex.exerciseId)
+        ) {
+          seenNew.add(ex.exerciseId);
+          existingIds.add(ex.exerciseId);
+          existingNames.add(lowerName);
+          await saveExercise({
+            id: ex.exerciseId,
+            name: ex.name.trim().slice(0, 120),
+            category: ex.category,
+            type: ex.type,
+            ...(ex.weightInputMode ? { weightInputMode: ex.weightInputMode } : {}),
+            isCustom: true,
+            hidden: false,
+          });
+        }
+      }
+
       const cur = currentWorkoutRef.current;
       const sess = activeSessionRef.current;
       if (!cur || cur.status === 'rest' || cur.status === 'skipped' || !sess) {
@@ -1409,11 +1478,16 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
         false
       );
     },
-    [persistActiveSession, persistWorkout, showSessionToast]
+    [exercises, persistActiveSession, persistWorkout, saveExercise, showSessionToast]
   );
 
   const finishWorkout = async () => {
     if (!currentWorkout || !activeSession) return;
+    try {
+      freezeSessionTimer(window.localStorage, selectedDate, activeSession.id, safeSessionIdx, Date.now());
+    } catch {
+      // ignore storage errors
+    }
     const prCount = activeExercises.filter((ex) => {
       const priorStats = priorExerciseIndex.get(ex.exerciseId);
       const isTimed = getExerciseLogMode(ex) === 'timed';
@@ -1889,7 +1963,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                   >
                     {activeSession?.status === 'done' ? 'Completed' : 'In progress'}
                   </span>
-                  {activeSession?.status === 'in_progress' && (
+                  {(activeSession?.status === 'in_progress' || elapsedMs > 0) && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span
@@ -1897,13 +1971,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                         className="inline-flex items-center gap-1 tabular-nums text-[var(--muted)]"
                       >
                         <Clock className="w-3 h-3" strokeWidth={1.8} />
-                        {(() => {
-                          const totalMin = Math.floor(elapsedMs / 60000);
-                          if (totalMin < 1) return '<1m';
-                          const hrs = Math.floor(totalMin / 60);
-                          const mins = totalMin % 60;
-                          return hrs > 0 ? `${hrs}h ${mins}m` : `${totalMin}m`;
-                        })()}
+                        {formatElapsedDuration(elapsedMs)}
                       </span>
                     </>
                   )}
@@ -2074,25 +2142,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               </div>
             </div>
 
-            {/* 4-Column Session KPI Strip */}
-            <div className="pt-3.5 border-t border-[var(--border)]/75 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-              <div className="space-y-0.5">
-                <div className="text-[11px] font-medium text-[var(--muted)]">
-                  {activeExercises.length > 0 ? 'Done' : 'Exercises'}
-                </div>
-                <div
-                  data-workout-done-progress="true"
-                  className={`text-lg sm:text-xl font-semibold tabular-nums tracking-tight ${
-                    activeExercises.length > 0 && doneExerciseCount === activeExercises.length
-                      ? 'text-[#6B7F4E]'
-                      : ''
-                  }`}
-                >
-                  {activeExercises.length > 0
-                    ? `${doneExerciseCount}/${activeExercises.length}`
-                    : 0}
-                </div>
-              </div>
+            {/* 3-Column Session KPI Strip */}
+            <div className="pt-3.5 border-t border-[var(--border)]/75 grid grid-cols-3 gap-3 sm:gap-4">
               <div className="space-y-0.5">
                 <div className="text-[11px] font-medium text-[var(--muted)]">Sets logged</div>
                 <div className="text-lg sm:text-xl font-semibold tabular-nums tracking-tight">
@@ -2317,7 +2368,6 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                       onUpdateDrop={updateDropInSet}
                       onDeleteDrop={deleteDropFromSet}
                       onUpdateNotes={updateExerciseNotes}
-                      onToggleComplete={toggleExerciseCompleted}
                       onStartRest={handleStartManualRest}
                     />
                   )
@@ -3044,6 +3094,9 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
           unit={unit}
           allSessions={isMultiSession ? daySessions : undefined}
           activeSessionIndex={safeSessionIdx}
+          workoutsByDate={workouts}
+          durationLabel={elapsedMs > 0 ? formatElapsedDuration(elapsedMs) : null}
+          accentHex={settings?.accentHex}
         />
       )}
 

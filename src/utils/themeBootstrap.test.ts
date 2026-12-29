@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildDefaultSignInThemeSnapshot,
   buildThemeCssSnapshot,
   resolveEffectiveThemePreference,
   resolveIsDarkMode,
@@ -87,24 +86,6 @@ test('resolves edge-to-edge full-screen system bar chrome for dark, light, and s
   const darkSky = buildThemeCssSnapshot('dark', true, { gradientPreset: 'sky_white' });
   assert.equal(resolveSystemBarChrome(darkSky).themeColor, darkSky.surface);
   assert.equal(resolveSystemBarChrome(darkSky, 'bg').themeColor, darkSky.bg);
-});
-
-test('buildDefaultSignInThemeSnapshot always resets to default WinterArc palette without custom user overrides', () => {
-  const customUserSnap = buildThemeCssSnapshot('dark', true, {
-    accentHex: '#C6DFC0',
-    gradientPreset: 'sky_white',
-    cardRadius: 20,
-    uiGlow: 'gold',
-  });
-  const signInDark = buildDefaultSignInThemeSnapshot('dark', true);
-  const signInLight = buildDefaultSignInThemeSnapshot('light', false);
-
-  assert.notEqual(signInDark.accent, customUserSnap.accent);
-  assert.equal(signInDark.bg, '#141210');
-  assert.equal(signInDark.bgGradient, 'none');
-  assert.equal(signInDark.cardRadius, '12px');
-  assert.equal(signInLight.bg, '#FAF8F5');
-  assert.equal(signInLight.bgGradient, 'none');
 });
 
 

@@ -1,3 +1,16 @@
+/**
+ * Firebase SDK initialization, Auth helpers, and structured Firestore error reporting.
+ *
+ * Key design choices (do not remove during code cleaning):
+ * - Reads `firebase-applet-config.json` and targets `firebaseConfig.firestoreDatabaseId`
+ *   (named Firestore database, NOT the default database).
+ * - Uses `persistentLocalCache` + `persistentMultipleTabManager` for offline logging and
+ *   multi-tab sync in the browser; gracefully falls back to `getFirestore()` if unavailable.
+ * - `handleFirestoreError()` logs structured auth/path context and rethrows on permission errors
+ *   so `ErrorBoundary` can surface them cleanly.
+ *
+ * Linked to: `src/context/GymDataContext.tsx` (primary consumer), `firestore.rules`.
+ */
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { deleteUser, getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
 import {

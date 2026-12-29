@@ -1,3 +1,14 @@
+/**
+ * @file src/components/WinterFrostCap.tsx
+ * Decorative SVG frost cap accent placed along the top edge of welcome/showcase surfaces.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/AuthAndOnboarding.tsx, src/components/WelcomeFeatureShowcase.tsx
+ * - Note: Pure presentational SVG/CSS frost layer. Its inline blur filters on .wa-snow-crest
+ *   are explicitly stripped (`filter: none !important`) by `html[data-ambient-motion="off"]` in
+ *   src/index.css when low-GPU mode is active.
+ */
 import React from 'react';
 
 export type FrostVariant = 'workouts' | 'hydration' | 'nutrition' | 'naam-jap' | 'signin';

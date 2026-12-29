@@ -4,7 +4,6 @@ import {
   addDaysToKey,
   buildMonthConsistencyCalendar,
   buildPriorExerciseIndex,
-  buildYearConsistencyLines,
   calculateConsistencyStats,
   calculateDayPace,
   calculateDietConsistencyStats,
@@ -724,14 +723,6 @@ test('diet consistency stats and yearly month lines track target streaks, partia
   assert.equal(novDiet.loggedDays, 4);
   assert.equal(novDiet.avgCalories, 2350);
   assert.equal(novDiet.avgProtein, 90);
-
-  const lines2026 = buildYearConsistencyLines(2026, {}, foodLogs, 2700, 100, 6, '2026-11-19');
-  assert.equal(lines2026.length, 12);
-  assert.equal(lines2026[10].monthShort, 'Nov');
-  assert.equal(lines2026[10].dietHitCount, 3);
-  assert.equal(lines2026[10].dietLoggedCount, 4);
-  assert.equal(lines2026[10].isCurrentMonth, true);
-  assert.equal(lines2026[11].isFutureMonth, true);
 });
 
 test('cascadeFoodRename, cascadeBottleRename, and cascadeExerciseRename sync renamed items across all logged days', () => {

@@ -1,3 +1,12 @@
+/**
+ * @file src/components/WaterTab.tsx
+ * Lazy-loaded Water hydration tab with physics-driven glass bottle vessel, bottle presets, and quick logging.
+ *
+ * Links:
+ * - Imports: src/components/DateBar.tsx, src/components/DayTransitionStage.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/ambientMotion.ts, src/utils/calculations.ts, src/utils/dayTransition.ts, src/utils/waterPhysics.ts (+1 more)
+ * - Imported by: src/AuthGateAndShell.tsx [dynamic]
+ * - Note: Uses waterPhysics.ts and waterVessel.ts SVG geometry.
+ */
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react';
 import { Edit2, Plus, RotateCcw, Settings2, Trash2, X } from 'lucide-react';
@@ -131,12 +140,15 @@ const HydrationVessel: React.FC<HydrationVesselProps> = React.memo(
       lastResetKeyRef.current = resetKey;
 
       const hasWater = targetRatioRef.current > 0.005;
-      springRef.current = createInitialFluidState(hasWater);
-      displayMlRef.current = 0;
+      const isStatic = reducedMotionRef.current || !getAmbientMotionEnabled();
+      springRef.current = isStatic
+        ? { pos: targetRatioRef.current, vel: 0, slosh: 0, swirlDir: 1 }
+        : createInitialFluidState(hasWater);
+      displayMlRef.current = isStatic ? targetMlRef.current : 0;
       bubblesRef.current = [];
-      startAfterTsRef.current = performance.now() + (reducedMotionRef.current ? 0 : 100);
+      startAfterTsRef.current = performance.now() + (isStatic ? 0 : 100);
 
-      if (hasWater && !reducedMotionRef.current) {
+      if (hasWater && !isStatic) {
         spawnBubbles(7);
       }
       wakeLoopRef.current?.();
@@ -148,6 +160,15 @@ const HydrationVessel: React.FC<HydrationVesselProps> = React.memo(
       lastActionTickRef.current = actionTick;
 
       startAfterTsRef.current = 0;
+
+      if (reducedMotionRef.current || !getAmbientMotionEnabled()) {
+        // Low-GPU mode: snap bottle level & readout cleanly in 1 frame with zero bubble/slosh loop.
+        springRef.current = { pos: targetRatioRef.current, vel: 0, slosh: 0, swirlDir: 1 };
+        displayMlRef.current = targetMlRef.current;
+        bubblesRef.current = [];
+        wakeLoopRef.current?.();
+        return;
+      }
 
       const deltaRatio = actionDeltaMl / Math.max(1, goalMlRef.current);
       springRef.current = triggerFluidImpulse(springRef.current, deltaRatio);
@@ -183,8 +204,11 @@ const HydrationVessel: React.FC<HydrationVesselProps> = React.memo(
         window.matchMedia &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       reducedMotionRef.current = prefersReducedMotion;
+      const initialAmbientEnabled = getAmbientMotionEnabled();
+      const initialStatic = prefersReducedMotion || !initialAmbientEnabled;
 
-      if (prefersReducedMotion) {
+      if (initialStatic) {
+        // Low-GPU / reduced motion: render final water level in a single frame (0 bubbles, 0 settle loop).
         springRef.current = {
           pos: targetRatioRef.current,
           vel: 0,
@@ -201,7 +225,7 @@ const HydrationVessel: React.FC<HydrationVesselProps> = React.memo(
       let isInViewport = true;
       let lastTs = performance.now();
       let lastClipY = -1;
-      startAfterTsRef.current = prefersReducedMotion ? 0 : lastTs + TAB_SETTLE_DELAY_MS;
+      startAfterTsRef.current = initialStatic ? 0 : lastTs + TAB_SETTLE_DELAY_MS;
       let phaseA = 0;
       let phaseB = 1.7;
       let sloshPhase = 0;
@@ -217,8 +241,29 @@ const HydrationVessel: React.FC<HydrationVesselProps> = React.memo(
         };
         const nextAmbient = getAmbientMotionEnabled();
         const turnedBackOn = !ambientMotionEnabled && nextAmbient;
+        const turnedOff = ambientMotionEnabled && !nextAmbient;
         ambientMotionEnabled = nextAmbient;
         gradientDirty = true;
+        if (turnedOff && isRunning) {
+          // Low-GPU toggled ON: halt idle RAF immediately if liquid has already settled.
+          const s = springRef.current;
+          if (
+            shouldStopIdleWaterLoop({
+              ambientMotionEnabled: false,
+              pos: s.pos,
+              targetRatio: targetRatioRef.current,
+              vel: s.vel,
+              slosh: s.slosh,
+              displayMl: displayMlRef.current,
+              targetMl: targetMlRef.current,
+              activeBubbles: bubblesRef.current.length,
+            })
+          ) {
+            window.cancelAnimationFrame(rafId);
+            isRunning = false;
+            return;
+          }
+        }
         if (turnedBackOn || !isRunning) {
           wakeLoopRef.current?.();
         }
@@ -296,11 +341,13 @@ const HydrationVessel: React.FC<HydrationVesselProps> = React.memo(
         const scaleX = (cssW / BOTTLE_VIEWBOX_W) * dpr;
         const scaleY = (cssH / BOTTLE_VIEWBOX_H) * dpr;
 
-        const canAnimate = prefersReducedMotion || now >= startAfterTsRef.current;
+        const isStaticFrame = prefersReducedMotion || !ambientMotionEnabled;
+        const canAnimate = isStaticFrame || now >= startAfterTsRef.current;
 
-        if (prefersReducedMotion) {
+        if (isStaticFrame) {
           springRef.current = { pos: targetR, vel: 0, slosh: 0, swirlDir: 1 };
           displayMlRef.current = targetMlRef.current;
+          bubblesRef.current = [];
         } else if (canAnimate) {
           springRef.current = stepFluidSpring(springRef.current, targetR, dt);
 
@@ -322,12 +369,10 @@ const HydrationVessel: React.FC<HydrationVesselProps> = React.memo(
 
         const { pos: r, vel, slosh, swirlDir } = springRef.current;
 
-        // Smooth continuous forward wave propagation (never freezes or snaps direction on Undo)
-        if (!prefersReducedMotion) {
-          const baseWaveSpeed = ambientMotionEnabled ? 1.85 : 0.85;
-          const backWaveSpeed = ambientMotionEnabled ? 1.35 : 0.65;
-          phaseA += dt * (baseWaveSpeed + slosh * 2.4);
-          phaseB += dt * (backWaveSpeed + slosh * 1.7);
+        // Smooth continuous forward wave propagation (paused in low-GPU mode so settled water costs 0% GPU/CPU)
+        if (!prefersReducedMotion && ambientMotionEnabled) {
+          phaseA += dt * (1.85 + slosh * 2.4);
+          phaseB += dt * (1.35 + slosh * 1.7);
           sloshPhase += dt * (5.2 + slosh * 1.8);
         }
 
@@ -976,16 +1021,20 @@ export const WaterTab: React.FC<WaterTabProps> = ({
 
             {/* Bottle preset buttons */}
             <div className="w-full space-y-3 relative z-10">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 {bottles.map((b) => (
                   <button
                     key={b.id}
                     type="button"
                     onClick={() => addWater(b)}
-                    className="glow-tile h-14 px-4 rounded-xl border border-[var(--border)] bg-[var(--bg)] cursor-pointer flex items-center justify-between sm:flex-col sm:justify-center sm:gap-0.5"
+                    className="glow-tile min-h-[3.75rem] px-2 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] cursor-pointer flex flex-col items-center justify-center gap-0.5 text-center"
                   >
-                    <span className="text-sm font-medium">{b.name}</span>
-                    <span className="text-xs text-[var(--muted)] tabular-nums">+{b.ml} ml</span>
+                    <span className="text-xs sm:text-sm font-medium leading-tight truncate max-w-full">
+                      {b.name}
+                    </span>
+                    <span className="text-[11px] sm:text-xs text-[var(--muted)] tabular-nums">
+                      +{b.ml} ml
+                    </span>
                   </button>
                 ))}
               </div>

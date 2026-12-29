@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/exerciseReorder.ts
+ * Pure array move, pointer drag-target index, and edge auto-scroll speed calculations.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/ExerciseReorderList.tsx
+ * - Tests: src/utils/exerciseReorder.test.ts
+ * - Note: Used by ExerciseReorderList.
+ */
 export interface ItemRect {
   top: number;
   height: number;

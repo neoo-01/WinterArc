@@ -1,3 +1,12 @@
+/**
+ * @file src/components/BrahmaSunIcon.tsx
+ * Animated SVG sun emblem used for Brahma Muhurat badges across Naam Jap and Dashboard.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/ConsistencyTab.tsx, src/components/NaamJapTab.tsx
+ * - Note: Relies on GPU keyframes bm-sun-spin / bm-sun-pulse / bm-sun-core-glow in src/index.css.
+ */
 import React, { useId } from 'react';
 
 export type BrahmaSunSize = 'xs' | 'sm' | 'md';

@@ -1,5 +1,15 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+/**
+ * @file src/components/SacredMalaOrb.tsx
+ * Animated luminous mala orb SVG with spring-driven progress ring and orbiting beads for NaamJapTab.
+ *
+ * Links:
+ * - Imports: src/utils/ambientMotion.ts, src/utils/malaRingPhysics.ts
+ * - Imported by: src/components/DashboardTab.tsx, src/components/NaamJapTab.tsx
+ * - Note: Uses malaRingPhysics.ts and GPU keyframes nj-* in src/index.css; snaps immediately with 0 RAF in low-GPU mode.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AMBIENT_MOTION_EVENT, getAmbientMotionEnabled } from '../utils/ambientMotion';
 import {
   ORB_CENTER,
   ORB_RING_CIRCUMFERENCE,
@@ -51,6 +61,14 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
   resetKey = 'default',
 }) => {
   const prefersReducedMotion = useReducedMotion();
+  // Mirror global low-GPU mode (src/utils/ambientMotion.ts) so SacredMalaOrb skips its spring RAF loop.
+  const [ambientMotionOn, setAmbientMotionOn] = useState<boolean>(() => getAmbientMotionEnabled());
+  useEffect(() => {
+    const sync = () => setAmbientMotionOn(getAmbientMotionEnabled());
+    window.addEventListener(AMBIENT_MOTION_EVENT, sync);
+    return () => window.removeEventListener(AMBIENT_MOTION_EVENT, sync);
+  }, []);
+  const motionDisabled = Boolean(prefersReducedMotion) || !ambientMotionOn;
   const isMini = variant === 'mini';
   const gradId = isMini ? 'nj-arc-grad-mini' : 'nj-arc-grad-full';
 
@@ -78,7 +96,7 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
   const pearlLitCacheRef = useRef<boolean[]>([]);
 
   const springRef = useRef<MalaRingSpringState>(
-    createInitialMalaRingState(prefersReducedMotion ? targetFillRatio : 0)
+    createInitialMalaRingState(motionDisabled ? targetFillRatio : 0)
   );
   const targetRatioRef = useRef<number>(targetFillRatio);
   const pearlCountRef = useRef<number>(milestoneDots.length);
@@ -153,7 +171,7 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
 
       const target = targetRatioRef.current;
 
-      if (prefersReducedMotion) {
+      if (motionDisabled) {
         springRef.current = { pos: target, vel: 0 };
         paintRatio(target, true);
         isRunning = false;
@@ -180,7 +198,7 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
 
     const wakeLoop = () => {
       if (document.hidden) return;
-      if (prefersReducedMotion) {
+      if (motionDisabled) {
         springRef.current = { pos: targetRatioRef.current, vel: 0 };
         paintRatio(targetRatioRef.current, true);
         return;
@@ -195,7 +213,7 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
     wakeLoopRef.current = wakeLoop;
 
     // Initial mount sweep: start at 0, settle briefly after tab switch, then glide smoothly up
-    if (prefersReducedMotion) {
+    if (motionDisabled) {
       springRef.current = createInitialMalaRingState(targetRatioRef.current);
       paintRatio(targetRatioRef.current, true);
     } else {
@@ -222,14 +240,14 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
       wakeLoopRef.current = null;
       paintRatioRef.current = null;
     };
-  }, [isMini, prefersReducedMotion]);
+  }, [isMini, motionDisabled]);
 
   // Reset & sweep cleanly from 0 whenever the selected date (`resetKey`) changes
   useEffect(() => {
     if (resetKey === lastResetKeyRef.current) return;
     lastResetKeyRef.current = resetKey;
 
-    if (prefersReducedMotion) {
+    if (motionDisabled) {
       springRef.current = createInitialMalaRingState(targetFillRatio);
       paintRatioRef.current?.(targetFillRatio, true);
       return;
@@ -242,7 +260,7 @@ export const SacredMalaOrb: React.FC<SacredMalaOrbProps> = React.memo(({
       startAfterTsRef.current = performance.now() + ORB_TAB_SETTLE_DELAY_MS;
       wakeLoopRef.current?.();
     }
-  }, [resetKey, prefersReducedMotion, targetFillRatio]);
+  }, [resetKey, motionDisabled, targetFillRatio]);
 
   // Respond immediately (zero delay) whenever mala count or daily goal changes on the active day
   useEffect(() => {

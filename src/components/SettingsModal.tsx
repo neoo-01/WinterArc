@@ -1,3 +1,12 @@
+/**
+ * @file src/components/SettingsModal.tsx
+ * Lazy-loaded global Settings modal covering profile/targets, units, rest alert sound presets, push notifications, PWA install/update, backup export/import, and account deletion.
+ *
+ * Links:
+ * - Imports: src/components/HighlightText.tsx, src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/components/PWAInstallButton.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/ambientMotion.ts, src/utils/calculations.ts (+2 more)
+ * - Imported by: src/AuthGateAndShell.tsx [dynamic]
+ * - Note: Loaded dynamically by AuthGateAndShell. Directly linked to restAlertSounds.ts, pushNotifications.ts, and GymDataContext.
+ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, Download, LogOut, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
@@ -63,6 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
     waterLogs,
     sleepLogs,
     weightLogs,
+    naamJapLogs,
     saveProfile,
     saveSettings,
     saveTemplate,
@@ -288,6 +298,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
       waterLogs: Object.values(waterLogs),
       sleep: Object.values(sleepLogs),
       weights: Object.values(weightLogs),
+      naamJapLogs: Object.values(naamJapLogs),
     });
     downloadFile(
       csv,
@@ -1061,6 +1072,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
               type="file"
               accept="application/json,.json"
               onChange={handleImportJson}
+              tabIndex={-1}
+              aria-hidden="true"
               className="sr-only"
             />
           </div>

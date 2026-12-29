@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/streakStats.ts
+ * Weekly goal & grace-day aware gym consistency streak calculator.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/calculations.ts
+ * - Imported by: src/components/ConsistencyTab.tsx, src/components/DashboardTab.tsx, src/components/WorkoutTab.tsx
+ * - Tests: src/utils/streakStats.test.ts
+ * - Note: Used by DashboardTab, ConsistencyTab, and Wrapped/trainingInsights.
+ * - CLEANUP (internal-only export; keep code, optional un-export): DEFAULT_WEEKLY_TARGET_DAYS, DEFAULT_STREAK_GRACE_DAYS
+ */
 import type { DayKey, WorkoutLog } from '../types';
 import {
   addDaysToKey,
@@ -193,10 +204,6 @@ export function calculateGymStreakStats(
   }
 
   if (dailyStreak > 0 && pendingGraceDates.length > 0 && !todayDone && !todayRest) {
-    inGrace = true;
-    graceMissingDates.push(...pendingGraceDates.reverse());
-    graceDaysLeft = Math.max(0, graceDays - graceMissingDates.length + 1);
-  } else if (dailyStreak > 0 && pendingGraceDates.length > 0 && todayRest) {
     inGrace = true;
     graceMissingDates.push(...pendingGraceDates.reverse());
     graceDaysLeft = Math.max(0, graceDays - graceMissingDates.length + 1);

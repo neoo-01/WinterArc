@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  computeFluidBaseY,
   computeWaveDamping,
   createInitialFluidState,
   formatWaterReadout,
@@ -76,15 +75,6 @@ test('wave damping smoothly tapers to 0 at empty so undo never pops off abruptly
   assert.ok(computeWaveDamping(0.06) < computeWaveDamping(0.15));
   assert.equal(computeWaveDamping(0.5), 1);
   assert.ok(computeWaveDamping(1) < 0.4);
-});
-
-test('fluid baseY sinks below vessel bottom when empty', () => {
-  const size = 192;
-  const maxAmp = 10;
-  const emptyY = computeFluidBaseY(0, size, maxAmp);
-  const halfY = computeFluidBaseY(0.5, size, maxAmp);
-  assert.ok(emptyY > size + maxAmp);
-  assert.equal(halfY, size / 2);
 });
 
 test('formatWaterReadout formats liters and remaining target accurately', () => {

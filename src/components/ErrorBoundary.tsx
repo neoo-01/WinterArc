@@ -1,3 +1,12 @@
+/**
+ * @file src/components/ErrorBoundary.tsx
+ * React error boundary wrapping the app tree with recovery controls (including stale-PWA cache reset).
+ *
+ * Links:
+ * - Imports: src/utils/pwaAutoUpdate.ts, src/utils/pwaRecovery.ts
+ * - Imported by: src/App.tsx
+ * - Note: Mounted in src/App.tsx; delegates hard cache recovery to forceFreshPwaReload in pwaRecovery.ts.
+ */
 import React from 'react';
 import { isChunkLoadErrorMessage } from '../utils/pwaAutoUpdate';
 import { forceFreshPwaReload } from '../utils/pwaRecovery';

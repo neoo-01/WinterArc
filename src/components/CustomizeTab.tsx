@@ -1,3 +1,12 @@
+/**
+ * @file src/components/CustomizeTab.tsx
+ * Lazy-loaded Customize tab for accent color, gradients, card radius, UI glow, dark mode, and optional tab visibility.
+ *
+ * Links:
+ * - Imports: src/context/GymDataContext.tsx, src/types.ts, src/utils/themePalette.ts
+ * - Imported by: src/AuthGateAndShell.tsx [dynamic]
+ * - Note: Changes update UserSettings via GymDataContext.saveSettings and apply immediately via applyThemeToDom().
+ */
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, RotateCcw } from 'lucide-react';
@@ -124,11 +133,12 @@ export const CustomizeTab: React.FC = () => {
               className="relative grid grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 overflow-hidden transition-colors duration-200"
             >
               <div aria-hidden="true" className="pointer-events-none absolute inset-1">
+                {/* Removed permanent will-change-transform so idle CustomizeTab does not hold GPU compositor layers; Motion promotes temporarily while sliding. */}
                 <motion.div
                   initial={false}
                   animate={{ x: `${activeIndex * 100}%` }}
                   transition={{ type: 'spring', stiffness: 420, damping: 38, mass: 0.85 }}
-                  className="h-full w-1/3 rounded-lg accent-fill will-change-transform"
+                  className="h-full w-1/3 rounded-lg accent-fill"
                 />
               </div>
               {modes.map((mode) => {
@@ -392,11 +402,12 @@ export const CustomizeTab: React.FC = () => {
               className="relative grid grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 overflow-hidden transition-colors duration-200"
             >
               <div aria-hidden="true" className="pointer-events-none absolute inset-1">
+                {/* Removed permanent will-change-transform so idle CustomizeTab does not hold GPU compositor layers; Motion promotes temporarily while sliding. */}
                 <motion.div
                   initial={false}
                   animate={{ x: `${activeIndex * 100}%` }}
                   transition={{ type: 'spring', stiffness: 420, damping: 38, mass: 0.85 }}
-                  className="h-full w-1/3 rounded-lg accent-fill will-change-transform"
+                  className="h-full w-1/3 rounded-lg accent-fill"
                 />
               </div>
               {radiusOpts.map((opt) => {

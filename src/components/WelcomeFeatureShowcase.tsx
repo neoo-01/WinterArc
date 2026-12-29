@@ -1,3 +1,12 @@
+/**
+ * @file src/components/WelcomeFeatureShowcase.tsx
+ * Interactive showcase tiles on SignInScreen highlighting WinterArc capabilities with pure-CSS animated emblems.
+ *
+ * Links:
+ * - Imports: src/components/WinterFrostCap.tsx, src/utils/pointerMotion.ts, src/utils/touchPointer.ts
+ * - Imported by: src/components/AuthAndOnboarding.tsx
+ * - Note: Emblem keyframes live in src/index.css (wa-dumbbell-lift, wa-mini-wave-slide, wa-plate-spin, etc.).
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { computeMagneticOffset } from '../utils/pointerMotion';

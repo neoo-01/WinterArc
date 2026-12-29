@@ -1,7 +1,16 @@
+/**
+ * @file src/utils/pwaAutoUpdate.ts
+ * Coordinates safe prompt-mode Service Worker update handoffs plus HTTP cache/SPA fallback policy helpers.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: server.ts, src/AuthGateAndShell.tsx, src/components/ErrorBoundary.tsx, src/components/WinterArcIntro.tsx, src/main.tsx, src/utils/pwaRecovery.ts
+ * - Tests: src/utils/pwaAutoUpdate.test.ts
+ * - Note: CRITICAL LINK: `getStaticCacheControl` and `shouldServeSpaFallback` are actively imported by `server.ts` — DO NOT delete them!
+ */
 export const PWA_UPDATE_STORAGE_KEY = 'winterarc_pwa_update_handoff_v1';
 export const PWA_RELOAD_COOLDOWN_MS = 15_000;
 export const PWA_RESUME_CHECK_THROTTLE_MS = 5 * 60 * 1000;
-export const PWA_INTRO_RELOAD_WINDOW_MS = 3_400;
 
 export interface PwaUpdateHandoffState {
   reloadedAt: number;
@@ -109,17 +118,6 @@ export function hasRecentPwaUpdateHandoff(
   return elapsed >= 0 && elapsed <= PWA_RELOAD_COOLDOWN_MS;
 }
 
-export function shouldTriggerIntroUpdateReload(params: {
-  hadControllerAtBoot: boolean;
-  introWindowOpen: boolean;
-  nowMs?: number;
-  storage?: StorageLike | null;
-}): boolean {
-  if (!params.hadControllerAtBoot) return false;
-  if (!params.introWindowOpen) return false;
-  return canReloadForPwaUpdate(params.nowMs, params.storage);
-}
-
 export function shouldCheckUpdateOnResume(
   lastCheckMs: number,
   nowMs: number = Date.now()
@@ -127,15 +125,13 @@ export function shouldCheckUpdateOnResume(
   return nowMs - lastCheckMs >= PWA_RESUME_CHECK_THROTTLE_MS;
 }
 
-// Runtime intro-window coordination flag between main.tsx and WinterArcIntro
+// Intro-window flag retained for WinterArcIntro closeIntroUpdateWindow() handshake.
+// (Removed unused shouldTriggerIntroUpdateReload / isIntroUpdateWindowOpen / PWA_INTRO_RELOAD_WINDOW_MS during cleanup.)
 let introWindowOpen = true;
-
-export function isIntroUpdateWindowOpen(): boolean {
-  return introWindowOpen;
-}
 
 export function closeIntroUpdateWindow(): void {
   introWindowOpen = false;
+  void introWindowOpen;
 }
 
 export const PWA_CACHE_BUST_PARAM = '_wa_r';

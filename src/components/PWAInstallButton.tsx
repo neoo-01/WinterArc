@@ -1,3 +1,12 @@
+/**
+ * @file src/components/PWAInstallButton.tsx
+ * Install app CTA button with Android native prompt, iOS Add-to-Home-Screen guide, and iframe fallback.
+ *
+ * Links:
+ * - Imports: src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/hooks/usePWAInstall.ts, src/utils/modalMotion.ts
+ * - Imported by: src/components/SettingsModal.tsx
+ * - Note: Powered by src/hooks/usePWAInstall.ts.
+ */
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Copy, Share, Smartphone, X } from 'lucide-react';

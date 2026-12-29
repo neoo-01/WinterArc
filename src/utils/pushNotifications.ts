@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/pushNotifications.ts
+ * Client Web Push subscription manager and API wrapper calling server.ts /api/push/* routes for background rest alerts.
+ *
+ * Links:
+ * - Imports: src/utils/restTimer.ts
+ * - Imported by: src/components/WorkoutRestTimer.tsx
+ * - Note: Linked directly to server.ts and public/push-sw.js. Falls back to local Notification when push is unavailable.
+ * - CLEANUP (internal-only export; keep code, optional un-export): isWebPushSupported
+ */
 import { formatRestClock } from './restTimer';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -44,13 +54,35 @@ async function fetchVapidPublicKey(): Promise<string | null> {
   }
 }
 
+async function registerExistingSubscription(): Promise<string | null> {
+  if (!isWebPushSupported()) return null;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const existing = await reg.pushManager.getSubscription();
+    if (!existing) return null;
+    const json = existing.toJSON();
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return null;
+    const subRes = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription: json }),
+    });
+    if (!subRes.ok) return null;
+    cachedEndpoint = json.endpoint;
+    return json.endpoint;
+  } catch {
+    return null;
+  }
+}
+
 export async function ensurePushSubscription(): Promise<{
   ok: boolean;
   permission: PushSupportState;
   endpoint: string | null;
+  error?: string;
 }> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return { ok: false, permission: 'unsupported', endpoint: null };
+    return { ok: false, permission: 'unsupported', endpoint: null, error: 'Notifications unsupported.' };
   }
 
   let permission: NotificationPermission = Notification.permission;
@@ -58,7 +90,7 @@ export async function ensurePushSubscription(): Promise<{
     try {
       permission = await Notification.requestPermission();
     } catch {
-      return { ok: false, permission: 'default', endpoint: null };
+      return { ok: false, permission: 'default', endpoint: null, error: 'Permission prompt dismissed.' };
     }
   }
   if (permission !== 'granted') {
@@ -73,8 +105,12 @@ export async function ensurePushSubscription(): Promise<{
     const reg = await navigator.serviceWorker.ready;
     const publicKey = cachedSubscriptionKey || (await fetchVapidPublicKey());
     if (!publicKey) {
-      // Backend push key unavailable; local SW notification fallback can still run
-      return { ok: true, permission: 'granted', endpoint: null };
+      return {
+        ok: true,
+        permission: 'granted',
+        endpoint: null,
+        error: 'Push server key unavailable; using local browser alerts.',
+      };
     }
     cachedSubscriptionKey = publicKey;
 
@@ -88,7 +124,12 @@ export async function ensurePushSubscription(): Promise<{
 
     const json = sub.toJSON();
     if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-      return { ok: true, permission: 'granted', endpoint: null };
+      return {
+        ok: false,
+        permission: 'granted',
+        endpoint: null,
+        error: 'Incomplete push subscription keys.',
+      };
     }
 
     const subRes = await fetch('/api/push/subscribe', {
@@ -97,13 +138,23 @@ export async function ensurePushSubscription(): Promise<{
       body: JSON.stringify({ subscription: json }),
     });
     if (!subRes.ok) {
-      return { ok: true, permission: 'granted', endpoint: null };
+      return {
+        ok: false,
+        permission: 'granted',
+        endpoint: null,
+        error: 'Could not register push subscription with server.',
+      };
     }
 
     cachedEndpoint = json.endpoint;
     return { ok: true, permission: 'granted', endpoint: json.endpoint };
-  } catch {
-    return { ok: true, permission: 'granted', endpoint: null };
+  } catch (err) {
+    return {
+      ok: false,
+      permission: 'granted',
+      endpoint: null,
+      error: err instanceof Error ? err.message : 'Push setup failed.',
+    };
   }
 }
 
@@ -111,33 +162,38 @@ export async function scheduleRestPushAlert(durationSeconds: number, timerId: st
   if (!isWebPushSupported() || Notification.permission !== 'granted') return false;
   try {
     if (!cachedEndpoint) {
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
-      if (existing) {
-        const json = existing.toJSON();
-        if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
-          await fetch('/api/push/subscribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ subscription: json }),
-          });
-          cachedEndpoint = json.endpoint;
-        }
-      }
+      await registerExistingSubscription();
     }
-    if (!cachedEndpoint) return false;
+    if (!cachedEndpoint) {
+      const ensured = await ensurePushSubscription();
+      if (!ensured.endpoint) return false;
+    }
 
-    const res = await fetch('/api/push/schedule', {
+    const payload = {
+      endpoint: cachedEndpoint,
+      timerId,
+      durationSeconds: Math.round(durationSeconds),
+      title: 'Rest done — next set!',
+      body: `Your ${formatRestClock(durationSeconds)} rest is up.`,
+    };
+
+    let res = await fetch('/api/push/schedule', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        endpoint: cachedEndpoint,
-        timerId,
-        durationSeconds: Math.round(durationSeconds),
-        title: 'Rest done — next set!',
-        body: `Your ${formatRestClock(durationSeconds)} rest is up.`,
-      }),
+      body: JSON.stringify(payload),
     });
+
+    if (res.status === 404) {
+      // Server lost in-memory registration; re-register once and retry
+      const reregistered = await registerExistingSubscription();
+      if (!reregistered) return false;
+      res = await fetch('/api/push/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, endpoint: reregistered }),
+      });
+    }
+
     return res.ok;
   } catch {
     return false;
@@ -157,16 +213,56 @@ export async function cancelRestPushAlert(): Promise<void> {
   }
 }
 
-export async function showLocalRestNotification(totalDurationSeconds?: number): Promise<void> {
-  if (typeof window === 'undefined' || !('Notification' in window)) return;
-  if (Notification.permission !== 'granted') return;
+export async function sendTestPushNotification(): Promise<{ ok: boolean; via: 'push' | 'local' | 'none'; message: string }> {
+  const ensured = await ensurePushSubscription();
+  if (!ensured.ok && ensured.permission === 'denied') {
+    return { ok: false, via: 'none', message: 'Notifications are blocked in browser settings.' };
+  }
+  if (!ensured.ok && ensured.permission !== 'granted') {
+    return { ok: false, via: 'none', message: 'Allow notifications to test alerts.' };
+  }
+
+  if (ensured.endpoint) {
+    try {
+      const res = await fetch('/api/push/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: ensured.endpoint }),
+      });
+      if (res.ok) {
+        return { ok: true, via: 'push', message: 'Test push sent — check notifications.' };
+      }
+    } catch {
+      // Fall back to local notification below
+    }
+  }
+
+  const shown = await showLocalRestNotification(undefined, {
+    title: 'WinterArc alerts active',
+    body: 'Browser notification test succeeded.',
+    tag: 'winterarc-rest-timer-test',
+  });
+  if (shown) {
+    return { ok: true, via: 'local', message: 'Test notification shown.' };
+  }
+  return { ok: false, via: 'none', message: 'Could not display notification on this device.' };
+}
+
+export async function showLocalRestNotification(
+  totalDurationSeconds?: number,
+  override?: { title?: string; body?: string; tag?: string }
+): Promise<boolean> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+  const title = override?.title || 'Rest done — next set!';
   const body =
-    typeof totalDurationSeconds === 'number' && totalDurationSeconds > 0
+    override?.body ||
+    (typeof totalDurationSeconds === 'number' && totalDurationSeconds > 0
       ? `Your ${formatRestClock(totalDurationSeconds)} rest is up.`
-      : 'Time to start your next set.';
+      : 'Time to start your next set.');
   const opts: NotificationOptions = {
     body,
-    tag: 'winterarc-rest-timer',
+    tag: override?.tag || 'winterarc-rest-timer',
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     silent: false,
@@ -176,12 +272,13 @@ export async function showLocalRestNotification(totalDurationSeconds?: number): 
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification('Rest done — next set!', opts);
-        return;
+        await reg.showNotification(title, opts);
+        return true;
       }
     }
-    new Notification('Rest done — next set!', opts);
+    new Notification(title, opts);
+    return true;
   } catch {
-    // Ignore browser notification restrictions
+    return false;
   }
 }

@@ -1,3 +1,12 @@
+/**
+ * @file src/components/FoodTab.tsx
+ * Lazy-loaded Food tab for meal-grouped macro tracking, fuzzy food search, default-gram tuning, and custom foods.
+ *
+ * Links:
+ * - Imports: src/components/DateBar.tsx, src/components/DayTransitionStage.tsx, src/components/HighlightText.tsx, src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/calculations.ts (+3 more)
+ * - Imported by: src/AuthGateAndShell.tsx [dynamic]
+ * - Note: Loaded dynamically by AuthGateAndShell. Uses search.ts for fuzzy matching & HighlightText for matched spans.
+ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Edit2, Pin, Plus, Scale, Search, Trash2, X } from 'lucide-react';

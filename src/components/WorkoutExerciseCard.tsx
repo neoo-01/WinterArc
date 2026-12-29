@@ -1,9 +1,17 @@
+/**
+ * @file src/components/WorkoutExerciseCard.tsx
+ * Individual exercise logging card supporting weight/reps, plate-per-side math, drop sets, dedicated cardio fields, inline today-vs-last-time delta, notes, swap, and reorder.
+ *
+ * Links:
+ * - Imports: src/components/ExerciseImage.tsx, src/types.ts, src/utils/calculations.ts, src/utils/trainingInsights.ts, src/utils/weightLoading.ts
+ * - Imported by: src/components/WorkoutTab.tsx
+ * - Note: Major child of WorkoutTab. Deliberately omits the old per-exercise "Done" button per user request.
+ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
-  Check,
   CornerDownRight,
   GripVertical,
   Minus,
@@ -25,6 +33,7 @@ import type {
 } from '../types';
 import {
   displayWeightNumber,
+  formatCardioPace,
   formatDurationSeconds,
   formatSetSummary,
   formatWeight,
@@ -34,6 +43,7 @@ import {
   MAX_DROPS_PER_SET,
   type PriorExerciseStats,
 } from '../utils/calculations';
+import { computeExerciseProgressionDelta } from '../utils/trainingInsights';
 import {
   adjustPerSidePlate,
   computeTotalKgFromPerSide,
@@ -177,7 +187,6 @@ export interface SortableExerciseCardProps {
   ) => void;
   onDeleteDrop: (exIdx: number, setIdx: number, dropIdx: number) => void;
   onUpdateNotes: (exIdx: number, notes: string) => void;
-  onToggleComplete: (exIdx: number) => void;
   onStartRest: () => void;
 }
 
@@ -212,10 +221,10 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
     onUpdateDrop,
     onDeleteDrop,
     onUpdateNotes,
-    onToggleComplete,
     onStartRest,
   }) => {
     const [expandedWeightSetIds, setExpandedWeightSetIds] = useState<Record<string, boolean>>({});
+    const [targetNoteExpanded, setTargetNoteExpanded] = useState(false);
     const [activeSetId, setActiveSetId] = useState<string | null>(
       ex.sets[ex.sets.length - 1]?.id ?? null
     );
@@ -245,11 +254,15 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
     }, [ex.sets, activeSetId]);
 
     const lastTime = priorStats?.lastTime ?? null;
-    const isCompleted = Boolean(ex.completed);
     const logMode = getExerciseLogMode(ex);
+    const isCardio = logMode === 'cardio';
     const isTimed = logMode === 'timed';
     const isWeighted = logMode === 'weighted';
-    const isUnweightedDefault = logMode === 'timed' || logMode === 'reps';
+    const isUnweightedDefault = logMode === 'timed' || logMode === 'reps' || isCardio;
+    const progressDelta = useMemo(
+      () => computeExerciseProgressionDelta(ex, lastTime, unit),
+      [ex, lastTime, unit]
+    );
 
     const weightInputMode = isWeighted ? getExerciseWeightInputMode(ex) : 'total';
     const isPlatesMode = isWeighted && weightInputMode === 'plates';
@@ -319,14 +332,11 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
         }
         aria-label={ex.name}
         data-exercise-card={ex.exerciseId}
-        data-exercise-completed={isCompleted ? 'true' : undefined}
         className={`surface-card border p-4 sm:p-5 space-y-3.5 select-none transition-[border-color,box-shadow,opacity] duration-200 ${
           isDragging
             ? 'border-[var(--accent-ink)] shadow-xl ring-1 ring-[var(--accent-ink)]/30'
             : isCopyEntrance
             ? 'border-[var(--accent-ink)]'
-            : isCompleted
-            ? 'border-[#6B7F4E]/55 bg-[#6B7F4E]/[0.03]'
             : 'border-[var(--border)]'
         }`}
       >
@@ -354,11 +364,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                 <span className="text-[11px] font-semibold tracking-wider text-[var(--muted)] tabular-nums shrink-0">
                   {indexLabel}
                 </span>
-                <h2
-                  className={`text-base sm:text-[17px] font-semibold tracking-tight truncate ${
-                    isCompleted ? 'text-[#6B7F4E]' : ''
-                  }`}
-                >
+                <h2 className="text-base sm:text-[17px] font-semibold tracking-tight truncate">
                   {ex.name}
                 </h2>
               </div>
@@ -367,10 +373,30 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                   {lastTime
                     ? `Last: ${formatSetSummary(lastTime, unit, logMode)}`
                     : `${ex.category} · ${
-                        isTimed ? 'Timed' : logMode === 'reps' ? 'Bodyweight' : ex.type
+                        isCardio
+                          ? 'Cardio'
+                          : isTimed
+                          ? 'Timed'
+                          : logMode === 'reps'
+                          ? 'Bodyweight'
+                          : ex.type
                       }`}
                 </span>
-                {exerciseVolumeKg > 0 && (
+                {progressDelta && (
+                  <span
+                    data-exercise-delta={progressDelta.direction}
+                    className={`font-semibold px-1.5 py-0.5 rounded text-[10px] leading-none shrink-0 ${
+                      progressDelta.direction === 'up'
+                        ? 'bg-[#6B7F4E]/15 text-[#4E6036] dark:text-[#A4BA82]'
+                        : progressDelta.direction === 'down'
+                        ? 'bg-[#B5523B]/15 text-[#B5523B]'
+                        : 'bg-[var(--bg)] text-[var(--muted)] border border-[var(--border)]'
+                    }`}
+                  >
+                    {progressDelta.label}
+                  </span>
+                )}
+                {exerciseVolumeKg > 0 && !isCardio && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="font-medium text-[var(--text)]">
@@ -380,12 +406,18 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                 )}
               </div>
               {ex.targetNote && (
-                <p
+                <button
+                  type="button"
                   data-exercise-target-note="true"
-                  className="text-[11px] font-medium text-[var(--accent-ink)]/90 truncate pt-0.5"
+                  onClick={() => setTargetNoteExpanded((v) => !v)}
+                  aria-expanded={targetNoteExpanded}
+                  title={targetNoteExpanded ? 'Tap to collapse note' : 'Tap to expand full target note'}
+                  className={`block max-w-full text-left text-[11px] font-medium text-[var(--accent-ink)]/90 pt-0.5 cursor-pointer hover:underline ${
+                    targetNoteExpanded ? 'whitespace-normal break-words' : 'truncate'
+                  }`}
                 >
                   Target: {ex.targetNote.replace(/^target:\s*/i, '')}
-                </p>
+                </button>
               )}
             </div>
           </div>
@@ -393,24 +425,6 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
           {/* Card Controls */}
           <div className="flex items-center justify-between sm:justify-end gap-1 pl-9 sm:pl-0 shrink-0">
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                data-exercise-done-btn="true"
-                onClick={() => onToggleComplete(exIdx)}
-                aria-label={
-                  isCompleted ? `Mark ${ex.name} not done` : `Mark ${ex.name} done`
-                }
-                aria-pressed={isCompleted}
-                title={isCompleted ? 'Completed — tap to undo' : 'Mark exercise done'}
-                className={`h-9 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  isCompleted
-                    ? 'border-[#6B7F4E] bg-[#6B7F4E] text-white'
-                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:border-[#6B7F4E] hover:text-[#6B7F4E]'
-                }`}
-              >
-                <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
-                <span>{isCompleted ? 'Done' : 'Done'}</span>
-              </button>
               <button
                 type="button"
                 data-swap-exercise-btn="true"
@@ -680,7 +694,7 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                   </div>
 
                   <div className="flex items-center gap-0.5 shrink-0">
-                    {isUnweightedDefault && !showWeightControls && (
+                    {isUnweightedDefault && !isCardio && !showWeightControls && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -752,7 +766,9 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                 {/* Steppers Grid */}
                 <div
                   className={`grid gap-2.5 ${
-                    isTimed
+                    isCardio
+                      ? 'grid-cols-2 sm:grid-cols-4'
+                      : isTimed
                       ? showWeightControls
                         ? 'grid-cols-1 sm:grid-cols-3'
                         : 'grid-cols-2'
@@ -761,7 +777,109 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                       : 'grid-cols-1'
                   }`}
                 >
-                  {showWeightControls && (
+                  {isCardio && (
+                    <>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`cmin-${set.id}`}
+                          className="block text-[11px] font-medium text-[var(--muted)]"
+                        >
+                          Duration (min)
+                        </label>
+                        <DraftNumberInput
+                          id={`cmin-${set.id}`}
+                          ariaLabel={`Duration in minutes for set ${setIdx + 1} of ${ex.name}`}
+                          value={Number(set.durationMinutes) || 0}
+                          min={0}
+                          max={600}
+                          step="1"
+                          allowDecimal
+                          onFocusField={() => setActiveSetId(set.id)}
+                          onCommit={(num) =>
+                            onUpdateSet(exIdx, setIdx, {
+                              durationMinutes: num,
+                              reps: num > 0 ? Math.max(1, Math.round(num)) : 0,
+                              weightKg: 0,
+                            })
+                          }
+                          className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-center tabular-nums focus:border-[var(--accent-ink)] focus:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`cdist-${set.id}`}
+                          className="block text-[11px] font-medium text-[var(--muted)]"
+                        >
+                          Distance ({unit === 'lbs' ? 'mi' : 'km'})
+                        </label>
+                        <DraftNumberInput
+                          id={`cdist-${set.id}`}
+                          ariaLabel={`Distance for set ${setIdx + 1} of ${ex.name}`}
+                          value={
+                            unit === 'lbs'
+                              ? Math.round((Number(set.distanceKm) || 0) * 0.621371 * 100) / 100
+                              : Math.round((Number(set.distanceKm) || 0) * 100) / 100
+                          }
+                          min={0}
+                          max={300}
+                          step="0.1"
+                          allowDecimal
+                          onFocusField={() => setActiveSetId(set.id)}
+                          onCommit={(num) =>
+                            onUpdateSet(exIdx, setIdx, {
+                              distanceKm:
+                                unit === 'lbs'
+                                  ? Math.round((num / 0.621371) * 100) / 100
+                                  : Math.round(num * 100) / 100,
+                              weightKg: 0,
+                            })
+                          }
+                          className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-center tabular-nums focus:border-[var(--accent-ink)] focus:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`cincl-${set.id}`}
+                          className="block text-[11px] font-medium text-[var(--muted)]"
+                        >
+                          Incline (%)
+                        </label>
+                        <DraftNumberInput
+                          id={`cincl-${set.id}`}
+                          ariaLabel={`Incline percent for set ${setIdx + 1} of ${ex.name}`}
+                          value={Number(set.incline) || 0}
+                          min={0}
+                          max={30}
+                          step="0.5"
+                          allowDecimal
+                          onFocusField={() => setActiveSetId(set.id)}
+                          onCommit={(num) => onUpdateSet(exIdx, setIdx, { incline: num })}
+                          className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-center tabular-nums focus:border-[var(--accent-ink)] focus:outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`ccal-${set.id}`}
+                          className="block text-[11px] font-medium text-[var(--muted)]"
+                        >
+                          Calories (kcal)
+                        </label>
+                        <DraftNumberInput
+                          id={`ccal-${set.id}`}
+                          ariaLabel={`Calories for set ${setIdx + 1} of ${ex.name}`}
+                          value={Number(set.calories) || 0}
+                          min={0}
+                          max={5000}
+                          step="10"
+                          onFocusField={() => setActiveSetId(set.id)}
+                          onCommit={(num) => onUpdateSet(exIdx, setIdx, { calories: Math.round(num) })}
+                          className="w-full h-10 px-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-center tabular-nums focus:border-[var(--accent-ink)] focus:outline-none"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {!isCardio && showWeightControls && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <label
@@ -839,7 +957,16 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                     </div>
                   )}
 
-                  {isTimed ? (
+                  {isCardio ? (
+                    (() => {
+                      const pace = formatCardioPace(set.durationMinutes, set.distanceKm, unit);
+                      return pace ? (
+                        <div className="col-span-full text-[11px] text-[var(--accent-ink)] font-medium tabular-nums">
+                          Pace: {pace}
+                        </div>
+                      ) : null;
+                    })()
+                  ) : isTimed ? (
                     <>
                       <div className="space-y-1.5">
                         <label

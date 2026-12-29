@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/ambientMotion.ts
+ * Per-user localStorage persistence and custom DOM event bus for ambient particle/motion preference.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/InteractiveTiltCard.tsx, src/components/SettingsModal.tsx, src/components/WaterTab.tsx, src/components/WelcomeAmbientCanvas.tsx, src/context/GymDataContext.tsx
+ * - Tests: src/utils/ambientMotion.test.ts
+ * - Note: Listened to by AuthGateAndShell and AmbientMotionOptInModal.
+ * - CLEANUP (internal-only export; keep code, optional un-export): AMBIENT_MOTION_STORAGE_KEY, AMBIENT_MOTION_USER_KEY_PREFIX
+ */
 export const AMBIENT_MOTION_STORAGE_KEY = 'winterarc_ambient_motion_v1';
 export const AMBIENT_MOTION_USER_KEY_PREFIX = 'winterarc_ambient_motion_v2:';
 export const AMBIENT_MOTION_EVENT = 'winterarc:ambient-motion-change';

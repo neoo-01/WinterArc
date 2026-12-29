@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/planParser.ts
+ * Heuristic parser converting pasted plain-text workout plans into structured WorkoutExercise arrays.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/weightLoading.ts
+ * - Imported by: src/components/PastePlanModal.tsx
+ * - Tests: src/utils/planParser.test.ts
+ * - Note: Matches exercise names against user library; feeds PastePlanModal.
+ * - CLEANUP (internal-only export; keep code, optional un-export): matchExerciseFromLibrary
+ */
 import type {
   ExerciseCategory,
   ExerciseItem,

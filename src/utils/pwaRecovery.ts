@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/pwaRecovery.ts
+ * Crash/stale-cache recovery helpers that clear Cache Storage, unregister stale SWs, and force a clean reload.
+ *
+ * Links:
+ * - Imports: src/utils/pwaAutoUpdate.ts
+ * - Imported by: src/AuthGateAndShell.tsx, src/components/ErrorBoundary.tsx, src/main.tsx
+ * - Note: Wired into ErrorBoundary, main.tsx, and AuthGateAndShell.
+ * - CLEANUP (internal-only export; keep code, optional un-export): clearPwaCachesAndUnregister
+ */
 import {
   buildCacheBustUrl,
   canReloadForPwaUpdate,

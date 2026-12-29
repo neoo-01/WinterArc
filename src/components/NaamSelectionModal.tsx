@@ -1,3 +1,12 @@
+/**
+ * @file src/components/NaamSelectionModal.tsx
+ * Modal for picking or customizing the active Naam Jap mantra and daily mala goal.
+ *
+ * Links:
+ * - Imports: src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/utils/modalMotion.ts, src/utils/naamJap.ts
+ * - Imported by: src/components/NaamJapTab.tsx
+ * - Note: Opened from NaamJapTab and SettingsModal; uses MANTRA_PRESETS from src/utils/naamJap.ts.
+ */
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { sanitizeMantraInput } from '../utils/naamJap';

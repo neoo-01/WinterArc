@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/workoutSessions.ts
+ * Helpers managing single- or multi-session workouts within a single YYYY-MM-DD log document.
+ *
+ * Links:
+ * - Imports: src/types.ts, src/utils/calculations.ts
+ * - Imported by: src/components/ConsistencyTab.tsx, src/components/DashboardTab.tsx, src/components/WorkoutTab.tsx, src/utils/workoutSummary.ts
+ * - Tests: src/utils/workoutSessions.test.ts
+ * - Note: Keeps top-level WorkoutLog totals synced with sessions[] for firestore.rules compatibility.
+ */
 import type { WorkoutExercise, WorkoutLog, WorkoutSession } from '../types';
 import {
   calculateWorkoutSummary,
@@ -24,9 +34,7 @@ export function getSessionDisplayName(session: WorkoutSession, index: number): s
   return trimmed || `Session ${index + 1}`;
 }
 
-export function isMultiSessionDay(workout: WorkoutLog | undefined): boolean {
-  return Boolean(workout?.sessions && workout.sessions.length > 1);
-}
+// (Removed unused isMultiSessionDay during cleanup.)
 
 /**
  * Extracts normalized workout sessions for any day log.

@@ -1,3 +1,17 @@
+/**
+ * Browser entry point for WinterArc (mounted by `index.html`).
+ *
+ * Startup sequence (keep order intact):
+ * 1. `initTouchHoverBridge()` — mirrors single-finger touch gestures into hover states on mobile.
+ * 2. `cleanCacheBustParamFromUrl()` — strips `_wa_r` cache-bust query param after a PWA reload.
+ * 3. `installPwaCrashRecovery()` — guards against stale chunk-load failures after deploys.
+ * 4. In production, registers the Workbox Service Worker in prompt mode and emits
+ *    `winterarc:sw-update-ready` instead of interrupting an active workout with a forced reload.
+ * 5. In development, unregisters any stale SW so dev mode never hits reload loops.
+ *
+ * Linked to: `src/App.tsx`, `src/index.css`, `src/utils/pwaAutoUpdate.ts`,
+ * `src/utils/pwaRecovery.ts`, `src/utils/touchPointer.ts`, `vite.config.ts`.
+ */
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';

@@ -1,7 +1,17 @@
+/**
+ * @file src/utils/restTimer.ts
+ * Pure countdown snapshot math, preset list (60/90/120/180s), and clock formatter for WorkoutRestTimer.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/WorkoutRestTimer.tsx, src/utils/pushNotifications.ts
+ * - Tests: src/utils/restTimer.test.ts
+ * - Note: Shared with pushNotifications.ts for formatting background notification copy.
+ */
 export const DEFAULT_REST_SECONDS = 90;
 export const MIN_REST_SECONDS = 10;
 export const MAX_REST_SECONDS = 600;
-export const REST_PRESET_SECONDS = [90, 120, 180] as const;
+export const REST_PRESET_SECONDS = [60, 90, 120, 180] as const;
 
 export interface RestTimerSnapshot {
   running: boolean;
@@ -22,14 +32,6 @@ export function formatRestClock(totalSeconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-export function formatPresetLabel(seconds: number): string {
-  const safe = Math.max(0, Math.round(seconds));
-  if (safe >= 60 && safe % 60 === 0) {
-    return `${safe / 60}m`;
-  }
-  return `${safe}s`;
-}
-
 export function formatTimerOptionLabel(seconds: number): string {
   const safe = Math.max(0, Math.round(seconds));
   const mins = Math.floor(safe / 60);
@@ -37,38 +39,20 @@ export function formatTimerOptionLabel(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-/**
- * Maps a horizontal pointer drag offset (px relative to hold start) to one of the 3 preset indices:
- * left (< -36px) -> 0, center (-36..36px) -> 1, right (> 36px) -> 2.
- * Returns null if dragged too far away vertically or horizontally to cancel safely.
- */
-export function resolveDragPresetIndex(
-  deltaX: number,
-  deltaY: number,
-  presetCount = 3
-): number | null {
-  if (presetCount <= 0) return null;
-  // Dragging far down/up cancels selection intentionally
-  if (deltaY > 64 || deltaY < -140 || Math.abs(deltaX) > 220) {
-    return null;
-  }
-  if (deltaX < -36) return 0;
-  if (deltaX > 36) return Math.min(presetCount - 1, 2);
-  return Math.min(presetCount - 1, 1);
-}
+// (Removed legacy horizontal 3-preset resolveDragPresetIndex and formatPresetLabel; WorkoutRestTimer uses vertical 4-preset drag.)
 
 /**
  * Maps an upward vertical pointer drag offset (px relative to hold start) to a preset index:
- * index 0 (bottom, shortest, e.g. 1:30) -> index 1 (middle, 2:00) -> index 2 (top, longest, 3:00).
+ * index 0 (bottom, shortest, e.g. 1:00) -> 1 (1:30) -> 2 (2:00) -> index 3 (top, longest, 3:00).
  * Returns null near the trigger or when dragged far horizontally/downward to cancel safely.
  */
 export function resolveVerticalDragPresetIndex(
   deltaX: number,
   deltaY: number,
-  presetCount = 3
+  presetCount = 4
 ): number | null {
   if (presetCount <= 0) return null;
-  if (Math.abs(deltaX) > 130 || deltaY > 36 || deltaY < -260) {
+  if (Math.abs(deltaX) > 130 || deltaY > 36 || deltaY < -310) {
     return null;
   }
   if (deltaY > -20) {

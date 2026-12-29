@@ -1,3 +1,12 @@
+/**
+ * @file src/components/PastePlanModal.tsx
+ * Modal allowing users to paste a plain-text workout plan and preview parsed exercises/sets before importing.
+ *
+ * Links:
+ * - Imports: src/components/ModalPortal.tsx, src/types.ts, src/utils/calculations.ts, src/utils/modalMotion.ts, src/utils/planParser.ts
+ * - Imported by: src/components/WorkoutTab.tsx
+ * - Note: Powered by src/utils/planParser.ts.
+ */
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ClipboardPaste, Check, Trash2, X } from 'lucide-react';
@@ -43,13 +52,16 @@ export const PastePlanModal: React.FC<PastePlanModalProps> = ({
     hasExistingExercises ? 'append' : 'replace'
   );
   const [submitting, setSubmitting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setImportMode(hasExistingExercises ? 'append' : 'replace');
+      setImportError(null);
     } else {
       setRawText('');
       setParsedItems([]);
+      setImportError(null);
       setSubmitting(false);
     }
   }, [open, hasExistingExercises]);
@@ -96,10 +108,15 @@ export const PastePlanModal: React.FC<PastePlanModalProps> = ({
   const handleConfirmImport = async () => {
     if (parsedItems.length === 0 || submitting) return;
     setSubmitting(true);
+    setImportError(null);
     try {
       const built = buildWorkoutExercisesFromParsedPlan(parsedItems, exercises);
       await onImport(built, importMode);
       onClose();
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Could not import workout plan. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -137,7 +154,7 @@ export const PastePlanModal: React.FC<PastePlanModalProps> = ({
                       Paste workout plan
                     </h2>
                     <p className="text-xs text-[var(--muted)] truncate">
-                      Paste targets from Claude or notes — sets & notes fill automatically
+                      Paste targets from notes or a coach — sets & notes fill automatically
                     </p>
                   </div>
                 </div>
@@ -178,6 +195,12 @@ export const PastePlanModal: React.FC<PastePlanModalProps> = ({
                     className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm leading-relaxed text-[var(--text)] placeholder:text-[var(--muted)]/60 focus:border-[var(--accent-ink)] focus:outline-none resize-y"
                   />
                 </div>
+
+                {importError && (
+                  <p role="alert" className="text-xs font-medium text-[#B5523B] bg-[#B5523B]/8 border border-[#B5523B]/30 rounded-xl px-3 py-2">
+                    {importError}
+                  </p>
+                )}
 
                 {/* Live Parsed Preview */}
                 {parsedItems.length > 0 && (

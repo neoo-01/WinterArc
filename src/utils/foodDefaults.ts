@@ -1,3 +1,13 @@
+/**
+ * @file src/utils/foodDefaults.ts
+ * Normalization and clamp helpers for per-food default gram quantities.
+ *
+ * Links:
+ * - Imports: src/types.ts
+ * - Imported by: src/components/FoodTab.tsx, src/context/GymDataContext.tsx
+ * - Tests: src/utils/foodDefaults.test.ts
+ * - Note: Used by GymDataContext sanitizers and FoodTab.
+ */
 import type { FoodItem } from '../types';
 
 export const MIN_DEFAULT_GRAMS = 0.5;

@@ -1,3 +1,12 @@
+/**
+ * @file src/components/WelcomeRevealStage.tsx
+ * Exports OnboardingStageBackdrop, WelcomeRevealCurtain, and WelcomeRevealPill used for the choreographed post-onboarding workspace reveal.
+ *
+ * Links:
+ * - Imports: src/components/ModalPortal.tsx, src/utils/welcomeFlow.ts
+ * - Imported by: src/AuthGateAndShell.tsx
+ * - Note: Timed using WELCOME_REVEAL_DELAYS and helpers in src/utils/welcomeFlow.ts.
+ */
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { WelcomeRevealPhase } from '../utils/welcomeFlow';

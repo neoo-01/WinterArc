@@ -1,3 +1,28 @@
+/**
+ * @file src/AuthGateAndShell.tsx
+ * Root auth gate, onboarding orchestrator, app navigation shell, and lazy-chunk host.
+ *
+ * Role:
+ * - Renders `WinterArcIntro` on startup, `SignInScreen` when signed out,
+ *   `OnboardingScreen` / `ThemeOnboardingModal` / `TabSetupModal` /
+ *   `AmbientMotionOptInModal` in strict sequence during first-run setup, and
+ *   finally the authenticated app shell (sidebar/top bar, mobile bottom dock,
+ *   online status banner, active tab viewport, and Settings modal).
+ * - Persists resume tab/date via `src/utils/sessionKeepAlive.ts` and keeps the
+ *   screen awake while the workout tab is active.
+ * - Dynamically lazy-loads 9 heavy feature chunks so initial boot stays fast:
+ *   `WorkoutTab`, `FoodTab`, `WaterTab`, `NaamJapTab`, `BodyTab`,
+ *   `ConsistencyTab`, `CustomizeTab`, `MilestonesTab`, and `SettingsModal`.
+ *   (These files have `dynamic` import edges — NEVER flag them as orphans!)
+ *
+ * Links:
+ * - Imported by: `src/App.tsx`.
+ * - Consumes state from: `src/context/GymDataContext.tsx` (`useGymData`, `applyThemeToDom`).
+ * - Eager components: `DashboardTab`, `AuthAndOnboarding`, `WinterArcIntro`,
+ *   `WelcomeRevealStage`, `ThemeOnboardingModal`, `TabSetupModal`,
+ *   `AmbientMotionOptInModal`, `ScrollNavButtons`.
+ * - Invariant: `pwaAutoUpdate` uses `prompt` mode; shell never forces mid-workout reloads.
+ */
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
@@ -11,9 +36,9 @@ import {
   Palette,
   Salad,
   Settings,
-  Sparkles,
   Sun,
   Trophy,
+  Wind,
 } from 'lucide-react';
 import {
   AMBIENT_MOTION_EVENT,
@@ -771,7 +796,7 @@ export const AuthGateAndShell: React.FC = () => {
                       : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
                   }`}
                 >
-                  <Sparkles
+                  <Wind
                     className={`w-4 h-4 transition-opacity ${ambientMotionOn ? 'opacity-100' : 'opacity-45'}`}
                     strokeWidth={1.65}
                   />
@@ -1069,7 +1094,10 @@ export const AuthGateAndShell: React.FC = () => {
   };
 
   return (
-    <MotionConfig reducedMotion="user">
+    /* Link: ambientMotionOn mirrors html[data-ambient-motion="on"|"off"] (src/utils/ambientMotion.ts & src/index.css).
+     * Switching reducedMotion to "always" in low-GPU mode immediately disables all Motion springs, layout shifts,
+     * and tab/modal transitions so idle & navigation CPU/GPU usage stays minimal on desktop GPUs and mobile phones. */
+    <MotionConfig reducedMotion={ambientMotionOn ? 'user' : 'always'}>
       <WinterArcIntro
         ready={isAppReady}
         onPhaseChange={setIntroPhase}

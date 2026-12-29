@@ -1,3 +1,14 @@
+/**
+ * @file src/utils/modalMotion.ts
+ * Centralized Motion/Framer spring & easing presets for modals, popovers, backdrops, and tab reveals.
+ *
+ * Links:
+ * - Imports: none
+ * - Imported by: src/components/AmbientMotionOptInModal.tsx, src/components/FoodTab.tsx, src/components/NaamSelectionModal.tsx, src/components/PastePlanModal.tsx, src/components/PWAInstallButton.tsx, src/components/SettingsModal.tsx, src/components/ShareCardModal.tsx (+6 more)
+ * - Tests: src/utils/modalMotion.test.ts
+ * - Note: High fan-in shared motion tokens (14 prod importers).
+ * - CLEANUP (internal-only export; keep code, optional un-export): MODAL_EASE_OUT, MODAL_EASE_EXIT, MODAL_BACKDROP_TRANSITION_IN, MODAL_BACKDROP_TRANSITION_OUT, MODAL_CARD_EXIT_TRANSITION, POPOVER_SPRING, INLINE_ALERT_SPRING
+ */
 import type { MotionProps, Transition } from 'motion/react';
 
 /**

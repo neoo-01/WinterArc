@@ -1,3 +1,12 @@
+/**
+ * @file src/components/ThemeOnboardingModal.tsx
+ * First-run visual theme picker modal (light/dark, accent palette, gradient) shown during onboarding sequence.
+ *
+ * Links:
+ * - Imports: src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/modalMotion.ts, src/utils/themePalette.ts
+ * - Imported by: src/AuthGateAndShell.tsx
+ * - Note: Completion state persisted via welcomeFlow.ts; previews live CSS variables via applyThemeToDom.
+ */
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Check, Palette } from 'lucide-react';
