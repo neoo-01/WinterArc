@@ -5,10 +5,13 @@ import {
   PWA_RESUME_CHECK_THROTTLE_MS,
   buildCacheBustUrl,
   canReloadForPwaUpdate,
+  compareAppVersions,
   consumeSkipIntroAfterPwaUpdate,
+  formatBuiltAtLabel,
   getStaticCacheControl,
   isChunkLoadErrorMessage,
   markReloadingForPwaUpdate,
+  parseVersionManifest,
   shouldCheckUpdateOnResume,
   shouldServeSpaFallback,
   stripCacheBustParam,
@@ -69,6 +72,7 @@ test('getStaticCacheControl disables caching for app shell/SW and caches hashed 
   assert.equal(getStaticCacheControl('/push-sw.js'), 'no-cache, no-store, must-revalidate');
   assert.equal(getStaticCacheControl('/workbox-2fbc6a65.js'), 'no-cache, no-store, must-revalidate');
   assert.equal(getStaticCacheControl('/manifest.webmanifest'), 'no-cache, no-store, must-revalidate');
+  assert.equal(getStaticCacheControl('/version.json'), 'no-cache, no-store, must-revalidate');
   assert.equal(getStaticCacheControl('/assets/index-abc.js'), 'public, max-age=31536000, immutable');
   assert.equal(getStaticCacheControl('/pwa-192x192.png'), 'public, max-age=3600');
 });
@@ -93,3 +97,33 @@ test('buildCacheBustUrl and stripCacheBustParam round-trip cleanly preserving qu
   assert.equal(stripCacheBustParam('https://winterarc.app/?tab=workout'), null);
 });
 
+// Protects Settings -> "Check for updates" manifest parsing (vite.config.ts -> pwaAutoUpdate.ts -> pwaRecovery.ts).
+test('parseVersionManifest validates /version.json payloads safely', () => {
+  assert.deepEqual(
+    parseVersionManifest({ version: ' 20261229-a1b2c3d4 ', builtAt: '2026-12-29T14:00:00.000Z' }),
+    { version: '20261229-a1b2c3d4', builtAt: '2026-12-29T14:00:00.000Z' }
+  );
+  assert.deepEqual(parseVersionManifest({ version: '20261229-abc' }), {
+    version: '20261229-abc',
+    builtAt: null,
+  });
+  assert.equal(parseVersionManifest({ version: '   ' }), null);
+  assert.equal(parseVersionManifest(null), null);
+  assert.equal(parseVersionManifest('bad'), null);
+});
+
+// Protects version mismatch detection used by SettingsModal to decide between "No updates available" and "Update to latest".
+test('compareAppVersions flags any mismatch and treats matching or missing versions as up-to-date', () => {
+  assert.equal(compareAppVersions('20261229-aaa', '20261229-aaa'), 'up-to-date');
+  assert.equal(compareAppVersions(' 20261229-aaa ', '20261229-aaa'), 'up-to-date');
+  assert.equal(compareAppVersions('20261229-aaa', '20261229-bbb'), 'update-available');
+  assert.equal(compareAppVersions('', '20261229-bbb'), 'up-to-date');
+  assert.equal(compareAppVersions('20261229-aaa', ''), 'up-to-date');
+});
+
+// Ensures malformed build timestamps in /version.json never render "Invalid Date" in SettingsModal.
+test('formatBuiltAtLabel formats valid ISO timestamps and ignores invalid ones', () => {
+  assert.equal(formatBuiltAtLabel(null), '');
+  assert.equal(formatBuiltAtLabel('not-a-date'), '');
+  assert.ok(formatBuiltAtLabel('2026-12-29T14:00:00.000Z').length > 0);
+});

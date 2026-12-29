@@ -177,3 +177,14 @@ npx tsc --noEmit                           # strict TypeScript type-check
   - Added `[style*="box-shadow"]` to the flat-shadow rule so inline swatch/orb glow shadows in `CustomizeTab`, `ThemeOnboardingModal`, `SacredMalaOrb`, and `NaamSelectionModal` are stripped in low-GPU mode.
 - **Console warning note**: The single warning `"You have Reduced Motion enabled on your device. Animations may not appear as expected."` comes strictly from Motion's dev bundle (`node_modules/motion/dist/motion.dev.js:7053`) reacting to `<MotionConfig reducedMotion="always">`. Verified absent from production `dist/assets/`.
 
+---
+
+## 8. Manual Update Check (`Settings -> Check for updates`)
+
+- **`vite.config.ts`**: Computes a unique `YYYYMMDD-<hash>` stamp per production build (and a matching stable label during dev), injects `__APP_VERSION__` and `__APP_BUILT_AT__`, emits `dist/version.json`, serves `/version.json` with `no-store` in dev middleware, and ignores `**/version.json` in Workbox precaching so stale SW caches never mask a new deploy.
+- **`src/vite-env.d.ts`**: Declares `__APP_VERSION__` and `__APP_BUILT_AT__`.
+- **`src/utils/pwaAutoUpdate.ts`**: Adds `'/version.json'` to `NO_STORE_FILES` (enforced by `server.ts`), plus pure helpers `parseVersionManifest`, `compareAppVersions`, `getCurrentAppVersion`, `getCurrentAppBuiltAt`, and `formatBuiltAtLabel` (covered in `src/utils/pwaAutoUpdate.test.ts`).
+- **`src/utils/pwaRecovery.ts`**: Adds `checkForAppUpdate()` (fetches `/version.json?t=<now>` with `cache: 'no-store'` + best-effort `reg.update()`) and `applyLatestAppUpdate()` (uses `__winterArcApplyUpdate` when available, otherwise clears Cache Storage/SW and performs a cache-busted reload).
+- **`src/components/SettingsModal.tsx`**: Adds the **App updates** section showing the current version, a **Check for updates** button, clear **No updates available** feedback when matching, and a **New update available** banner with an **Update to latest** button on version mismatch or waiting Service Worker.
+
+

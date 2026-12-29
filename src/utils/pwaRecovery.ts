@@ -11,8 +11,12 @@
 import {
   buildCacheBustUrl,
   canReloadForPwaUpdate,
+  compareAppVersions,
+  getCurrentAppBuiltAt,
+  getCurrentAppVersion,
   isChunkLoadErrorMessage,
   markReloadingForPwaUpdate,
+  parseVersionManifest,
   stripCacheBustParam,
 } from './pwaAutoUpdate';
 
@@ -119,4 +123,172 @@ export function installPwaCrashRecovery(): () => void {
     window.removeEventListener('unhandledrejection', onUnhandledRejection);
     window.removeEventListener('error', onResourceOrRuntimeError, true);
   };
+}
+
+export type AppUpdateCheckResult = {
+  status: 'up-to-date' | 'update-available' | 'error';
+  currentVersion: string;
+  currentBuiltAt: string | null;
+  latestVersion: string | null;
+  latestBuiltAt: string | null;
+  message?: string;
+};
+
+/**
+ * Checks whether the live deployment has a newer build than the running client.
+ * - Fetches `/version.json?t=<now>` with `cache: 'no-store'` so browser/SW caches never hide a new deploy.
+ * - Also pings `reg.update()` on any registered Service Worker (best-effort) so a waiting SW activates cleanly.
+ * - Link: invoked by `src/components/SettingsModal.tsx` ("Check for updates" button).
+ */
+export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
+  const currentVersion = getCurrentAppVersion();
+  const currentBuiltAt = getCurrentAppBuiltAt();
+
+  // Best-effort Service Worker refresh check (never blocks or fails the manifest comparison).
+  let swHasWaiting = false;
+  if (typeof window !== 'undefined') {
+    swHasWaiting = Boolean(
+      (window as unknown as { __winterArcUpdateReady?: boolean }).__winterArcUpdateReady
+    );
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await Promise.race([
+          navigator.serviceWorker.getRegistration(),
+          new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 1500)),
+        ]);
+        if (reg) {
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            swHasWaiting = true;
+          }
+          await Promise.race([
+            reg.update().catch(() => {}),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+          ]);
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            swHasWaiting = true;
+          }
+        }
+      } catch {
+        // Ignore SW errors in dev or restricted browsers
+      }
+    }
+  }
+
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId =
+      typeof window !== 'undefined' && controller
+        ? window.setTimeout(() => controller.abort(), 8000)
+        : null;
+    let res: Response;
+    try {
+      res = await fetch(`/version.json?t=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        signal: controller?.signal,
+      });
+    } finally {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+    }
+
+    if (!res.ok) {
+      if (swHasWaiting) {
+        return {
+          status: 'update-available',
+          currentVersion,
+          currentBuiltAt,
+          latestVersion: null,
+          latestBuiltAt: null,
+        };
+      }
+      return {
+        status: 'error',
+        currentVersion,
+        currentBuiltAt,
+        latestVersion: null,
+        latestBuiltAt: null,
+        message: 'Could not reach the server to check for updates.',
+      };
+    }
+
+    const manifest = parseVersionManifest(await res.json());
+    if (!manifest) {
+      if (swHasWaiting) {
+        return {
+          status: 'update-available',
+          currentVersion,
+          currentBuiltAt,
+          latestVersion: null,
+          latestBuiltAt: null,
+        };
+      }
+      return {
+        status: 'error',
+        currentVersion,
+        currentBuiltAt,
+        latestVersion: null,
+        latestBuiltAt: null,
+        message: 'Received an invalid version response from the server.',
+      };
+    }
+
+    const comparison = compareAppVersions(currentVersion, manifest.version);
+    if (comparison === 'update-available' || swHasWaiting) {
+      return {
+        status: 'update-available',
+        currentVersion,
+        currentBuiltAt,
+        latestVersion: manifest.version,
+        latestBuiltAt: manifest.builtAt,
+      };
+    }
+
+    return {
+      status: 'up-to-date',
+      currentVersion,
+      currentBuiltAt,
+      latestVersion: manifest.version,
+      latestBuiltAt: manifest.builtAt,
+    };
+  } catch {
+    if (swHasWaiting) {
+      return {
+        status: 'update-available',
+        currentVersion,
+        currentBuiltAt,
+        latestVersion: null,
+        latestBuiltAt: null,
+      };
+    }
+    return {
+      status: 'error',
+      currentVersion,
+      currentBuiltAt,
+      latestVersion: null,
+      latestBuiltAt: null,
+      message: 'Unable to check for updates right now. Please check your connection and try again.',
+    };
+  }
+}
+
+/**
+ * Applies the newest deployed version immediately: uses the waiting SW handoff from
+ * `src/main.tsx` when available, otherwise clears stale Cache Storage / SW registrations
+ * and performs a cache-busted reload.
+ * Link: invoked by `src/components/SettingsModal.tsx` ("Update to latest" button).
+ */
+export function applyLatestAppUpdate(): void {
+  if (typeof window === 'undefined') return;
+  const apply = (window as unknown as { __winterArcApplyUpdate?: () => void })
+    .__winterArcApplyUpdate;
+  if (typeof apply === 'function') {
+    apply();
+    return;
+  }
+  void forceFreshPwaReload({
+    unregisterServiceWorkers: true,
+    bypassCooldown: true,
+  });
 }

@@ -3,13 +3,25 @@
  * Lazy-loaded global Settings modal covering profile/targets, units, rest alert sound presets, push notifications, PWA install/update, backup export/import, and account deletion.
  *
  * Links:
- * - Imports: src/components/HighlightText.tsx, src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/components/PWAInstallButton.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/ambientMotion.ts, src/utils/calculations.ts (+2 more)
+ * - Imports: src/components/HighlightText.tsx, src/components/InteractiveTiltCard.tsx, src/components/ModalPortal.tsx, src/components/PWAInstallButton.tsx, src/context/GymDataContext.tsx, src/types.ts, src/utils/ambientMotion.ts, src/utils/calculations.ts, src/utils/pwaAutoUpdate.ts, src/utils/pwaRecovery.ts (+2 more)
  * - Imported by: src/AuthGateAndShell.tsx [dynamic]
- * - Note: Loaded dynamically by AuthGateAndShell. Directly linked to restAlertSounds.ts, pushNotifications.ts, and GymDataContext.
+ * - Note: Loaded dynamically by AuthGateAndShell. Directly linked to restAlertSounds.ts, pushNotifications.ts, pwaAutoUpdate.ts, pwaRecovery.ts, and GymDataContext.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, Download, LogOut, Plus, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  LogOut,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import { HighlightText } from './HighlightText';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -43,6 +55,16 @@ import {
   buildSettingsPatchForTabToggle,
   isTabVisible,
 } from '../utils/tabPreferences';
+import {
+  formatBuiltAtLabel,
+  getCurrentAppBuiltAt,
+  getCurrentAppVersion,
+} from '../utils/pwaAutoUpdate';
+import {
+  applyLatestAppUpdate,
+  checkForAppUpdate,
+  type AppUpdateCheckResult,
+} from '../utils/pwaRecovery';
 
 const DAY_ORDER: Array<{ id: DayKey; name: string }> = [
   { id: 'mon', name: 'Monday' },
@@ -111,6 +133,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
   const [ambientMotionOn, setAmbientMotionOn] = useState<boolean>(() =>
     getAmbientMotionEnabled(user?.uid)
   );
+  // Manual update check state linked to /version.json (vite.config.ts -> pwaAutoUpdate.ts -> pwaRecovery.ts).
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateCheckResult, setUpdateCheckResult] = useState<AppUpdateCheckResult | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
@@ -118,12 +144,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const currentAppVersion = useMemo(() => getCurrentAppVersion(), []);
+  const currentAppBuiltAt = useMemo(() => getCurrentAppBuiltAt(), []);
+
   useEffect(() => {
     const syncAmbient = () => setAmbientMotionOn(getAmbientMotionEnabled(user?.uid));
     syncAmbient();
     window.addEventListener(AMBIENT_MOTION_EVENT, syncAmbient);
     return () => window.removeEventListener(AMBIENT_MOTION_EVENT, syncAmbient);
   }, [open, user?.uid]);
+
+  // If the background Service Worker detects an update while Settings is open, surface it immediately.
+  useEffect(() => {
+    if (!open) return;
+    const markSwReady = () => {
+      setUpdateCheckResult((prev) => ({
+        status: 'update-available',
+        currentVersion: currentAppVersion,
+        currentBuiltAt: currentAppBuiltAt,
+        latestVersion: prev?.latestVersion ?? null,
+        latestBuiltAt: prev?.latestBuiltAt ?? null,
+      }));
+    };
+    if ((window as unknown as { __winterArcUpdateReady?: boolean }).__winterArcUpdateReady) {
+      markSwReady();
+    }
+    window.addEventListener('winterarc:sw-update-ready', markSwReady);
+    return () => window.removeEventListener('winterarc:sw-update-ready', markSwReady);
+  }, [open, currentAppVersion, currentAppBuiltAt]);
+
+  // Fetches live /version.json (via pwaRecovery.ts -> checkForAppUpdate) and updates inline status without reloading.
+  const handleCheckForUpdates = async () => {
+    if (checkingUpdate || applyingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const result = await checkForAppUpdate();
+      setUpdateCheckResult(result);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  // Triggers the waiting Service Worker handoff or cache-busted reload via pwaRecovery.ts -> applyLatestAppUpdate.
+  const handleApplyUpdate = () => {
+    if (applyingUpdate) return;
+    setApplyingUpdate(true);
+    applyLatestAppUpdate();
+  };
 
   useEffect(() => {
     if (!open) {
@@ -1078,6 +1145,81 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
             />
           </div>
           {importStatus && <p className="text-xs text-[var(--muted)]">{importStatus}</p>}
+        </section>
+
+        {/* App Updates — manual version check against deployed /version.json */}
+        <section className="space-y-3 pt-2 border-t border-[var(--border)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-sm font-semibold">App updates</h3>
+              {/* Use break-words (not break-all) so build timestamps never split mid-time (e.g. "9:3 / 0 AM"). */}
+              <p className="text-xs text-[var(--muted)] tabular-nums break-words">
+                Current version: <span className="font-medium text-[var(--text)]">{currentAppVersion}</span>
+                {formatBuiltAtLabel(currentAppBuiltAt) ? ` · ${formatBuiltAtLabel(currentAppBuiltAt)}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={checkingUpdate || applyingUpdate}
+              onClick={handleCheckForUpdates}
+              className="h-10 px-3.5 rounded-xl border border-[var(--border)] text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
+                strokeWidth={1.7}
+              />
+              <span>{checkingUpdate ? 'Checking…' : 'Check for updates'}</span>
+            </button>
+          </div>
+
+          {updateCheckResult?.status === 'up-to-date' && (
+            <div
+              role="status"
+              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 flex items-start gap-2.5 text-xs"
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" strokeWidth={1.8} />
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-medium text-[var(--text)]">No updates available</p>
+                <p className="text-[var(--muted)] tabular-nums break-words">
+                  You&apos;re on the latest version ({updateCheckResult.latestVersion ?? currentAppVersion}).
+                </p>
+              </div>
+            </div>
+          )}
+
+          {updateCheckResult?.status === 'update-available' && (
+            <div
+              role="status"
+              className="rounded-xl border border-[var(--accent-ink)]/50 bg-[var(--bg)] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-semibold text-[var(--text)]">New update available</p>
+                <p className="text-[var(--muted)] tabular-nums break-words">
+                  {updateCheckResult.latestVersion
+                    ? `Installed: ${updateCheckResult.currentVersion} → Latest: ${updateCheckResult.latestVersion}`
+                    : 'A newer deployment is ready to install.'}
+                  {formatBuiltAtLabel(updateCheckResult.latestBuiltAt)
+                    ? ` · ${formatBuiltAtLabel(updateCheckResult.latestBuiltAt)}`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={applyingUpdate}
+                onClick={handleApplyUpdate}
+                className="h-9 px-3.5 rounded-xl accent-fill text-[var(--accent-fg)] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70 shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>{applyingUpdate ? 'Updating…' : 'Update to latest'}</span>
+              </button>
+            </div>
+          )}
+
+          {updateCheckResult?.status === 'error' && (
+            <p role="status" className="text-xs text-[#B5523B]">
+              {updateCheckResult.message || 'Could not check for updates right now.'}
+            </p>
+          )}
         </section>
 
         {/* Install PWA & Sign Out */}

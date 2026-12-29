@@ -3,6 +3,9 @@
  *
  * Key links (do not break during code cleaning):
  * - Injects `__APP_ICON_VERSION__` (SHA-256 hash of `public/` icon files) for cache-busted icons.
+ * - Injects `__APP_VERSION__` and `__APP_BUILT_AT__` and emits `dist/version.json` (excluded from
+ *   Workbox precache) so Settings -> "Check for updates" can compare the running client against
+ *   the currently deployed build without waiting for the background SW popup.
  * - Configures `vite-plugin-pwa` in `prompt` mode (`skipWaiting: false`) so active workouts
  *   never auto-reload mid-set; `src/main.tsx` listens for `onNeedRefresh` and dispatches
  *   `winterarc:sw-update-ready` to the app shell.
@@ -39,12 +42,43 @@ function computeIconVersionHash(): string {
   return hash.digest('hex').slice(0, 10);
 }
 
-export default defineConfig(() => {
+/**
+ * Computes a unique, human-readable build stamp (`YYYYMMDD-<hash>`) for every production
+ * build so Settings -> "Check for updates" reliably detects any newly deployed version.
+ * Link: consumed by `src/vite-env.d.ts`, `src/utils/pwaAutoUpdate.ts`, `src/utils/pwaRecovery.ts`,
+ * and `src/components/SettingsModal.tsx`.
+ */
+function computeAppBuildInfo(iconVersion: string, command: 'build' | 'serve'): {
+  version: string;
+  builtAt: string;
+} {
+  const now = new Date();
+  const builtAt = now.toISOString();
+  if (command === 'serve') {
+    // Stable label during a dev server session so dev mode matches its own /version.json cleanly.
+    const day = builtAt.slice(0, 10).replace(/-/g, '');
+    return { version: `${day}-dev-${iconVersion.slice(0, 6)}`, builtAt };
+  }
+  const day = builtAt.slice(0, 10).replace(/-/g, '');
+  const hash = crypto
+    .createHash('sha256')
+    .update(iconVersion)
+    .update(builtAt)
+    .update(String(Math.random()))
+    .digest('hex')
+    .slice(0, 8);
+  return { version: `${day}-${hash}`, builtAt };
+}
+
+export default defineConfig(({ command }) => {
   const iconVersion = computeIconVersionHash();
+  const buildInfo = computeAppBuildInfo(iconVersion, command);
 
   return {
     define: {
       __APP_ICON_VERSION__: JSON.stringify(iconVersion),
+      __APP_VERSION__: JSON.stringify(buildInfo.version),
+      __APP_BUILT_AT__: JSON.stringify(buildInfo.builtAt),
     },
     plugins: [
       react(),
@@ -93,9 +127,11 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          // Never precache version.json so manual update checks always read the live deployment manifest.
+          globIgnores: ['**/version.json'],
           importScripts: ['/push-sw.js'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/assets\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /^\/version\.json$/],
           cleanupOutdatedCaches: true,
           skipWaiting: false,
           clientsClaim: true,
@@ -108,6 +144,33 @@ export default defineConfig(() => {
           suppressWarnings: true,
         },
       }),
+      {
+        name: 'winterarc-version-manifest',
+        configureServer(server) {
+          // Serve live matching /version.json in dev so Settings -> "Check for updates" works locally too.
+          server.middlewares.use('/version.json', (_req, res) => {
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.end(JSON.stringify(buildInfo));
+          });
+        },
+        apply: undefined,
+        closeBundle(error?: Error): void {
+          if (error || command !== 'build') {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            // Emit dist/version.json with no-cache headers enforced by server.ts & src/utils/pwaAutoUpdate.ts.
+            fs.writeFileSync(
+              path.join(distDir, 'version.json'),
+              JSON.stringify(buildInfo, null, 2),
+              'utf8'
+            );
+          }
+        },
+      },
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',

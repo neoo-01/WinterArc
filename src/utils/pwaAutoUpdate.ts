@@ -177,6 +177,8 @@ const NO_STORE_FILES = new Set([
   '/push-sw.js',
   '/registerSW.js',
   '/manifest.webmanifest',
+  // Emitted by vite.config.ts and read by Settings -> "Check for updates"; must never be cached by HTTP or SW.
+  '/version.json',
 ]);
 
 export function getStaticCacheControl(rawPath: string): string {
@@ -211,3 +213,95 @@ export function stripCacheBustParam(currentHref: string): string | null {
   }
 }
 
+/**
+ * Shape of `/version.json` emitted by `vite.config.ts` (and served fresh with
+ * `no-store` headers by `server.ts`). Used by Settings -> "Check for updates".
+ */
+export interface AppVersionManifest {
+  version: string;
+  builtAt: string | null;
+}
+
+export type AppVersionComparison = 'up-to-date' | 'update-available';
+
+/**
+ * Safely parses `/version.json` from the live deployment. Returns null if the
+ * response is malformed or missing a non-empty version string.
+ */
+export function parseVersionManifest(raw: unknown): AppVersionManifest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as { version?: unknown; builtAt?: unknown };
+  if (typeof candidate.version !== 'string') return null;
+  const version = candidate.version.trim();
+  if (!version) return null;
+  const builtAt =
+    typeof candidate.builtAt === 'string' && candidate.builtAt.trim()
+      ? candidate.builtAt.trim()
+      : null;
+  return { version, builtAt };
+}
+
+/**
+ * Compares the currently running client version against the live deployment version.
+ * Because builds use unique `YYYYMMDD-<hash>` stamps, any trimmed mismatch indicates
+ * a different deployment is live and should be offered to the user.
+ */
+export function compareAppVersions(
+  currentVersion: string,
+  remoteVersion: string
+): AppVersionComparison {
+  const cur = currentVersion.trim();
+  const rem = remoteVersion.trim();
+  if (!cur || !rem || cur === rem) return 'up-to-date';
+  return 'update-available';
+}
+
+/**
+ * Reads the build-time `__APP_VERSION__` constant safely (returns `'unknown'` in
+ * non-Vite contexts such as Node unit tests).
+ */
+export function getCurrentAppVersion(): string {
+  try {
+    if (typeof __APP_VERSION__ === 'string' && __APP_VERSION__.trim()) {
+      return __APP_VERSION__.trim();
+    }
+  } catch {
+    // Fallback for environments where Vite globals are not injected
+  }
+  return 'unknown';
+}
+
+/**
+ * Reads the build-time `__APP_BUILT_AT__` ISO timestamp safely.
+ */
+export function getCurrentAppBuiltAt(): string | null {
+  try {
+    if (typeof __APP_BUILT_AT__ === 'string' && __APP_BUILT_AT__.trim()) {
+      return __APP_BUILT_AT__.trim();
+    }
+  } catch {
+    // Fallback for environments where Vite globals are not injected
+  }
+  return null;
+}
+
+/**
+ * Formats an ISO build timestamp into a concise, readable local date/time string
+ * for the Settings -> "Check for updates" status row.
+ */
+export function formatBuiltAtLabel(builtAt: string | null | undefined): string {
+  if (!builtAt) return '';
+  const date = new Date(builtAt);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return builtAt.slice(0, 16).replace('T', ' ');
+  }
+}
