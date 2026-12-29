@@ -9,6 +9,7 @@
  * - CLEANUP (internal-only export; keep code, optional un-export): clearPwaCachesAndUnregister
  */
 import {
+  SW_UPDATE_CLEARED_EVENT,
   buildCacheBustUrl,
   canReloadForPwaUpdate,
   compareAppVersions,
@@ -18,6 +19,7 @@ import {
   markReloadingForPwaUpdate,
   parseVersionManifest,
   stripCacheBustParam,
+  type AppVersionManifest,
 } from './pwaAutoUpdate';
 
 let recoveryInFlight = false;
@@ -135,9 +137,56 @@ export type AppUpdateCheckResult = {
 };
 
 /**
+ * Clears the global `__winterArcUpdateReady` flag and notifies the dashboard banner
+ * and Settings modal via `SW_UPDATE_CLEARED_EVENT` when the live `/version.json`
+ * confirms the running client is already on the deployed build.
+ */
+export function clearSwUpdateReadyFlag(): void {
+  if (typeof window === 'undefined') return;
+  (window as unknown as { __winterArcUpdateReady?: boolean }).__winterArcUpdateReady = false;
+  window.dispatchEvent(new CustomEvent(SW_UPDATE_CLEARED_EVENT));
+}
+
+/**
+ * Fetches `/version.json?t=<now>` with `cache: 'no-store'` and a timeout.
+ * Returns the parsed manifest on success, or `null` if the network/response fails.
+ * Shared by `src/main.tsx`, `src/AuthGateAndShell.tsx`, and `src/components/SettingsModal.tsx`
+ * so all update banners verify against the live deploy (`checkForAppUpdate()` uses its own
+ * fetch to distinguish network errors from invalid JSON responses).
+ */
+export async function fetchLiveVersionManifest(
+  timeoutMs: number = 8000
+): Promise<AppVersionManifest | null> {
+  if (typeof fetch !== 'function') return null;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    typeof window !== 'undefined' && controller
+      ? window.setTimeout(() => controller.abort(), timeoutMs)
+      : null;
+  try {
+    const res = await fetch(`/version.json?t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      signal: controller?.signal,
+    });
+    if (!res.ok) return null;
+    return parseVersionManifest(await res.json());
+  } catch {
+    return null;
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
+  }
+}
+
+/**
  * Checks whether the live deployment has a newer build than the running client.
  * - Fetches `/version.json?t=<now>` with `cache: 'no-store'` so browser/SW caches never hide a new deploy.
  * - Also pings `reg.update()` on any registered Service Worker (best-effort) so a waiting SW activates cleanly.
+ * - IMPORTANT: If `/version.json` parses cleanly and MATCHES `currentVersion`, we trust the manifest,
+ *   clear any stale `__winterArcUpdateReady` flag (fixes duplicate post-update pop-up), and return
+ *   `'up-to-date'` rather than letting a stale waiting SW re-offer the same update.
  * - Link: invoked by `src/components/SettingsModal.tsx` ("Check for updates" button).
  */
 export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
@@ -235,7 +284,7 @@ export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
     }
 
     const comparison = compareAppVersions(currentVersion, manifest.version);
-    if (comparison === 'update-available' || swHasWaiting) {
+    if (comparison === 'update-available') {
       return {
         status: 'update-available',
         currentVersion,
@@ -245,6 +294,9 @@ export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
       };
     }
 
+    // Live /version.json matches the running build: clear any stale waiting-SW flag so
+    // the dashboard pop-up does not reappear for the update the user already installed.
+    clearSwUpdateReadyFlag();
     return {
       status: 'up-to-date',
       currentVersion,
@@ -274,13 +326,17 @@ export async function checkForAppUpdate(): Promise<AppUpdateCheckResult> {
 }
 
 /**
- * Applies the newest deployed version immediately: uses the waiting SW handoff from
- * `src/main.tsx` when available, otherwise clears stale Cache Storage / SW registrations
- * and performs a cache-busted reload.
- * Link: invoked by `src/components/SettingsModal.tsx` ("Update to latest" button).
+ * Applies the newest deployed version immediately: records the post-update cooldown handoff
+ * first (so the reloaded tab never re-pops the same update banner), then uses the waiting SW
+ * handoff from `src/main.tsx` when available, otherwise clears stale Cache Storage / SW
+ * registrations and performs a cache-busted reload.
+ * Link: invoked by `src/components/SettingsModal.tsx` ("Update to latest") and
+ * `src/AuthGateAndShell.tsx` (dashboard "Update" banner button).
  */
 export function applyLatestAppUpdate(): void {
   if (typeof window === 'undefined') return;
+  // Stamp handoff before triggering SW activation so any immediate reload suppresses duplicate banners.
+  markReloadingForPwaUpdate();
   const apply = (window as unknown as { __winterArcApplyUpdate?: () => void })
     .__winterArcApplyUpdate;
   if (typeof apply === 'function') {

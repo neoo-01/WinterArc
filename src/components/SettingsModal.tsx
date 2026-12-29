@@ -56,13 +56,19 @@ import {
   isTabVisible,
 } from '../utils/tabPreferences';
 import {
+  SW_UPDATE_CLEARED_EVENT,
+  SW_UPDATE_READY_EVENT,
   formatBuiltAtLabel,
   getCurrentAppBuiltAt,
   getCurrentAppVersion,
+  hasRecentPwaUpdateHandoff,
+  shouldShowSwUpdateBanner,
 } from '../utils/pwaAutoUpdate';
 import {
   applyLatestAppUpdate,
   checkForAppUpdate,
+  clearSwUpdateReadyFlag,
+  fetchLiveVersionManifest,
   type AppUpdateCheckResult,
 } from '../utils/pwaRecovery';
 
@@ -154,23 +160,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
     return () => window.removeEventListener(AMBIENT_MOTION_EVENT, syncAmbient);
   }, [open, user?.uid]);
 
-  // If the background Service Worker detects an update while Settings is open, surface it immediately.
+  // If the background Service Worker detects an update while Settings is open, verify against
+  // the post-update cooldown and live /version.json before surfacing it so already-installed
+  // updates never reappear. Also clears stale 'update-available' UI on SW_UPDATE_CLEARED_EVENT.
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
+    let verifySeq = 0;
+
     const markSwReady = () => {
-      setUpdateCheckResult((prev) => ({
-        status: 'update-available',
-        currentVersion: currentAppVersion,
-        currentBuiltAt: currentAppBuiltAt,
-        latestVersion: prev?.latestVersion ?? null,
-        latestBuiltAt: prev?.latestBuiltAt ?? null,
-      }));
+      if (hasRecentPwaUpdateHandoff()) {
+        clearSwUpdateReadyFlag();
+        return;
+      }
+      const seq = ++verifySeq;
+      void fetchLiveVersionManifest(5000).then((manifest) => {
+        if (cancelled || seq !== verifySeq) return;
+        const shouldShow = shouldShowSwUpdateBanner({
+          hasRecentHandoff: hasRecentPwaUpdateHandoff(),
+          currentVersion: currentAppVersion,
+          remoteVersion: manifest?.version ?? null,
+        });
+        if (!shouldShow) {
+          clearSwUpdateReadyFlag();
+          return;
+        }
+        setUpdateCheckResult((prev) => ({
+          status: 'update-available',
+          currentVersion: currentAppVersion,
+          currentBuiltAt: currentAppBuiltAt,
+          latestVersion: manifest?.version ?? prev?.latestVersion ?? null,
+          latestBuiltAt: manifest?.builtAt ?? prev?.latestBuiltAt ?? null,
+        }));
+      });
     };
+
+    const onSwCleared = () => {
+      verifySeq += 1;
+      setUpdateCheckResult((prev) => (prev?.status === 'update-available' ? null : prev));
+    };
+
     if ((window as unknown as { __winterArcUpdateReady?: boolean }).__winterArcUpdateReady) {
       markSwReady();
     }
-    window.addEventListener('winterarc:sw-update-ready', markSwReady);
-    return () => window.removeEventListener('winterarc:sw-update-ready', markSwReady);
+    window.addEventListener(SW_UPDATE_READY_EVENT, markSwReady);
+    window.addEventListener(SW_UPDATE_CLEARED_EVENT, onSwCleared);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(SW_UPDATE_READY_EVENT, markSwReady);
+      window.removeEventListener(SW_UPDATE_CLEARED_EVENT, onSwCleared);
+    };
   }, [open, currentAppVersion, currentAppBuiltAt]);
 
   // Fetches live /version.json (via pwaRecovery.ts -> checkForAppUpdate) and updates inline status without reloading.
@@ -479,6 +518,82 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
             <X className="w-4 h-4" strokeWidth={1.6} />
           </button>
         </div>
+
+        {/* App Updates — placed at the top of Settings (moved from bottom above Install/Sign Out) so users can check without scrolling.
+            Linked to /version.json via vite.config.ts -> pwaAutoUpdate.ts -> pwaRecovery.ts (checkForAppUpdate / applyLatestAppUpdate). */}
+        <section className="space-y-3 pb-4 border-b border-[var(--border)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-sm font-semibold">App updates</h3>
+              {/* Use break-words (not break-all) so build timestamps never split mid-time (e.g. "9:3 / 0 AM"). */}
+              <p className="text-xs text-[var(--muted)] tabular-nums break-words">
+                Current version: <span className="font-medium text-[var(--text)]">{currentAppVersion}</span>
+                {formatBuiltAtLabel(currentAppBuiltAt) ? ` · ${formatBuiltAtLabel(currentAppBuiltAt)}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={checkingUpdate || applyingUpdate}
+              onClick={handleCheckForUpdates}
+              className="h-10 px-3.5 rounded-xl border border-[var(--border)] text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
+                strokeWidth={1.7}
+              />
+              <span>{checkingUpdate ? 'Checking…' : 'Check for updates'}</span>
+            </button>
+          </div>
+
+          {updateCheckResult?.status === 'up-to-date' && (
+            <div
+              role="status"
+              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 flex items-start gap-2.5 text-xs"
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" strokeWidth={1.8} />
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-medium text-[var(--text)]">No updates available</p>
+                <p className="text-[var(--muted)] tabular-nums break-words">
+                  You&apos;re on the latest version ({updateCheckResult.latestVersion ?? currentAppVersion}).
+                </p>
+              </div>
+            </div>
+          )}
+
+          {updateCheckResult?.status === 'update-available' && (
+            <div
+              role="status"
+              className="rounded-xl border border-[var(--accent-ink)]/50 bg-[var(--bg)] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-semibold text-[var(--text)]">New update available</p>
+                <p className="text-[var(--muted)] tabular-nums break-words">
+                  {updateCheckResult.latestVersion
+                    ? `Installed: ${updateCheckResult.currentVersion} → Latest: ${updateCheckResult.latestVersion}`
+                    : 'A newer deployment is ready to install.'}
+                  {formatBuiltAtLabel(updateCheckResult.latestBuiltAt)
+                    ? ` · ${formatBuiltAtLabel(updateCheckResult.latestBuiltAt)}`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={applyingUpdate}
+                onClick={handleApplyUpdate}
+                className="h-9 px-3.5 rounded-xl accent-fill text-[var(--accent-fg)] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70 shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>{applyingUpdate ? 'Updating…' : 'Update to latest'}</span>
+              </button>
+            </div>
+          )}
+
+          {updateCheckResult?.status === 'error' && (
+            <p role="status" className="text-xs text-[#B5523B]">
+              {updateCheckResult.message || 'Could not check for updates right now.'}
+            </p>
+          )}
+        </section>
 
         {/* Units */}
         <section className="flex items-center justify-between gap-4">
@@ -1147,80 +1262,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
           {importStatus && <p className="text-xs text-[var(--muted)]">{importStatus}</p>}
         </section>
 
-        {/* App Updates — manual version check against deployed /version.json */}
-        <section className="space-y-3 pt-2 border-t border-[var(--border)]">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5 min-w-0">
-              <h3 className="text-sm font-semibold">App updates</h3>
-              {/* Use break-words (not break-all) so build timestamps never split mid-time (e.g. "9:3 / 0 AM"). */}
-              <p className="text-xs text-[var(--muted)] tabular-nums break-words">
-                Current version: <span className="font-medium text-[var(--text)]">{currentAppVersion}</span>
-                {formatBuiltAtLabel(currentAppBuiltAt) ? ` · ${formatBuiltAtLabel(currentAppBuiltAt)}` : ''}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={checkingUpdate || applyingUpdate}
-              onClick={handleCheckForUpdates}
-              className="h-10 px-3.5 rounded-xl border border-[var(--border)] text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] cursor-pointer disabled:opacity-60 shrink-0"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
-                strokeWidth={1.7}
-              />
-              <span>{checkingUpdate ? 'Checking…' : 'Check for updates'}</span>
-            </button>
-          </div>
-
-          {updateCheckResult?.status === 'up-to-date' && (
-            <div
-              role="status"
-              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 flex items-start gap-2.5 text-xs"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" strokeWidth={1.8} />
-              <div className="space-y-0.5 min-w-0">
-                <p className="font-medium text-[var(--text)]">No updates available</p>
-                <p className="text-[var(--muted)] tabular-nums break-words">
-                  You&apos;re on the latest version ({updateCheckResult.latestVersion ?? currentAppVersion}).
-                </p>
-              </div>
-            </div>
-          )}
-
-          {updateCheckResult?.status === 'update-available' && (
-            <div
-              role="status"
-              className="rounded-xl border border-[var(--accent-ink)]/50 bg-[var(--bg)] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-            >
-              <div className="space-y-0.5 min-w-0">
-                <p className="font-semibold text-[var(--text)]">New update available</p>
-                <p className="text-[var(--muted)] tabular-nums break-words">
-                  {updateCheckResult.latestVersion
-                    ? `Installed: ${updateCheckResult.currentVersion} → Latest: ${updateCheckResult.latestVersion}`
-                    : 'A newer deployment is ready to install.'}
-                  {formatBuiltAtLabel(updateCheckResult.latestBuiltAt)
-                    ? ` · ${formatBuiltAtLabel(updateCheckResult.latestBuiltAt)}`
-                    : ''}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={applyingUpdate}
-                onClick={handleApplyUpdate}
-                className="h-9 px-3.5 rounded-xl accent-fill text-[var(--accent-fg)] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-70 shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" strokeWidth={1.8} />
-                <span>{applyingUpdate ? 'Updating…' : 'Update to latest'}</span>
-              </button>
-            </div>
-          )}
-
-          {updateCheckResult?.status === 'error' && (
-            <p role="status" className="text-xs text-[#B5523B]">
-              {updateCheckResult.message || 'Could not check for updates right now.'}
-            </p>
-          )}
-        </section>
+        {/* Moved "App updates" section to the top of Settings (directly under the header, above Weight unit) so users don't have to scroll down to check for updates. */}
 
         {/* Install PWA & Sign Out */}
         <section className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">

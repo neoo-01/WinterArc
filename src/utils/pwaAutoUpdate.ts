@@ -4,13 +4,16 @@
  *
  * Links:
  * - Imports: none
- * - Imported by: server.ts, src/AuthGateAndShell.tsx, src/components/ErrorBoundary.tsx, src/components/WinterArcIntro.tsx, src/main.tsx, src/utils/pwaRecovery.ts
+ * - Imported by: server.ts, src/AuthGateAndShell.tsx, src/components/ErrorBoundary.tsx, src/components/SettingsModal.tsx, src/components/WinterArcIntro.tsx, src/main.tsx, src/utils/pwaRecovery.ts
  * - Tests: src/utils/pwaAutoUpdate.test.ts
  * - Note: CRITICAL LINK: `getStaticCacheControl` and `shouldServeSpaFallback` are actively imported by `server.ts` — DO NOT delete them!
  */
 export const PWA_UPDATE_STORAGE_KEY = 'winterarc_pwa_update_handoff_v1';
 export const PWA_RELOAD_COOLDOWN_MS = 15_000;
 export const PWA_RESUME_CHECK_THROTTLE_MS = 5 * 60 * 1000;
+// Shared window event names linking src/main.tsx, src/utils/pwaRecovery.ts, src/AuthGateAndShell.tsx, and src/components/SettingsModal.tsx.
+export const SW_UPDATE_READY_EVENT = 'winterarc:sw-update-ready';
+export const SW_UPDATE_CLEARED_EVENT = 'winterarc:sw-update-cleared';
 
 export interface PwaUpdateHandoffState {
   reloadedAt: number;
@@ -254,6 +257,33 @@ export function compareAppVersions(
   const rem = remoteVersion.trim();
   if (!cur || !rem || cur === rem) return 'up-to-date';
   return 'update-available';
+}
+
+/**
+ * Guards the dashboard "New update ready" pop-up and Settings update indicator against
+ * duplicate post-update re-triggers (e.g. a stale waiting Service Worker or newly
+ * re-registered SW firing for the exact same build the user just updated to).
+ *
+ * Rules:
+ * - Suppresses immediately during the post-reload cooldown (`hasRecentHandoff === true`).
+ * - When `/version.json` returns a valid `remoteVersion` and the client has a real
+ *   build version (`!== 'unknown'`), only allows the pop-up when the versions differ.
+ * - Falls back to `true` only when `remoteVersion` is unavailable (e.g. offline SW refresh)
+ *   or when running without an injected build version.
+ *
+ * Linked to: `src/main.tsx`, `src/utils/pwaRecovery.ts`, `src/AuthGateAndShell.tsx`,
+ * `src/components/SettingsModal.tsx`, and `src/utils/pwaAutoUpdate.test.ts`.
+ */
+export function shouldShowSwUpdateBanner(params: {
+  hasRecentHandoff: boolean;
+  currentVersion: string;
+  remoteVersion: string | null;
+}): boolean {
+  if (params.hasRecentHandoff) return false;
+  const cur = params.currentVersion.trim();
+  const rem = params.remoteVersion?.trim() ?? '';
+  if (!rem || !cur || cur === 'unknown') return true;
+  return compareAppVersions(cur, rem) === 'update-available';
 }
 
 /**

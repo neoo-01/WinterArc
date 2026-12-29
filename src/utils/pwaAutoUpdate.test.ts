@@ -14,6 +14,7 @@ import {
   parseVersionManifest,
   shouldCheckUpdateOnResume,
   shouldServeSpaFallback,
+  shouldShowSwUpdateBanner,
   stripCacheBustParam,
   type StorageLike,
 } from './pwaAutoUpdate';
@@ -126,4 +127,53 @@ test('formatBuiltAtLabel formats valid ISO timestamps and ignores invalid ones',
   assert.equal(formatBuiltAtLabel(null), '');
   assert.equal(formatBuiltAtLabel('not-a-date'), '');
   assert.ok(formatBuiltAtLabel('2026-12-29T14:00:00.000Z').length > 0);
+});
+
+// Protects against the duplicate "New update ready" pop-up after a user has already updated:
+// blocks banners during the post-reload cooldown and whenever live /version.json matches the running build.
+test('shouldShowSwUpdateBanner suppresses cooldown and same-version re-prompts while allowing real updates', () => {
+  // Always suppress right after an update reload, even if versions differ momentarily.
+  assert.equal(
+    shouldShowSwUpdateBanner({
+      hasRecentHandoff: true,
+      currentVersion: '20261229-aaa',
+      remoteVersion: '20261229-bbb',
+    }),
+    false
+  );
+  // Suppress when live /version.json matches the already-installed build (fixes duplicate pop-up).
+  assert.equal(
+    shouldShowSwUpdateBanner({
+      hasRecentHandoff: false,
+      currentVersion: '20261229-bbb',
+      remoteVersion: '20261229-bbb',
+    }),
+    false
+  );
+  // Allow the pop-up when live /version.json genuinely differs and cooldown has passed.
+  assert.equal(
+    shouldShowSwUpdateBanner({
+      hasRecentHandoff: false,
+      currentVersion: '20261229-aaa',
+      remoteVersion: '20261229-bbb',
+    }),
+    true
+  );
+  // Allow fallback when /version.json is unreachable (offline SW refresh) or client version is unknown.
+  assert.equal(
+    shouldShowSwUpdateBanner({
+      hasRecentHandoff: false,
+      currentVersion: '20261229-aaa',
+      remoteVersion: null,
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowSwUpdateBanner({
+      hasRecentHandoff: false,
+      currentVersion: 'unknown',
+      remoteVersion: '20261229-bbb',
+    }),
+    true
+  );
 });

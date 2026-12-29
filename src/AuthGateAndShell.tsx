@@ -46,7 +46,13 @@ import {
   getAmbientMotionEnabled,
   hasAmbientMotionChoice,
 } from './utils/ambientMotion';
-import { forceFreshPwaReload } from './utils/pwaRecovery';
+// Reuse shared update helpers so the dashboard banner and Settings modal share identical
+// post-update cooldown stamping, live /version.json verification, and stale-flag clearing.
+import {
+  applyLatestAppUpdate,
+  clearSwUpdateReadyFlag,
+  fetchLiveVersionManifest,
+} from './utils/pwaRecovery';
 import { AmbientMotionOptInModal } from './components/AmbientMotionOptInModal';
 import { OnboardingScreen, SignInScreen } from './components/AuthAndOnboarding';
 import { DashboardTab } from './components/DashboardTab';
@@ -64,7 +70,13 @@ import { useOnlineStatus } from './hooks/useOnlineStatus';
 import type { CustomizableTabId, TabId } from './types';
 import { toLocalDateKey } from './utils/calculations';
 import { compareDateDirection, type DayDirection } from './utils/dayTransition';
-import { hasRecentPwaUpdateHandoff } from './utils/pwaAutoUpdate';
+import {
+  SW_UPDATE_CLEARED_EVENT,
+  SW_UPDATE_READY_EVENT,
+  getCurrentAppVersion,
+  hasRecentPwaUpdateHandoff,
+  shouldShowSwUpdateBanner,
+} from './utils/pwaAutoUpdate';
 import { getBrowserLocalPreviewMode } from './utils/previewAuth';
 import {
   hasFreshResumeSession,
@@ -305,20 +317,58 @@ export const AuthGateAndShell: React.FC = () => {
     initialResumeRef.current !== null || isIntroSkippedViaUrl() ? 'done' : 'assemble'
   );
   const [chunksReady, setChunksReady] = useState<boolean>(() => allChunksLoaded);
-  const [swUpdateReady, setSwUpdateReady] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return Boolean((window as unknown as { __winterArcUpdateReady?: boolean }).__winterArcUpdateReady);
-  });
+  // Never initialize the banner during the post-update cooldown; async verification below
+  // confirms live /version.json actually differs before revealing "New update ready".
+  const [swUpdateReady, setSwUpdateReady] = useState<boolean>(false);
   const [swUpdating, setSwUpdating] = useState<boolean>(false);
   const [, setChunkTick] = useState<number>(0);
 
+  // Validates incoming SW update signals against the post-reload cooldown and live /version.json
+  // so finishing an update never causes the exact same "New update ready" pop-up to reappear.
+  // Also hides the banner immediately when Settings -> "Check for updates" confirms up-to-date.
   useEffect(() => {
-    const onSwReady = () => setSwUpdateReady(true);
+    let cancelled = false;
+    let verifySeq = 0;
+
+    const verifyAndShowBanner = () => {
+      if (hasRecentPwaUpdateHandoff()) {
+        clearSwUpdateReadyFlag();
+        setSwUpdateReady(false);
+        return;
+      }
+      const seq = ++verifySeq;
+      void fetchLiveVersionManifest(5000).then((manifest) => {
+        if (cancelled || seq !== verifySeq) return;
+        const shouldShow = shouldShowSwUpdateBanner({
+          hasRecentHandoff: hasRecentPwaUpdateHandoff(),
+          currentVersion: getCurrentAppVersion(),
+          remoteVersion: manifest?.version ?? null,
+        });
+        if (shouldShow) {
+          setSwUpdateReady(true);
+        } else {
+          clearSwUpdateReadyFlag();
+          setSwUpdateReady(false);
+        }
+      });
+    };
+
+    const onSwCleared = () => {
+      verifySeq += 1;
+      setSwUpdateReady(false);
+      setSwUpdating(false);
+    };
+
     if ((window as unknown as { __winterArcUpdateReady?: boolean }).__winterArcUpdateReady) {
-      setSwUpdateReady(true);
+      verifyAndShowBanner();
     }
-    window.addEventListener('winterarc:sw-update-ready', onSwReady);
-    return () => window.removeEventListener('winterarc:sw-update-ready', onSwReady);
+    window.addEventListener(SW_UPDATE_READY_EVENT, verifyAndShowBanner);
+    window.addEventListener(SW_UPDATE_CLEARED_EVENT, onSwCleared);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(SW_UPDATE_READY_EVENT, verifyAndShowBanner);
+      window.removeEventListener(SW_UPDATE_CLEARED_EVENT, onSwCleared);
+    };
   }, []);
 
   // Keep screen awake while the app is open & visible so mobile OS does not sleep or discard active sessions/timers
@@ -1061,17 +1111,10 @@ export const AuthGateAndShell: React.FC = () => {
                   type="button"
                   disabled={swUpdating}
                   onClick={() => {
+                    // Shared helper (pwaRecovery.ts) stamps the post-update cooldown handoff
+                    // before activating the waiting SW or doing a cache-busted reload.
                     setSwUpdating(true);
-                    const apply = (window as unknown as { __winterArcApplyUpdate?: () => void })
-                      .__winterArcApplyUpdate;
-                    if (typeof apply === 'function') {
-                      apply();
-                    } else {
-                      void forceFreshPwaReload({
-                        unregisterServiceWorkers: true,
-                        bypassCooldown: true,
-                      });
-                    }
+                    applyLatestAppUpdate();
                   }}
                   className="h-7 px-2.5 rounded-lg accent-fill text-[var(--accent-fg)] font-semibold cursor-pointer disabled:opacity-70"
                 >

@@ -17,12 +17,18 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 import {
+  SW_UPDATE_READY_EVENT,
   buildCacheBustUrl,
+  getCurrentAppVersion,
+  hasRecentPwaUpdateHandoff,
   markReloadingForPwaUpdate,
   shouldCheckUpdateOnResume,
+  shouldShowSwUpdateBanner,
 } from './utils/pwaAutoUpdate';
 import {
   cleanCacheBustParamFromUrl,
+  clearSwUpdateReadyFlag,
+  fetchLiveVersionManifest,
   forceFreshPwaReload,
   installPwaCrashRecovery,
 } from './utils/pwaRecovery';
@@ -45,6 +51,8 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     let activeReg: ServiceWorkerRegistration | undefined;
     let applyingUpdate = false;
     let didReload = false;
+    // Incremented on each notifyUpdateReady call so stale async /version.json checks are ignored.
+    let notifyGeneration = 0;
 
     const triggerReloadOnce = () => {
       if (didReload) return;
@@ -112,8 +120,30 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         });
       };
 
-      win.__winterArcUpdateReady = true;
-      window.dispatchEvent(new CustomEvent('winterarc:sw-update-ready'));
+      // Store the apply callback even before deciding whether to show the banner so manual
+      // "Update to latest" clicks in SettingsModal always have a fast SW handoff ready.
+      // Verify against live /version.json and the post-reload cooldown before surfacing the
+      // dashboard pop-up so already-installed updates never re-appear as "New update ready".
+      const checkGeneration = ++notifyGeneration;
+      if (hasRecentPwaUpdateHandoff()) {
+        clearSwUpdateReadyFlag();
+        return;
+      }
+
+      void fetchLiveVersionManifest(5000).then((manifest) => {
+        if (checkGeneration !== notifyGeneration) return;
+        const allowBanner = shouldShowSwUpdateBanner({
+          hasRecentHandoff: hasRecentPwaUpdateHandoff(),
+          currentVersion: getCurrentAppVersion(),
+          remoteVersion: manifest?.version ?? null,
+        });
+        if (!allowBanner) {
+          clearSwUpdateReadyFlag();
+          return;
+        }
+        win.__winterArcUpdateReady = true;
+        window.dispatchEvent(new CustomEvent(SW_UPDATE_READY_EVENT));
+      });
     };
 
     const updateSW = registerSW({
