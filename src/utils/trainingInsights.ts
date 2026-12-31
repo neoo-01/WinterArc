@@ -35,6 +35,7 @@ import {
   hasCompletedWorkout,
   isTimedExercise,
   parseLocalDateKey,
+  resolveEffectiveStageWeightKg,
   toLocalDateKey,
   type DetailedPRRecord,
   type TopSetRecord,
@@ -520,6 +521,37 @@ export function computeWorkoutComparison(params: {
   };
 }
 
+/** Tracks a single PR breakthrough inside Wrapped (best/latest unique lifts). */
+export interface WrappedPRHighlight {
+  exerciseId: string;
+  exerciseName: string;
+  category: string;
+  valueLabel: string;
+  deltaLabel: string;
+  date: string;
+}
+
+/** Tracks how a muscle group's standout exercise grew from the period's first logged session to its best set. */
+export interface WrappedMuscleGrowthItem {
+  category: string;
+  exerciseId: string;
+  exerciseName: string;
+  startDate: string;
+  /** Short month name of the earliest logged session (e.g. "Aug"), clarifying that it reflects logged history. */
+  startMonthLabel: string;
+  bestDate: string;
+  startLabel: string;
+  bestLabel: string;
+  deltaLabel: string;
+  startWeightKg: number;
+  bestWeightKg: number;
+  weightGainKg: number;
+  repsGain: number;
+  isTimed: boolean;
+  isRepsOnly: boolean;
+  sessionsCount: number;
+}
+
 export interface WrappedSummary {
   scope: 'month' | 'year';
   periodKey: string;
@@ -536,6 +568,10 @@ export interface WrappedSummary {
   topMuscles: Array<{ category: string; sets: number }>;
   monthlyCounts: number[];
   biggestPR: { exerciseName: string; valueLabel: string; deltaLabel: string; date: string } | null;
+  /** Up to 5 unique improved lifts/PRs hit during the period (newest breakthrough per exercise). */
+  topPRs: WrappedPRHighlight[];
+  /** Per-muscle start-to-best strength growth highlights, ordered by largest weight/rep gain. */
+  muscleGrowth: WrappedMuscleGrowthItem[];
 }
 
 export function computeWrappedSummary(
@@ -630,6 +666,217 @@ export function computeWrappedSummary(
   );
   const topPR = breakthroughs[0] ?? null;
 
+  // Deduplicate breakthroughs by exerciseId so "Best PRs" highlights up to 5 distinct lifts
+  // instead of repeating the same exercise multiple times.
+  const seenPrIds = new Set<string>();
+  const topPRs: WrappedPRHighlight[] = [];
+  for (const b of breakthroughs) {
+    if (seenPrIds.has(b.exerciseId)) continue;
+    seenPrIds.add(b.exerciseId);
+    topPRs.push({
+      exerciseId: b.exerciseId,
+      exerciseName: b.exerciseName,
+      category: b.category,
+      valueLabel: b.valueLabel,
+      deltaLabel: b.deltaLabel,
+      date: b.date,
+    });
+    if (topPRs.length >= 5) break;
+  }
+
+  // Track each non-cardio exercise's first logged top set vs peak/best top set inside this period
+  // so Wrapped can show "Started at X → Reached Y" growth per muscle group.
+  const exercisePeriodProgress = new Map<
+    string,
+    {
+      exerciseId: string;
+      exerciseName: string;
+      category: string;
+      isTimed: boolean;
+      isRepsOnly: boolean;
+      sessionsCount: number;
+      startDate: string;
+      startWeightKg: number;
+      startReps: number;
+      bestDate: string;
+      bestWeightKg: number;
+      bestReps: number;
+    }
+  >();
+
+  for (const d of datesInPeriod) {
+    const exercises = getCompletedWorkoutExercises(workoutsByDate[d]);
+    const dayBestByEx = new Map<
+      string,
+      {
+        exerciseName: string;
+        category: string;
+        isTimed: boolean;
+        isRepsOnly: boolean;
+        weightKg: number;
+        reps: number;
+      }
+    >();
+
+    for (const ex of exercises) {
+      const logMode = getExerciseLogMode(ex);
+      if (logMode === 'cardio') continue;
+      const timed = logMode === 'timed' || isTimedExercise(ex);
+      const validSets = (ex.sets || []).filter((s) => Number.isFinite(s.reps) && s.reps > 0);
+      if (validSets.length === 0) continue;
+
+      let topWeightKg = 0;
+      let topReps = 0;
+      for (const s of validSets) {
+        const wKg = resolveEffectiveStageWeightKg(s);
+        const r = Number(s.reps);
+        if (topReps === 0) {
+          topWeightKg = wKg;
+          topReps = r;
+        } else if (timed) {
+          if (r > topReps || (r === topReps && wKg > topWeightKg)) {
+            topWeightKg = wKg;
+            topReps = r;
+          }
+        } else if (wKg > topWeightKg || (wKg === topWeightKg && r > topReps)) {
+          topWeightKg = wKg;
+          topReps = r;
+        }
+      }
+
+      const prevDay = dayBestByEx.get(ex.exerciseId);
+      const isBetterInDay =
+        !prevDay ||
+        (timed
+          ? topReps > prevDay.reps || (topReps === prevDay.reps && topWeightKg > prevDay.weightKg)
+          : topWeightKg > prevDay.weightKg ||
+            (topWeightKg === prevDay.weightKg && topReps > prevDay.reps));
+      if (isBetterInDay) {
+        dayBestByEx.set(ex.exerciseId, {
+          exerciseName: ex.name,
+          category: ex.category,
+          isTimed: timed,
+          isRepsOnly: logMode === 'reps',
+          weightKg: Math.round(topWeightKg * 100) / 100,
+          reps: topReps,
+        });
+      }
+    }
+
+    for (const [exerciseId, dayTop] of dayBestByEx.entries()) {
+      const existing = exercisePeriodProgress.get(exerciseId);
+      if (!existing) {
+        exercisePeriodProgress.set(exerciseId, {
+          exerciseId,
+          exerciseName: dayTop.exerciseName,
+          category: dayTop.category,
+          isTimed: dayTop.isTimed,
+          isRepsOnly: dayTop.isRepsOnly,
+          sessionsCount: 1,
+          startDate: d,
+          startWeightKg: dayTop.weightKg,
+          startReps: dayTop.reps,
+          bestDate: d,
+          bestWeightKg: dayTop.weightKg,
+          bestReps: dayTop.reps,
+        });
+      } else {
+        existing.sessionsCount += 1;
+        existing.exerciseName = dayTop.exerciseName;
+        existing.category = dayTop.category;
+        // Prefer later date on ties so the "end/peak" mark reflects the newest achievement.
+        const isBetterOverall = existing.isTimed
+          ? dayTop.reps > existing.bestReps ||
+            (dayTop.reps === existing.bestReps && dayTop.weightKg >= existing.bestWeightKg)
+          : dayTop.weightKg > existing.bestWeightKg ||
+            (dayTop.weightKg === existing.bestWeightKg && dayTop.reps >= existing.bestReps);
+        if (isBetterOverall) {
+          existing.bestDate = d;
+          existing.bestWeightKg = dayTop.weightKg;
+          existing.bestReps = dayTop.reps;
+        }
+      }
+    }
+  }
+
+  // Pick the strongest improved exercise per muscle category (requires >= 2 days & real gain).
+  const bestGrowthByMuscle = new Map<string, WrappedMuscleGrowthItem>();
+  for (const item of exercisePeriodProgress.values()) {
+    if (item.sessionsCount < 2) continue;
+    const weightGainKg = Math.round((item.bestWeightKg - item.startWeightKg) * 100) / 100;
+    const repsGain = item.bestReps - item.startReps;
+    const improved = item.isTimed
+      ? repsGain > 0 || (repsGain === 0 && weightGainKg > 0)
+      : weightGainKg > 0 || (weightGainKg === 0 && repsGain > 0);
+    if (!improved) continue;
+
+    const pureReps = item.isRepsOnly || (!item.isTimed && item.startWeightKg <= 0 && item.bestWeightKg <= 0);
+    const startLabel = item.isTimed
+      ? formatDurationSeconds(item.startReps)
+      : pureReps
+      ? `${item.startReps} ${item.startReps === 1 ? 'rep' : 'reps'}`
+      : formatWeight(item.startWeightKg, unit);
+    const bestLabel = item.isTimed
+      ? formatDurationSeconds(item.bestReps)
+      : pureReps
+      ? `${item.bestReps} ${item.bestReps === 1 ? 'rep' : 'reps'}`
+      : formatWeight(item.bestWeightKg, unit);
+    const deltaLabel = item.isTimed
+      ? repsGain > 0
+        ? `+${formatDurationSeconds(repsGain)}`
+        : `+${displayWeightNumber(weightGainKg, unit)} ${unit}`
+      : !pureReps && weightGainKg > 0
+      ? `+${displayWeightNumber(weightGainKg, unit)} ${unit}`
+      : `+${repsGain} ${repsGain === 1 ? 'rep' : 'reps'}`;
+
+    const startMonthLabel = parseLocalDateKey(item.startDate).toLocaleDateString(undefined, {
+      month: 'short',
+    });
+
+    const candidate: WrappedMuscleGrowthItem = {
+      category: item.category,
+      exerciseId: item.exerciseId,
+      exerciseName: item.exerciseName,
+      startDate: item.startDate,
+      startMonthLabel,
+      bestDate: item.bestDate,
+      startLabel,
+      bestLabel,
+      deltaLabel,
+      startWeightKg: item.startWeightKg,
+      bestWeightKg: item.bestWeightKg,
+      weightGainKg: Math.max(0, weightGainKg),
+      repsGain,
+      isTimed: item.isTimed,
+      isRepsOnly: pureReps,
+      sessionsCount: item.sessionsCount,
+    };
+
+    const currentBest = bestGrowthByMuscle.get(item.category);
+    if (!currentBest) {
+      bestGrowthByMuscle.set(item.category, candidate);
+    } else {
+      const candidateBeats =
+        candidate.weightGainKg > currentBest.weightGainKg ||
+        (candidate.weightGainKg === currentBest.weightGainKg &&
+          (candidate.repsGain > currentBest.repsGain ||
+            (candidate.repsGain === currentBest.repsGain &&
+              candidate.sessionsCount > currentBest.sessionsCount)));
+      if (candidateBeats) {
+        bestGrowthByMuscle.set(item.category, candidate);
+      }
+    }
+  }
+
+  const muscleGrowth = Array.from(bestGrowthByMuscle.values())
+    .sort(
+      (a, b) =>
+        b.weightGainKg - a.weightGainKg ||
+        b.repsGain - a.repsGain ||
+        a.category.localeCompare(b.category)
+    )
+    .slice(0, 6);
+
   return {
     scope,
     periodKey: scope === 'month' ? `${year}-${monthPadded}` : String(year),
@@ -654,6 +901,8 @@ export function computeWrappedSummary(
           date: topPR.date,
         }
       : null,
+    topPRs,
+    muscleGrowth,
   };
 }
 

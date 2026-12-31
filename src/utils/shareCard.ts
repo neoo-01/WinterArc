@@ -8,9 +8,10 @@
  * - Note: Feeds ShareCardModal. Vertical rhythm tuned so 4:5 Post Wrapped cards always fit the LATEST PR HIGHLIGHT strip above the footer.
  */
 import type { Unit } from '../types';
-import { formatCompactVolume } from './calculations';
+import { formatCompactVolume, formatWrappedVolume } from './calculations';
 import type { WorkoutSummaryData } from './workoutSummary';
 import { formatWrappedPeriodSubtitle, type WrappedSummary } from './trainingInsights';
+import { isFestiveWrapped } from './wrappedStory';
 
 export type ShareCardFormat = 'post' | 'story';
 export type ShareCardTheme = 'dark' | 'light';
@@ -115,6 +116,12 @@ export function renderShareCardToCanvas(
   const text = isDark ? '#F3F6FA' : '#111827';
   const muted = isDark ? '#98A4B3' : '#5B6472';
   const green = '#6B7F4E';
+  // Festive champagne-gold theme applies only to Year Wrapped posters during Dec/Jan season.
+  const isFestive =
+    payload.kind === 'wrapped' &&
+    isFestiveWrapped(payload.wrapped.scope, Number(payload.wrapped.periodKey.slice(0, 4)));
+  const gold = isDark ? '#E6C67A' : '#B88B36';
+  const highlightAccent = isFestive ? gold : accent;
 
   // Background gradient
   const grad = ctx.createLinearGradient(0, 0, width, height);
@@ -130,12 +137,26 @@ export function renderShareCardToCanvas(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle top accent glow
+  // Subtle top accent glow (warm champagne-gold on festive New Year Wrapped posters)
   const glow = ctx.createRadialGradient(width * 0.85, height * 0.08, 40, width * 0.85, height * 0.08, 620);
-  glow.addColorStop(0, `${accent}${isDark ? '33' : '22'}`);
-  glow.addColorStop(1, `${accent}00`);
+  glow.addColorStop(0, `${highlightAccent}${isDark ? '33' : '22'}`);
+  glow.addColorStop(1, `${highlightAccent}00`);
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
+
+  // Subtle decorative New Year starburst dots outside the card frame on festive Year posters
+  if (isFestive) {
+    const sparks: Array<[number, number, number]> = [
+      [110, 120, 4], [190, 92, 2.5], [960, 130, 3.5], [910, 74, 2.5],
+      [120, height - 110, 3], [950, height - 120, 4], [880, height - 86, 2.5],
+    ];
+    for (const [sx, sy, sr] of sparks) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fillStyle = `${gold}${isDark ? '88' : '77'}`;
+      ctx.fill();
+    }
+  }
 
   const pad = 80;
   const cardTop = isStory ? 180 : 88;
@@ -146,8 +167,8 @@ export function renderShareCardToCanvas(
   roundRect(ctx, pad, cardTop, width - pad * 2, cardH, 44);
   ctx.fillStyle = surface;
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = border;
+  ctx.lineWidth = isFestive ? 2.5 : 2;
+  ctx.strokeStyle = isFestive ? `${gold}${isDark ? '66' : '55'}` : border;
   ctx.stroke();
 
   const innerX = pad + 68;
@@ -156,18 +177,20 @@ export function renderShareCardToCanvas(
 
   // Brand Eyebrow
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = accent;
+  ctx.fillStyle = highlightAccent;
   ctx.font = '800 30px system-ui, -apple-system, sans-serif';
   ctx.fillText('WINTERARC', innerX, y);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = muted;
+  ctx.fillStyle = isFestive ? gold : muted;
   ctx.font = '700 28px system-ui, -apple-system, sans-serif';
   const badgeLabel =
     payload.kind === 'workout'
       ? 'SESSION RECAP'
       : payload.kind === 'pr'
       ? 'PERSONAL RECORD'
+      : isFestive
+      ? 'NEW YEAR WRAPPED'
       : payload.wrapped.scope === 'year'
       ? 'YEARLY WRAPPED'
       : 'MONTHLY WRAPPED';
@@ -361,7 +384,7 @@ export function renderShareCardToCanvas(
     ctx.fillText(heroNum, innerX - 6, y + (isStory ? 128 : 108));
     const numW = ctx.measureText(heroNum).width;
 
-    ctx.fillStyle = accent;
+    ctx.fillStyle = highlightAccent;
     ctx.font = '800 26px system-ui, -apple-system, sans-serif';
     ctx.fillText(
       wrapped.workoutsCount === 1 ? 'TRAINING DAY' : 'TRAINING DAYS',
@@ -379,7 +402,7 @@ export function renderShareCardToCanvas(
 
     y += isStory ? 164 : 136;
     // Accent underline strip
-    ctx.fillStyle = accent;
+    ctx.fillStyle = highlightAccent;
     ctx.fillRect(innerX, y, 108, 6);
     ctx.fillStyle = border;
     ctx.fillRect(innerX + 108, y + 2, innerW - 108, 2);
@@ -408,7 +431,7 @@ export function renderShareCardToCanvas(
           const fillH = Math.max(18, Math.round((count / maxCount) * chartH));
           const by = y + chartH - fillH;
           roundRect(ctx, bx, by, barW, fillH, 9);
-          ctx.fillStyle = count === maxCount ? accent : `${accent}${isDark ? 'A8' : 'BB'}`;
+          ctx.fillStyle = count === maxCount ? highlightAccent : `${accent}${isDark ? 'A8' : 'BB'}`;
           ctx.fill();
         }
 
@@ -421,33 +444,42 @@ export function renderShareCardToCanvas(
       y += chartH + (isStory ? 80 : 54);
     }
 
-    // Crisp hairline 4-column stat strip
+    // Crisp hairline 4-column stat strip (exact full Indian-grouped digits on Wrapped volume)
+    const wrappedVolLabel = formatWrappedVolume(wrapped.totalVolumeKg, unit);
     const statItems = [
       { label: 'SESSIONS', value: String(wrapped.sessionsCount), color: text },
       { label: 'SETS', value: String(wrapped.totalSets), color: text },
-      { label: 'VOLUME', value: formatCompactVolume(wrapped.totalVolumeKg, unit), color: text },
+      { label: 'VOLUME', value: wrappedVolLabel, color: text },
       { label: 'PRS HIT', value: String(wrapped.prsBroken), color: wrapped.prsBroken > 0 ? green : text },
     ];
-    const colW = innerW / statItems.length;
+    const colRatios = [0.8, 0.66, 1.9, 0.64];
+    const ratioTotal = colRatios.reduce((a, b) => a + b, 0);
     ctx.fillStyle = border;
     ctx.fillRect(innerX, y, innerW, 2);
+    let sx = innerX;
     statItems.forEach((item, idx) => {
-      const sx = innerX + idx * colW;
+      const colW = (innerW * colRatios[idx]) / ratioTotal;
       if (idx > 0) {
         ctx.fillStyle = border;
         ctx.fillRect(sx, y + 18, 1.5, 84);
       }
-      const padLeft = idx === 0 ? 0 : 22;
+      const padLeft = idx === 0 ? 0 : 20;
       ctx.fillStyle = muted;
       ctx.font = '700 19px system-ui, -apple-system, sans-serif';
       ctx.fillText(item.label, sx + padLeft, y + 44);
       ctx.fillStyle = item.color;
-      ctx.font = '800 36px system-ui, -apple-system, sans-serif';
+      ctx.font =
+        idx === 2 && item.value.length > 11
+          ? '800 28px system-ui, -apple-system, sans-serif'
+          : idx === 2 && item.value.length > 9
+          ? '800 31px system-ui, -apple-system, sans-serif'
+          : '800 36px system-ui, -apple-system, sans-serif';
       ctx.fillText(item.value, sx + padLeft, y + 92);
+      sx += colW;
     });
     ctx.fillStyle = border;
     ctx.fillRect(innerX, y + 118, innerW, 2);
-    y += isStory ? 176 : 154;
+    y += isStory ? 170 : 148;
 
     // Streak & Top Muscles editorial duo
     const halfGap = 40;
@@ -499,17 +531,64 @@ export function renderShareCardToCanvas(
         ctx.fillStyle = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
         ctx.fill();
         roundRect(ctx, rx, barY, Math.max(12, (m.sets / topSetMax) * halfW), 7, 4);
-        ctx.fillStyle = i === 0 ? accent : `${accent}${isDark ? '75' : '80'}`;
+        ctx.fillStyle = i === 0 ? highlightAccent : `${accent}${isDark ? '75' : '80'}`;
         ctx.fill();
         my += 40;
       });
     }
 
-    y += isStory ? 190 : 148;
+    y += isStory ? 182 : 146;
 
-    // Refined PR highlight callout with left accent bar
-    if (wrapped.biggestPR && y + 114 < cardBottom - 96) {
-      const prH = 114;
+    // Strength growth (Start -> Best per muscle) on Story and Post posters whenever space permits
+    const growthItems = Array.isArray(wrapped.muscleGrowth)
+      ? wrapped.muscleGrowth.slice(0, isStory ? 4 : 2)
+      : [];
+    if (growthItems.length > 0 && y + 110 + growthItems.length * 46 < cardBottom - 180) {
+      ctx.fillStyle = muted;
+      ctx.font = '700 19px system-ui, -apple-system, sans-serif';
+      ctx.fillText('STRENGTH GROWTH', innerX, y);
+      y += 28;
+      for (const g of growthItems) {
+        ctx.fillStyle = highlightAccent;
+        ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+        ctx.fillText(g.category.toUpperCase(), innerX, y + 18);
+
+        ctx.fillStyle = text;
+        ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+        const labelX = innerX + 132;
+        let exName = g.exerciseName;
+        const maxExW = innerW - 132 - 280;
+        while (exName.length > 8 && ctx.measureText(exName).width > maxExW) {
+          exName = `${exName.slice(0, -2)}…`;
+        }
+        ctx.fillText(exName, labelX, y + 18);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = text;
+        ctx.font = '600 20px system-ui, -apple-system, sans-serif';
+        const startText = g.startMonthLabel ? `${g.startLabel} (${g.startMonthLabel})` : g.startLabel;
+        ctx.fillText(`${startText} → ${g.bestLabel}`, innerX + innerW - 92, y + 18);
+        ctx.fillStyle = green;
+        ctx.font = '700 19px system-ui, -apple-system, sans-serif';
+        ctx.fillText(g.deltaLabel, innerX + innerW, y + 18);
+        ctx.textAlign = 'left';
+
+        ctx.fillStyle = border;
+        ctx.fillRect(innerX, y + 32, innerW, 1);
+        y += 46;
+      }
+      y += 22;
+    }
+
+    // Refined Best PRs / PR highlight callout with left accent bar
+    const prList =
+      Array.isArray(wrapped.topPRs) && wrapped.topPRs.length > 0
+        ? wrapped.topPRs.slice(0, isStory ? 3 : 2)
+        : wrapped.biggestPR
+        ? [wrapped.biggestPR]
+        : [];
+    const prH = prList.length > 1 ? 66 + prList.length * 40 : 108;
+    if (prList.length > 0 && y + prH < cardBottom - 92) {
       roundRect(ctx, innerX, y, innerW, prH, 20);
       ctx.fillStyle = isDark ? 'rgba(255,255,255,0.035)' : '#F6F8FB';
       ctx.fill();
@@ -519,15 +598,25 @@ export function renderShareCardToCanvas(
 
       ctx.fillStyle = green;
       ctx.font = '700 19px system-ui, -apple-system, sans-serif';
-      ctx.fillText('LATEST PR HIGHLIGHT', innerX + 34, y + 42);
+      ctx.fillText(prList.length > 1 ? 'BEST PRS' : 'LATEST PR HIGHLIGHT', innerX + 34, y + 40);
 
-      ctx.fillStyle = text;
-      ctx.font = '700 30px system-ui, -apple-system, sans-serif';
-      let prLine = `${wrapped.biggestPR.exerciseName} · ${wrapped.biggestPR.valueLabel}`;
-      while (prLine.length > 14 && ctx.measureText(prLine).width > innerW - 72) {
-        prLine = `${prLine.slice(0, -2)}…`;
-      }
-      ctx.fillText(prLine, innerX + 34, y + 84);
+      prList.forEach((pr, idx) => {
+        const py = y + 80 + idx * 40;
+        ctx.fillStyle = text;
+        ctx.font = prList.length > 1 ? '700 25px system-ui, -apple-system, sans-serif' : '700 30px system-ui, -apple-system, sans-serif';
+        let prName = pr.exerciseName;
+        const maxPrW = innerW - 260;
+        while (prName.length > 10 && ctx.measureText(prName).width > maxPrW) {
+          prName = `${prName.slice(0, -2)}…`;
+        }
+        ctx.fillText(prName, innerX + 34, py);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = green;
+        ctx.font = '700 23px system-ui, -apple-system, sans-serif';
+        ctx.fillText(pr.valueLabel, innerX + innerW - 28, py);
+        ctx.textAlign = 'left';
+      });
     }
   }
 

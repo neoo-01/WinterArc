@@ -220,7 +220,24 @@ npx tsc --noEmit                           # strict TypeScript type-check
   - Appearance & settings: `CustomizeTab.tsx`, `src/utils/themePalette.ts`, `SettingsModal.tsx`.
   - Feature tabs & modals: `FoodTab.tsx`, `BodyTab.tsx`, `MilestonesTab.tsx`, `MilestonesInsightsSection.tsx`, `PinnedFocusLiftsCard.tsx`, `WorkoutTab.tsx`, `WorkoutExerciseCard.tsx`, `PastePlanModal.tsx`, `ShareCardModal.tsx`, `WrappedModal.tsx`, and `src/utils/shareCard.ts`.
 
-
-
-
-
+## 12. Grand Animated Wrapped Story Reveal & New Year Celebrations
+- **Volume formatting helpers (`src/utils/calculations.ts`)**: `formatWrappedVolume()` always outputs **exact full Indian-grouped numbers** (`1,42,300 kg`, `8,480 kg`, `1,25,00,000 kg` — never `lakh`, `cr`, or `k`), with `formatExactVolume()` kept as a semantic alias and `formatCompactVolume()` preserved untouched for non-Wrapped callers/tests.
+- **Period strength growth & Best PRs (`src/utils/trainingInsights.ts`)**: Extended `WrappedSummary` with:
+  - `muscleGrowth`: Per-muscle Start → Best improvement (requires ≥ 2 logged days and positive gain inside the period; includes `startMonthLabel`, e.g. `Dec`, clarifying that baselines reflect the earliest logged workout in the database rather than fabricating missing history).
+  - `topPRs`: Up to 5 unique PR breakthroughs achieved during the period (deduped by `exerciseId`).
+- **Pure logic module (`src/utils/wrappedStory.ts` + `src/utils/wrappedStory.test.ts`)**:
+  - Seasonal helpers: `isNewYearSeason()` (Dec/Jan), `getFeaturedWrappedYear()`, `getWrappedTriggerLabel()` (`"2026 Wrapped"` in Dec/Jan), and `isFestiveWrapped()` (Year scope during Dec/Jan).
+  - Launch & pacing helpers: `shouldPlayWrappedStory()` (skips straight to static Summary in low-GPU mode, OS reduced motion, or 0-workout periods), `getStoryBeatIds(hasGrowth)`, `getBeatDurationMs()` (~10s pacing on data slides; `7000ms` festive / `5500ms` calm opener; `9000ms` streak), `getBeatIndex()`, `getNextBeat()`, `getPrevBeat()`, `interpolateCountValue()`, and `formatCountUpVolume()`.
+  - Deterministic seeded celebration & mood generators: `generateCelebrationParticles()`, `generateFireworkBursts()`, `generateTwinkleSparks()`, `generateCannonParticles()` (bottom-left/right finale arcs), `generateStreakEmbers()` (rising halo embers), and `getBeatAuroraPalette()` (per-beat living mesh-gradient hues).
+- **Presentation components**:
+  - `src/components/WrappedCelebrationBackdrop.tsx`: GPU-composited per-beat drifting mesh-aurora orbs, subtle static SVG film grain, twinkling background sparks, two-wave opener fireworks, falling confetti ribbons, and bottom-left/right corner confetti cannons on the `muscles` PR finale. Pinned to `z-0` so particles always stay strictly behind the `z-10` story stage and `z-20` controls, and returns `null` when disabled.
+  - `src/components/WrappedStoryStage.tsx`: Full-screen animated story reveal (`opener` → `rhythm` → `volume` → `streak` → optional `growth` → `muscles` → `summary`) using real `WrappedSummary` metrics and **Best Streak only**.
+    - **Tap-and-hold pause**: Holding anywhere on the stage for `≥ 180ms` pauses playback and gently fades top/bottom UI chrome (`opacity-15`) for clean viewing/screenshots; releasing resumes without skipping the slide.
+    - **Opener (`2026 → 2027`)**: Glowing gold comet head draws the diagonal strike-through across `2026`, `2026` softly dissolves upward, and `2027` lands inside expanding `.wa-wrapped-shockwave` rings (static rotated wrapper keeps Motion transforms from overriding `-6deg`).
+    - **Livelier beats**: Top segmented bars stay strictly synced via `syncAllProgressBars()` in `useLayoutEffect`; Rhythm peak bar sports a bright top cap; Volume sweeps a `.wa-wrapped-shimmer` light gleam after count-up completes; Streak ring rises soft gold embers; Strength Growth renders animated climb track bars with glowing tip dot, `(Month)` baseline label, popping `+X kg` badge, and glass `InteractiveTiltCard` surfaces; Finale wraps `Best PRs` in a glass `InteractiveTiltCard` above corner cannons.
+- **Updated files**:
+  - `src/AuthGateAndShell.tsx`: Forwards live `lowGpuMotion={welcomeRevealLowGpu || !ambientMotionOn}` to `DashboardTab` so toggling ambient animations off immediately switches the Dashboard trigger and Wrapped into static low-GPU mode.
+  - `src/components/WrappedModal.tsx`: Reuses `InteractiveTiltCard` (`size="large"`, gold sheen in festive mode, disabled in low-GPU mode) around the Summary dialog, drops the redundant subtotal beneath exact `formatWrappedVolume()`, widens the Volume column for long numbers, and displays `(${g.startMonthLabel})` on Strength Growth rows.
+  - `src/components/DashboardTab.tsx`: Adds an interactive pointer-follow champagne-gold sheen (`.wa-wrapped-trigger-sheen` driven by `--gx`/`--gy`/`--gs-opacity`) on the festive `2026 Wrapped` button when `!lowGpuMotion` (skipped on touch and low-GPU mode; keeps `"Wrapped"` below `sm:` for 390px alignment).
+  - `src/utils/shareCard.ts`: Widens the Volume column + adjusts font scale for full exact digits and includes `(${g.startMonthLabel})` on Strength Growth rows.
+  - `src/index.css`: Adds compositor-only `@keyframes` (`.wa-wrapped-aurora-orb`, `.wa-wrapped-grain`, `.wa-wrapped-cannon`, `.wa-wrapped-ember`, `.wa-wrapped-shimmer`, `.wa-wrapped-shockwave`, `.wa-wrapped-comet-glow`, `.wa-wrapped-trigger-sheen`), pauses ambient loops under `html.page-hidden`, and cleanly disables/hides decorative layers under `html[data-ambient-motion="off"]` and `@media (prefers-reduced-motion: reduce)`.

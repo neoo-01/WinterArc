@@ -1322,3 +1322,376 @@ html[data-ui-glow="off"] [data-tilt-card][data-tilt-active="true"]:not(.wa-frost
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * Wrapped grand story reveal & festive New Year celebration animations
+ * Links: WrappedCelebrationBackdrop.tsx, WrappedStoryStage.tsx, DashboardTab.tsx
+ * Strict GPU rule: compositor-only transform/opacity properties; one-shot bursts
+ * stop cleanly after 2-3.6s so background idle cost returns to 0%.
+ * --------------------------------------------------------------------------- */
+@keyframes wa-wrapped-trigger-sheen {
+  0%, 62% {
+    transform: translate3d(-150%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  72% {
+    opacity: 0.65;
+  }
+  92%, 100% {
+    transform: translate3d(320%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+/* Subtle champagne-gold sheen highlighting the Dashboard Wrapped button during Dec/Jan */
+.wa-wrapped-trigger-festive {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(212, 166, 78, 0.58);
+  background-color: color-mix(in srgb, #E6C67A 10%, var(--surface));
+}
+
+.dark .wa-wrapped-trigger-festive {
+  border-color: rgba(230, 198, 122, 0.5);
+  background-color: color-mix(in srgb, #E6C67A 12%, var(--surface));
+}
+
+.wa-wrapped-trigger-festive::before {
+  content: '';
+  position: absolute;
+  inset: -10% auto -10% 0;
+  width: 44%;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(245, 228, 184, 0.42) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-150%, 0, 0) skewX(-20deg);
+  animation: wa-wrapped-trigger-sheen 6.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes wa-wrapped-confetti-fall {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(var(--cf-drift, 0px), var(--cf-fall, 90vh), 0)
+      rotate(var(--cf-rot, 360deg));
+    opacity: 0;
+  }
+}
+
+.wa-wrapped-confetti {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: wa-wrapped-confetti-fall var(--cf-dur, 2600ms) cubic-bezier(0.22, 0.61, 0.36, 1)
+    var(--cf-delay, 0ms) 1 forwards;
+}
+
+@keyframes wa-wrapped-fw-burst {
+  0% {
+    transform: rotate(var(--fw-angle, 0deg)) translate3d(6px, 0, 0) scaleX(0.15);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  72% {
+    transform: rotate(var(--fw-angle, 0deg)) translate3d(42px, 0, 0) scaleX(0.92);
+    opacity: 0.72;
+  }
+  100% {
+    transform: rotate(var(--fw-angle, 0deg)) translate3d(64px, 0, 0) scaleX(0.2);
+    opacity: 0;
+  }
+}
+
+.wa-wrapped-fw-ray {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: wa-wrapped-fw-burst 1450ms cubic-bezier(0.16, 1, 0.3, 1) var(--fw-delay, 0ms) 1 forwards;
+}
+
+@keyframes wa-wrapped-twinkle {
+  0%, 100% {
+    opacity: 0.14;
+    transform: scale3d(0.75, 0.75, 1);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale3d(1.25, 1.25, 1);
+  }
+}
+
+.wa-wrapped-sparkle {
+  opacity: 0.14;
+  animation: wa-wrapped-twinkle var(--tw-dur, 3200ms) ease-in-out var(--tw-delay, 0ms) infinite;
+}
+
+@keyframes wa-wrapped-bar-rise {
+  0% {
+    transform: scaleY(0);
+    opacity: 0.35;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.wa-wrapped-bar-rise {
+  transform: scaleY(0);
+  animation: wa-wrapped-bar-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) var(--bar-delay, 0ms) 1 forwards;
+}
+
+@keyframes wa-wrapped-ring-pulse {
+  0% {
+    transform: scale3d(0.86, 0.86, 1);
+    opacity: 0.82;
+  }
+  100% {
+    transform: scale3d(1.26, 1.26, 1);
+    opacity: 0;
+  }
+}
+
+.wa-wrapped-ring-pulse {
+  opacity: 0;
+  animation: wa-wrapped-ring-pulse 1500ms cubic-bezier(0.16, 1, 0.3, 1) 180ms 2 forwards;
+}
+
+/* ---------------------------------------------------------------------------
+ * Upgraded living aurora gradients, film grain, corner cannons, embers,
+ * glass shimmer sweeps, 2027 shockwave, and Dashboard trigger pointer sheen.
+ * Links: WrappedCelebrationBackdrop.tsx, WrappedStoryStage.tsx, DashboardTab.tsx
+ * Strict GPU rule: compositor-only transform/opacity; zero runtime blur filters.
+ * --------------------------------------------------------------------------- */
+/* Oversized seamless multi-radial aurora wash drifting gently without any box edges */
+@keyframes wa-wrapped-aurora-drift-a {
+  0%, 100% {
+    transform: translate3d(-2%, -2%, 0) scale3d(1, 1, 1);
+  }
+  50% {
+    transform: translate3d(3%, 2.5%, 0) scale3d(1.06, 1.04, 1);
+  }
+}
+
+.wa-wrapped-aurora-orb {
+  pointer-events: none;
+}
+
+.wa-wrapped-aurora-a {
+  animation: wa-wrapped-aurora-drift-a 16s ease-in-out infinite;
+}
+
+/* Lightweight pure-CSS cinema micro-grain texture (zero SVG feTurbulence filter cost or compositor bugs) */
+.wa-wrapped-grain {
+  pointer-events: none;
+  opacity: 0.055;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.7) 0.55px, transparent 0.75px),
+    radial-gradient(rgba(245, 228, 184, 0.55) 0.5px, transparent 0.75px);
+  background-size: 22px 22px, 31px 31px;
+  background-position: 0 0, 11px 14px;
+}
+
+/* Bottom-left & bottom-right corner confetti cannon arc for the PR finale */
+@keyframes wa-wrapped-cannon-burst {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(0.4, 0.4, 1) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  52% {
+    transform: translate3d(calc(var(--cn-dx, 200px) * 0.72), var(--cn-dy, -320px), 0)
+      scale3d(1, 1, 1) rotate(calc(var(--cn-rot, 360deg) * 0.6));
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate3d(var(--cn-dx, 200px), calc(var(--cn-dy, -320px) + 170px), 0)
+      scale3d(0.85, 0.85, 1) rotate(var(--cn-rot, 360deg));
+    opacity: 0;
+  }
+}
+
+.wa-wrapped-cannon {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: wa-wrapped-cannon-burst var(--cn-dur, 1850ms) cubic-bezier(0.18, 0.72, 0.34, 1)
+    var(--cn-delay, 0ms) 1 forwards;
+}
+
+/* Soft rising gold embers floating inside the Best Streak spotlight halo ring */
+@keyframes wa-wrapped-ember-rise {
+  0% {
+    transform: translate3d(0, 12px, 0) scale3d(0.65, 0.65, 1);
+    opacity: 0;
+  }
+  26% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(var(--em-drift, 12px), -118px, 0) scale3d(0.9, 0.9, 1);
+    opacity: 0;
+  }
+}
+
+.wa-wrapped-ember {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: wa-wrapped-ember-rise var(--em-dur, 2200ms) ease-out var(--em-delay, 0ms) infinite;
+}
+
+/* One-shot diagonal specular glass sheen sweeping across story cards or finished numerals */
+@keyframes wa-wrapped-shimmer-sweep {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.8;
+  }
+  78% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(265%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+.wa-wrapped-shimmer {
+  pointer-events: none;
+  position: absolute;
+  inset: -25% auto -25% 0;
+  width: 38%;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 248, 225, 0.24) 48%,
+    rgba(255, 255, 255, 0.08) 65%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: wa-wrapped-shimmer-sweep 1100ms cubic-bezier(0.22, 1, 0.36, 1) var(--sh-delay, 260ms) 1
+    forwards;
+}
+
+/* Crisp expanding golden shockwave ring behind the landing 2027 year reveal */
+@keyframes wa-wrapped-shockwave-expand {
+  0% {
+    transform: translate3d(-50%, -50%, 0) scale3d(0.32, 0.32, 1);
+    opacity: 0.82;
+  }
+  100% {
+    transform: translate3d(-50%, -50%, 0) scale3d(1.62, 1.62, 1);
+    opacity: 0;
+  }
+}
+
+.wa-wrapped-shockwave {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: wa-wrapped-shockwave-expand 1050ms cubic-bezier(0.16, 1, 0.3, 1) var(--sw-delay, 1080ms)
+    1 forwards;
+}
+
+/* Soft glowing dot riding the tip of the 2026 strike-through comet bar */
+.wa-wrapped-comet-glow {
+  background: radial-gradient(
+    circle,
+    #ffffff 0%,
+    #fff3cf 32%,
+    rgba(230, 198, 122, 0.65) 58%,
+    transparent 76%
+  );
+}
+
+/* Subtle pointer-follow champagne-gold radial sheen on the Dashboard Wrapped trigger button */
+.wa-wrapped-trigger-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: var(--gs-opacity, 0);
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    96px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(245, 228, 184, 0.45) 0%,
+    rgba(230, 198, 122, 0.16) 45%,
+    transparent 76%
+  );
+}
+
+/* Pause decorative festive sheen/twinkle/aurora/embers when browser tab is hidden */
+html.page-hidden .wa-wrapped-trigger-festive::before,
+html.page-hidden .wa-wrapped-sparkle,
+html.page-hidden .wa-wrapped-aurora-orb,
+html.page-hidden .wa-wrapped-ember {
+  animation-play-state: paused !important;
+}
+
+/* Low-GPU / minimal CPU+GPU mode: keep Wrapped trigger calm and hide all decorative overlays */
+html[data-ambient-motion="off"] .wa-wrapped-trigger-festive {
+  border-color: var(--border) !important;
+  background-color: var(--surface) !important;
+}
+
+html[data-ambient-motion="off"] .wa-wrapped-trigger-festive::before,
+html[data-ambient-motion="off"] .wa-wrapped-trigger-sheen,
+html[data-ambient-motion="off"] .wa-wrapped-confetti,
+html[data-ambient-motion="off"] .wa-wrapped-cannon,
+html[data-ambient-motion="off"] .wa-wrapped-fw-ray,
+html[data-ambient-motion="off"] .wa-wrapped-sparkle,
+html[data-ambient-motion="off"] .wa-wrapped-ember,
+html[data-ambient-motion="off"] .wa-wrapped-shimmer,
+html[data-ambient-motion="off"] .wa-wrapped-shockwave,
+html[data-ambient-motion="off"] .wa-wrapped-aurora-orb,
+html[data-ambient-motion="off"] .wa-wrapped-grain,
+html[data-ambient-motion="off"] .wa-wrapped-ring-pulse {
+  animation: none !important;
+  display: none !important;
+}
+
+html[data-ambient-motion="off"] .wa-wrapped-bar-rise {
+  animation: none !important;
+  transform: scaleY(1) !important;
+  opacity: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-wrapped-trigger-festive::before,
+  .wa-wrapped-trigger-sheen,
+  .wa-wrapped-confetti,
+  .wa-wrapped-cannon,
+  .wa-wrapped-fw-ray,
+  .wa-wrapped-sparkle,
+  .wa-wrapped-ember,
+  .wa-wrapped-shimmer,
+  .wa-wrapped-shockwave,
+  .wa-wrapped-aurora-orb,
+  .wa-wrapped-grain,
+  .wa-wrapped-ring-pulse {
+    animation: none !important;
+    display: none !important;
+  }
+
+  .wa-wrapped-bar-rise {
+    animation: none !important;
+    transform: scaleY(1) !important;
+    opacity: 1 !important;
+  }
+}

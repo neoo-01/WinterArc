@@ -272,4 +272,91 @@ describe('trainingInsights', () => {
       '1 working set'
     );
   });
+
+  it('computes per-muscle Start -> Best strength growth and deduplicated topPRs in Wrapped', () => {
+    const workouts: Record<string, WorkoutLog> = {
+      '2026-01-10': {
+        uid: 'test-user',
+        updatedAt: '2026-01-10T12:00:00Z',
+        date: '2026-01-10',
+        status: 'done',
+        templateLabel: 'Push',
+        totalSets: 0,
+        totalVolumeKg: 0,
+        exercises: [
+          {
+            exerciseId: 'bench',
+            name: 'Bench Press',
+            category: 'Chest',
+            type: 'Free weight',
+            sets: [{ id: 'b1', weightType: 'weight', weightKg: 0, reps: 10 }],
+          },
+          {
+            exerciseId: 'curl',
+            name: 'Bicep Curl',
+            category: 'Biceps',
+            type: 'Free weight',
+            sets: [{ id: 'c1', weightType: 'weight', weightKg: 10, reps: 10 }],
+          },
+        ],
+      },
+      '2026-06-15': {
+        uid: 'test-user',
+        updatedAt: '2026-06-15T12:00:00Z',
+        date: '2026-06-15',
+        status: 'done',
+        templateLabel: 'Push',
+        totalSets: 0,
+        totalVolumeKg: 0,
+        exercises: [
+          {
+            exerciseId: 'bench',
+            name: 'Bench Press',
+            category: 'Chest',
+            type: 'Free weight',
+            sets: [{ id: 'b2', weightType: 'weight', weightKg: 20, reps: 10 }],
+          },
+          {
+            exerciseId: 'curl',
+            name: 'Bicep Curl',
+            category: 'Biceps',
+            type: 'Free weight',
+            sets: [{ id: 'c2', weightType: 'weight', weightKg: 10, reps: 10 }],
+          },
+        ],
+      },
+      '2026-12-20': {
+        uid: 'test-user',
+        updatedAt: '2026-12-20T12:00:00Z',
+        date: '2026-12-20',
+        status: 'done',
+        templateLabel: 'Push',
+        totalSets: 0,
+        totalVolumeKg: 0,
+        exercises: [
+          {
+            exerciseId: 'bench',
+            name: 'Bench Press',
+            category: 'Chest',
+            type: 'Free weight',
+            sets: [{ id: 'b3', weightType: 'weight', weightKg: 30, reps: 8 }],
+          },
+        ],
+      },
+    };
+
+    const wrapped = computeWrappedSummary(workouts, 'year', 2026, 11, 'kg');
+    // Bench grew 0 kg -> 30 kg (+30 kg); flat Bicep Curl is omitted.
+    assert.equal(wrapped.muscleGrowth.length, 1);
+    assert.equal(wrapped.muscleGrowth[0].category, 'Chest');
+    assert.equal(wrapped.muscleGrowth[0].startLabel, '0 kg');
+    assert.equal(wrapped.muscleGrowth[0].bestLabel, '30 kg');
+    assert.equal(wrapped.muscleGrowth[0].deltaLabel, '+30 kg');
+    // Bench broke PR twice in 2026, but topPRs deduplicates to 1 latest breakthrough entry.
+    assert.equal(wrapped.prsBroken, 2);
+    assert.equal(wrapped.topPRs.length, 1);
+    assert.equal(wrapped.topPRs[0].exerciseName, 'Bench Press');
+    assert.equal(wrapped.topPRs[0].date, '2026-12-20');
+  });
 });
+

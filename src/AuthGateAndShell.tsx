@@ -921,7 +921,8 @@ export const AuthGateAndShell: React.FC = () => {
                   onNavigate={selectTab}
                   welcomeRevealKey={welcomeRevealKey}
                   welcomeRevealActive={welcomeRevealActive}
-                  lowGpuMotion={welcomeRevealLowGpu}
+                  // Honor the live ambient-motion toggle in addition to any active welcome-reveal snapshot so Wrapped & festive styling respond immediately.
+                  lowGpuMotion={welcomeRevealLowGpu || !ambientMotionOn}
                 />
               )}
               {activeTab === 'workout' && loadedChunks.WorkoutTab && (

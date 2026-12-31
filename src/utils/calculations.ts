@@ -116,6 +116,28 @@ export function formatCompactVolume(volumeKg: number, unit: Unit): string {
 }
 
 /**
+ * Formats lifting volume for Wrapped cards, story slides, and Wrapped share posters as the full
+ * exact number using Indian digit grouping (e.g. 142300 -> "1,42,300 kg", 8480 -> "8,480 kg").
+ * Never abbreviates to "k", "lakh", or "cr" per user request.
+ * Linked to: src/utils/wrappedStory.ts, src/components/WrappedModal.tsx, src/components/WrappedStoryStage.tsx, and src/utils/shareCard.ts.
+ */
+export function formatWrappedVolume(volumeKg: number, unit: Unit): string {
+  const safeKg = Number.isFinite(volumeKg) && volumeKg > 0 ? volumeKg : 0;
+  const rounded = Math.round(displayWeightNumber(safeKg, unit));
+  return `${rounded.toLocaleString('en-IN')} ${unit}`;
+}
+
+/**
+ * Formats the exact integer volume using Indian digit grouping (e.g. 142300 -> "1,42,300 kg").
+ * Retained as a semantic alias for formatWrappedVolume() so callers remain crystal clear.
+ * Linked to: src/components/WrappedStoryStage.tsx and src/components/WrappedModal.tsx.
+ */
+export function formatExactVolume(volumeKg: number, unit: Unit): string {
+  return formatWrappedVolume(volumeKg, unit);
+}
+
+
+/**
  * Returns 366 for Gregorian leap years and 365 otherwise.
  * Linked to: getElapsedDaysInYear() below and formatWrappedPeriodSubtitle() in src/utils/trainingInsights.ts.
  */

@@ -9,7 +9,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, ArrowRight, Flame, CalendarRange } from 'lucide-react';
+import { Check, ArrowRight, Flame, CalendarRange, Sparkles } from 'lucide-react';
 import { useGymData } from '../context/GymDataContext';
 import type { TabId } from '../types';
 import {
@@ -55,6 +55,7 @@ import {
 import { getDashboardKpiGridColsClass, isTabVisible } from '../utils/tabPreferences';
 import { PinnedFocusLiftsCard } from './PinnedFocusLiftsCard';
 import { WrappedModal } from './WrappedModal';
+import { getWrappedTriggerLabel, isNewYearSeason } from '../utils/wrappedStory';
 
 interface DashboardTabProps {
   selectedDate: string;
@@ -100,6 +101,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
   const todayKey = toLocalDateKey();
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  // Subtle champagne-gold highlight on Dashboard Wrapped button during Dec/Jan (calm monochrome in low-GPU mode).
+  const isFestiveTrigger = isNewYearSeason() && !lowGpuMotion;
+  const wrappedTriggerLabel = getWrappedTriggerLabel();
   const unit = settings?.unit ?? 'kg';
   const calTarget = settings?.calorieTarget ?? 2700;
   const protTarget = settings?.proteinTarget ?? 104;
@@ -366,11 +370,36 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <button
               type="button"
               onClick={() => setWrappedOpen(true)}
-              aria-label="Open training wrapped recap"
-              className="glow-btn h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--text)] hover:border-[var(--accent-ink)] inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0"
+              onPointerMove={(e) => {
+                if (!isFestiveTrigger || e.pointerType === 'touch') return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) return;
+                e.currentTarget.style.setProperty('--gx', `${e.clientX - rect.left}px`);
+                e.currentTarget.style.setProperty('--gy', `${e.clientY - rect.top}px`);
+                e.currentTarget.style.setProperty('--gs-opacity', '1');
+              }}
+              onPointerLeave={(e) => {
+                e.currentTarget.style.setProperty('--gs-opacity', '0');
+              }}
+              aria-label={`Open ${wrappedTriggerLabel}`}
+              className={`glow-btn h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 ${
+                isFestiveTrigger
+                  ? 'wa-wrapped-trigger-festive text-[#7B5A18] dark:text-[#F5E4B8] focus-visible:ring-[#D4A64E]/60'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent-ink)] focus-visible:ring-[var(--accent-ink)]/50'
+              }`}
             >
-              <CalendarRange className="w-4 h-4 text-[var(--accent-ink)]" strokeWidth={1.7} />
-              <span>Wrapped</span>
+              {/* Pointer-follow champagne-gold sheen (hidden automatically in low-GPU & reduced-motion modes) */}
+              {isFestiveTrigger && (
+                <span aria-hidden="true" className="wa-wrapped-trigger-sheen" />
+              )}
+              {isFestiveTrigger ? (
+                <Sparkles className="relative w-4 h-4 text-[#C69535] dark:text-[#E6C67A]" strokeWidth={1.8} />
+              ) : (
+                <CalendarRange className="w-4 h-4 text-[var(--accent-ink)]" strokeWidth={1.7} />
+              )}
+              {/* Keep compact "Wrapped" label below sm: so Today + Wrapped stay on one row on 390px phones */}
+              <span className="relative sm:hidden">Wrapped</span>
+              <span className="relative hidden sm:inline">{wrappedTriggerLabel}</span>
             </button>
           }
         />
@@ -982,6 +1011,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         workouts={workouts}
         unit={unit}
         accentHex={settings?.accentHex}
+        lowGpuMotion={lowGpuMotion}
       />
     </div>
   );
