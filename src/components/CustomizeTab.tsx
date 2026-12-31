@@ -66,9 +66,7 @@ export const CustomizeTab: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Customize</h1>
-          <p className="text-xs text-[var(--muted)]">
-            Choose light sky, white, and calm palette tones, surface gradients, and corner radius
-          </p>
+          {/* Removed wordy subtitle describing controls already shown below. */}
         </div>
 
         <button
@@ -169,9 +167,7 @@ export const CustomizeTab: React.FC = () => {
       <section className="surface-card border border-[var(--border)] p-5 space-y-3">
         <div>
           <h2 className="text-sm font-semibold">Palette gradient</h2>
-          <p className="text-xs text-[var(--muted)]">
-            Soft, easy-on-the-eye gradients from light blue &amp; white to calm neutrals
-          </p>
+          {/* Removed decorative gradient description. */}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -216,7 +212,7 @@ export const CustomizeTab: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-semibold">{preset.label}</div>
-                    <div className="text-[11px] text-[var(--muted)]">{preset.description}</div>
+                    {/* Removed fluffy per-preset sentence; label + live swatch are self-explanatory. */}
                   </div>
                   {active && (
                     <Check className="w-4 h-4 text-[var(--accent-ink)] shrink-0" strokeWidth={2} />
@@ -232,9 +228,7 @@ export const CustomizeTab: React.FC = () => {
       <section className="surface-card border border-[var(--border)] p-5 space-y-3">
         <div>
           <h2 className="text-sm font-semibold">Accent color</h2>
-          <p className="text-xs text-[var(--muted)]">
-            Light pastels and calm tones with balanced button contrast
-          </p>
+          {/* Removed decorative accent description. */}
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           {PALETTE_ACCENTS.map((acc) => {
@@ -271,9 +265,7 @@ export const CustomizeTab: React.FC = () => {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold">Hover &amp; button glow</h2>
-            <p className="text-xs text-[var(--muted)]">
-              Pick the glow color for tabs, cards, buttons, and pointer highlights
-            </p>
+            {/* Removed redundant glow description. */}
           </div>
           <span className="text-xs font-medium text-[var(--muted)] whitespace-nowrap">
             {resolveUiGlow(settings?.uiGlow).label}
@@ -337,9 +329,7 @@ export const CustomizeTab: React.FC = () => {
         >
           <div>
             <h2 className="text-sm font-semibold">Naam Jap orb glow</h2>
-            <p className="text-xs text-[var(--muted)]">
-              Changes the aura, luminous ring, embers, and ascending mantra glow
-            </p>
+            {/* Removed redundant orb glow description. */}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">

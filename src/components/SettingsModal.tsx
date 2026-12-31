@@ -599,9 +599,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
         <section className="flex items-center justify-between gap-4">
           <div>
             <div className="text-sm font-medium">Weight unit</div>
-            <div className="text-xs text-[var(--muted)]">
-              Weights always save in kg internally and convert for display
-            </div>
+            {/* Shortened display-conversion note. */}
+            <div className="text-xs text-[var(--muted)]">Saved in kg</div>
           </div>
           <div className="inline-flex rounded-xl border border-[var(--border)] p-1 bg-[var(--bg)]">
             {(['kg', 'lbs'] as Unit[]).map((u) => (
@@ -625,9 +624,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
         <section className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--border)]">
           <div>
             <div className="text-sm font-medium">Ambient animations</div>
-            <div className="text-xs text-[var(--muted)]">
-              Turn off idle floating motion, continuous water waves, and extra glow layers to drop idle GPU usage on integrated graphics
-            </div>
+            {/* Shortened low-GPU mode description. */}
+            <div className="text-xs text-[var(--muted)]">Turn off to save GPU and battery</div>
           </div>
           <div className="inline-flex rounded-xl border border-[var(--border)] p-1 bg-[var(--bg)] shrink-0">
             {[
@@ -662,9 +660,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
           <section className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--border)]">
             <div>
               <div className="text-sm font-medium">Welcome animation</div>
-              <div className="text-xs text-[var(--muted)]">
-                Replay the dashboard reveal transition without changing any of your data
-              </div>
+              {/* Shortened replay description. */}
+              <div className="text-xs text-[var(--muted)]">Replay the intro reveal</div>
             </div>
             <button
               type="button"
@@ -685,10 +682,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
         <section className="space-y-3 pt-2 border-t border-[var(--border)]">
           <div>
             <h3 className="text-sm font-semibold">Visible tabs</h3>
-            <p className="text-xs text-[var(--muted)]">
-              Choose which trackers appear in your navigation bar and Dashboard. Dashboard and
-              Workout stay on, and hiding a tab never deletes your logged data.
-            </p>
+            {/* Shortened visible-tabs description. */}
+            <p className="text-xs text-[var(--muted)]">Hiding a tab never deletes your data.</p>
           </div>
 
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] divide-y divide-[var(--border)] overflow-hidden">
@@ -781,9 +776,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
                     <div className="text-xs font-medium text-[var(--text)]">
                       Brahma Muhurat (5–6 AM)
                     </div>
-                    <div className="text-[11px] text-[var(--muted)]">
-                      Daily wake-up check-in, streaks, and chant timer inside Naam Jap
-                    </div>
+                    <div className="text-[11px] text-[var(--muted)]">Check-in &amp; timer</div>
                   </div>
                   <div className="inline-flex rounded-xl border border-[var(--border)] p-0.5 bg-[var(--surface)] shrink-0">
                     {[
@@ -1288,10 +1281,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
                 <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.7} />
                 <span>Danger zone</span>
               </div>
+              {/* Concise permanent-deletion warning. */}
               <p className="text-xs text-[var(--muted)] leading-relaxed">
-                Permanently erase all profile, workout, food, water, sleep, weight, and Naam Jap
-                data for this account. Signing in again with this Google ID will start fresh as a
-                brand-new account.
+                Permanently deletes all data for this account.
               </p>
             </div>
             <button
@@ -1344,14 +1336,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose, onR
                       <h3 id="delete-account-title" className="text-base font-semibold">
                         Delete this account permanently?
                       </h3>
+                      {/* Concise deletion dialog warning. */}
                       <p id="delete-account-desc" className="text-xs text-[var(--muted)] leading-relaxed">
-                        This permanently deletes all saved data for{' '}
+                        Permanently deletes all data for{' '}
                         <span className="font-medium text-[var(--text)]">
                           {user?.email || 'this account'}
                         </span>
-                        —including your profile, workouts, templates, meals, water logs, sleep,
-                        weight history, Naam Jap logs, and preferences. Signing in again will start
-                        completely fresh from onboarding.
+                        . This cannot be undone.
                       </p>
                     </div>
                   </div>

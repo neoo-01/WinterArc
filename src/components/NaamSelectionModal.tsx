@@ -263,25 +263,19 @@ export const NaamSelectionModal: React.FC<NaamSelectionModalProps> = ({
                   </div>
                 </div>
 
-                {/* Reverent, Universal Phrasing */}
-                <div className="space-y-2">
-                  <div
-                    style={{ color: 'var(--nj-ink, #A95F1D)' }}
-                    className="text-[11px] font-medium uppercase tracking-[0.18em]"
-                  >
-                    Begin in Stillness
-                  </div>
+                {/* Simplified modal copy (removed poetic filler lines). */}
+                <div className="space-y-1.5">
                   <h2
                     id="naam-selection-title"
                     className="text-xl sm:text-[22px] font-semibold tracking-tight text-balance text-[var(--text)]"
                   >
-                    Which sacred Naam would you like to chant?
+                    Choose your Naam
                   </h2>
                   <p
                     id="naam-selection-desc"
                     className="text-sm text-[var(--muted)] leading-relaxed max-w-sm mx-auto"
                   >
-                    Enter the name or mantra closest to your heart. It will gently accompany your daily malas and can be updated anytime.
+                    You can change this anytime.
                   </p>
                 </div>
 
@@ -310,7 +304,7 @@ export const NaamSelectionModal: React.FC<NaamSelectionModalProps> = ({
                     style={{ backgroundColor: 'var(--nj-bar-fill, #B86A24)' }}
                     className="w-full h-12 px-4 rounded-2xl text-white dark:text-[#141210] text-sm font-medium transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    {saving ? 'Preparing your sanctuary...' : 'Begin Naam Jap'}
+                    {saving ? 'Saving...' : 'Continue'}
                   </button>
 
                   {onDismiss && (

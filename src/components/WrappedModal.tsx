@@ -11,8 +11,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Share2, X } from 'lucide-react';
 import type { Unit, WorkoutLog } from '../types';
-import { displayWeightNumber } from '../utils/calculations';
-import { computeWrappedSummary } from '../utils/trainingInsights';
+import { formatCompactVolume } from '../utils/calculations';
+import {
+  computeWrappedSummary,
+  formatWrappedPeriodSubtitle,
+} from '../utils/trainingInsights';
 import {
   MODAL_BACKDROP_MOTION,
   MODAL_BACKDROP_STYLE,
@@ -31,12 +34,7 @@ interface WrappedModalProps {
 }
 
 const MONTH_LETTERS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
-
-function formatCompactTonnage(kg: number, unit: Unit): string {
-  const val = displayWeightNumber(Math.max(0, kg), unit);
-  if (val >= 1000) return `${(val / 1000).toFixed(1)}k ${unit}`;
-  return `${Math.round(val).toLocaleString()} ${unit}`;
-}
+// (Removed duplicate local formatCompactTonnage — uses shared formatCompactVolume from calculations.ts.)
 
 export const WrappedModal: React.FC<WrappedModalProps> = ({
   open,
@@ -105,10 +103,8 @@ export const WrappedModal: React.FC<WrappedModalProps> = ({
 
   const maxMonthly = Math.max(1, ...wrapped.monthlyCounts);
   const topMuscleMax = Math.max(1, wrapped.topMuscles[0]?.sets ?? 1);
-  const periodSubtitle =
-    scope === 'year'
-      ? `${Math.round((wrapped.workoutsCount / 365) * 100)}% of the year active`
-      : `${wrapped.totalSets} working sets logged`;
+  // Leap-year and year-to-date aware subtitle shared with exported ShareCard PNGs.
+  const periodSubtitle = formatWrappedPeriodSubtitle(wrapped, year);
 
   return (
     <>
@@ -191,9 +187,7 @@ export const WrappedModal: React.FC<WrappedModalProps> = ({
                       <div className="text-sm font-semibold tracking-tight">
                         {scope === 'year' ? wrapped.periodKey : wrapped.title}
                       </div>
-                      <div className="text-[11px] text-[var(--muted)]">
-                        {scope === 'year' ? 'Yearly training recap' : 'Monthly training recap'}
-                      </div>
+                      {/* Removed redundant "Yearly/Monthly training recap" subtitle. */}
                     </div>
                     <button
                       type="button"
@@ -305,7 +299,7 @@ export const WrappedModal: React.FC<WrappedModalProps> = ({
                         Volume
                       </div>
                       <div className="mt-1 text-base sm:text-lg font-semibold text-[var(--text)] whitespace-nowrap">
-                        {formatCompactTonnage(wrapped.totalVolumeKg, unit)}
+                        {formatCompactVolume(wrapped.totalVolumeKg, unit)}
                       </div>
                     </div>
                     <div className="pl-2 sm:pl-3">
@@ -361,7 +355,9 @@ export const WrappedModal: React.FC<WrappedModalProps> = ({
                                 >
                                   {m.category}
                                 </span>
-                                <span className="text-[var(--muted)]">{m.sets} sets</span>
+                                <span className="text-[var(--muted)]">
+                                  {m.sets} {m.sets === 1 ? 'set' : 'sets'}
+                                </span>
                               </div>
                               <div className="h-1.5 w-full rounded-full bg-[var(--bg)] overflow-hidden">
                                 <div
@@ -398,10 +394,9 @@ export const WrappedModal: React.FC<WrappedModalProps> = ({
 
                 {/* Footer */}
                 <div className="px-5 py-3.5 border-t border-[var(--border)] flex items-center justify-between gap-3 shrink-0 bg-[var(--surface)]">
+                  {/* Shortened footer status text. */}
                   <span className="text-xs text-[var(--muted)] tabular-nums">
-                    {wrapped.workoutsCount === 0
-                      ? 'Log a workout to fill this recap'
-                      : `Recap for ${wrapped.periodKey}`}
+                    {wrapped.workoutsCount === 0 ? 'No workouts logged' : wrapped.periodKey}
                   </span>
                   <button
                     type="button"

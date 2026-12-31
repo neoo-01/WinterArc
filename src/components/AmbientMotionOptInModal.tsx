@@ -65,8 +65,9 @@ export const AmbientMotionOptInModal: React.FC<AmbientMotionOptInModalProps> = (
                     >
                       Want the full animated experience?
                     </h2>
+                    {/* Shortened motion summary copy. */}
                     <p className="text-sm text-[var(--muted)] leading-relaxed">
-                      Ambient motion, water waves, and glow effects across the app.
+                      Waves, glow, and motion effects.
                     </p>
 
                     {/* Small GPU warning */}

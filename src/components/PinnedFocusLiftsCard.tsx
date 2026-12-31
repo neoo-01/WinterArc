@@ -151,9 +151,8 @@ export const PinnedFocusLiftsCard: React.FC<PinnedFocusLiftsCardProps> = ({
       )}
 
       {pinnedRecords.length === 0 ? (
-        <p className="text-xs text-[var(--muted)]">
-          Pin lifts like Bench Press, Squat, or Pull Ups to track your latest top set and trend right here.
-        </p>
+        /* Shortened empty-state prompt. */
+        <p className="text-xs text-[var(--muted)]">No pinned lifts yet.</p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {pinnedRecords.map((rec) => (

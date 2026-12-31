@@ -153,8 +153,9 @@ export const PastePlanModal: React.FC<PastePlanModalProps> = ({
                     <h2 id="paste-plan-title" className="text-base font-semibold tracking-tight">
                       Paste workout plan
                     </h2>
+                    {/* Shortened header subtitle. */}
                     <p className="text-xs text-[var(--muted)] truncate">
-                      Paste targets from notes or a coach — sets & notes fill automatically
+                      Paste sets from notes or a coach
                     </p>
                   </div>
                 </div>

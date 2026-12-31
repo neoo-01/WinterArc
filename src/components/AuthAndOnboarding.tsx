@@ -305,8 +305,9 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
                 Built for your{' '}
                 <span className="text-[var(--accent-ink)]">WinterArc.</span>
               </h1>
+              {/* Trimmed marketing tagline to keep the sign-in hero clean. */}
               <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed max-w-xl text-pretty">
-                Workouts, hydration, nutrition, and daily practice — tailored to your theme.
+                Workouts, food, water, and daily habits.
               </p>
             </div>
 
@@ -333,9 +334,7 @@ export const SignInScreen: React.FC<{ introDone?: boolean }> = ({ introDone = tr
                   <h2 className="text-xl sm:text-[1.35rem] font-semibold tracking-[-0.02em] text-[var(--text)]">
                     Sign in to start
                   </h2>
-                  <p className="text-sm text-[var(--muted)] leading-relaxed">
-                    Private to your Google account and synced across phone and laptop.
-                  </p>
+                  {/* Removed redundant sync blurb below Sign in heading. */}
                 </div>
 
                 {authError && (
@@ -532,8 +531,9 @@ export const OnboardingScreen: React.FC = () => {
         <div className="space-y-1">
           <div className="text-xs font-medium text-[var(--accent-ink)]">Step 1 of 4 · Profile</div>
           <h1 className="text-2xl font-semibold tracking-tight">Set up your profile</h1>
+          {/* Shortened profile setup helper copy. */}
           <p className="text-sm text-[var(--muted)]">
-            Enter your stats to calculate initial calorie and protein targets. You can edit any number later.
+            Used to estimate your daily targets.
           </p>
         </div>
 
@@ -784,8 +784,9 @@ export const OnboardingScreen: React.FC = () => {
                 {suggested.calories} kcal · {suggested.protein} g protein · {suggested.waterMl} ml water
               </div>
             ) : (
+              /* Concise empty-state prompt for suggested targets. */
               <div className="mt-1 text-xs text-[var(--muted)]">
-                Fill in your details above to calculate your personal starting targets.
+                Enter your details above to calculate targets.
               </div>
             )}
           </div>

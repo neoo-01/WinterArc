@@ -104,9 +104,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 's
                       <h3 className="text-base font-semibold tracking-tight">
                         Install WinterArc
                       </h3>
-                      <p className="text-xs text-[var(--muted)]">
-                        Launch full-screen right from your home screen like a native app.
-                      </p>
+                      {/* Removed marketing tagline ("Launch full-screen right from your home screen..."). */}
                     </div>
                     <button
                       type="button"
@@ -120,9 +118,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 's
 
                   {isInIframe && (
                     <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs text-[var(--muted)] space-y-2">
+                      {/* Shortened iframe install instruction. */}
                       <p>
-                        Open your shared WinterArc link directly in Chrome or Safari on your
-                        phone (outside the preview frame) to install it.
+                        Open this link in Chrome or Safari to install.
                       </p>
                       <button
                         type="button"

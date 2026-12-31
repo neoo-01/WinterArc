@@ -61,7 +61,6 @@ import {
   computeSuggestedDropWeightKg,
   deriveMuscleGroupLabel,
   formatSetSummary,
-  formatWeight,
   getCopyablePastWorkouts,
   getExerciseLogMode,
   getQuickWeightPresets,
@@ -76,6 +75,7 @@ import {
   toLocalDateKey,
   type PriorExerciseStats,
 } from '../utils/calculations';
+import { formatSummaryVolume } from '../utils/workoutSummary';
 import { calculateGymStreakStats } from '../utils/streakStats';
 import {
   clearSessionTimer,
@@ -1807,6 +1807,8 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {recentPastWorkouts.slice(0, 8).map((past) => {
                   const pastName = getWorkoutDisplayName(past);
+                  // Recompute live so legacy/stale stored totals or timed holds never show on copy cards.
+                  const pastSummary = calculateWorkoutSummary(past.exercises || []);
                   const isCopyingThis = copyingSourceDate === past.date;
                   return (
                     <motion.button
@@ -1829,9 +1831,9 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                         </div>
                         <div className="text-xs text-[var(--muted)] tabular-nums truncate">
                           {formatPastSessionDate(past.date)} · {past.exercises.length} ex ·{' '}
-                          {past.totalSets} sets
-                          {past.totalVolumeKg > 0
-                            ? ` · ${formatWeight(past.totalVolumeKg, unit)}`
+                          {pastSummary.totalSets} {pastSummary.totalSets === 1 ? 'set' : 'sets'}
+                          {pastSummary.totalVolumeKg > 0
+                            ? ` · ${formatSummaryVolume(pastSummary.totalVolumeKg, unit)}`
                             : ''}
                         </div>
                       </div>
@@ -1934,10 +1936,21 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
                     )}
                   </div>
 
-                  <div className="text-[11px] text-[var(--muted)] tabular-nums">
-                    Day total: {currentWorkout.totalSets} sets ·{' '}
-                    {formatWeight(currentWorkout.totalVolumeKg, unit)}
-                  </div>
+                  {(() => {
+                    // Sum live session summaries rather than reading stale stored currentWorkout totals.
+                    const multiSets = daySessions.reduce((sum, s) => sum + s.totalSets, 0);
+                    const multiVolumeKg =
+                      Math.round(daySessions.reduce((sum, s) => sum + s.totalVolumeKg, 0) * 100) /
+                      100;
+                    return (
+                      <div className="text-[11px] text-[var(--muted)] tabular-nums">
+                        Day total: {multiSets} {multiSets === 1 ? 'set' : 'sets'}
+                        {multiVolumeKg > 0
+                          ? ` · ${formatSummaryVolume(multiVolumeKg, unit)}`
+                          : ''}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -2153,7 +2166,7 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
               <div className="space-y-0.5">
                 <div className="text-[11px] font-medium text-[var(--muted)]">Volume</div>
                 <div className="text-lg sm:text-xl font-semibold tabular-nums tracking-tight">
-                  {formatWeight(activeSession?.totalVolumeKg ?? 0, unit)}
+                  {formatSummaryVolume(activeSession?.totalVolumeKg ?? 0, unit)}
                 </div>
               </div>
               <div className="space-y-0.5">
@@ -2237,10 +2250,9 @@ export const WorkoutTab: React.FC<WorkoutTabProps> = ({
             <div className="space-y-3">
               {activeExercises.length > 1 && (
                 <div className="flex items-center justify-between gap-2 px-1 pr-14 sm:pr-1">
+                  {/* Shortened drag/reorder hint. */}
                   <p className="text-[11px] text-[var(--muted)]">
-                    {reorderMode
-                      ? 'Drag any row or use arrows to reorder — saves automatically.'
-                      : 'Drag the grip handle or tap Reorder for a compact list.'}
+                    {reorderMode ? 'Drag or use arrows to reorder' : 'Drag handle to reorder'}
                   </p>
                   <button
                     type="button"

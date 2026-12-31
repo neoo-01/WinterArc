@@ -9,6 +9,7 @@ import {
   calculateDietConsistencyStats,
   calculateNutritionFromPerGram,
   calculateSleepGuidance,
+  calculateStageVolumeKg,
   calculateSuggestedTargets,
   calculateWorkoutSummary,
   cascadeBottleRename,
@@ -18,6 +19,7 @@ import {
   cmToFtIn,
   computeSuggestedDropWeightKg,
   estimateOneRepMaxKg,
+  formatCompactVolume,
   formatDurationSeconds,
   formatPerGramValue,
   formatSetSummary,
@@ -25,8 +27,10 @@ import {
   ftInToCm,
   generateCsvExport,
   getCopyablePastWorkouts,
+  getDaysInYear,
   getDetailedPRRecords,
   getDietDaySummary,
+  getElapsedDaysInYear,
   getExerciseLogMode,
   getFoodPerGramRates,
   getLastTimeForExercise,
@@ -36,6 +40,7 @@ import {
   getWeekDates,
   getWorkoutDisplayName,
   isGenericWorkoutLabel,
+  resolveEffectiveStageWeightKg,
   isSetPR,
   isSetPRFromIndex,
   isTimedExercise,
@@ -1148,6 +1153,137 @@ test('timed exercises (Plank) judge live PRs by duration first instead of weight
   const heavierEqualHold = { id: 't3', weightType: 'bodyweight' as const, weightKg: 5, reps: 90 };
   assert.equal(isSetPR(heavierEqualHold, 'plank', '2026-11-18', workoutsByDate, true), true);
   assert.equal(isSetPRFromIndex(heavierEqualHold, plankStats, 'in_progress', true), true);
+});
+
+test('volume math excludes weighted timed holds, recovers plate loads, guards NaN/negatives, and preserves 2-decimal precision', () => {
+  // Timed isometric hold (+10 kg x 60s plank + 5 kg x 30s drop) counts as 1 working set, 0 lifting volume.
+  assert.equal(
+    calculateStageVolumeKg({ weightKg: 10, reps: 60 }, 'timed'),
+    0
+  );
+  assert.equal(
+    resolveEffectiveStageWeightKg({ weightKg: 0, loadMode: 'plates', perSideKg: 15, barWeightKg: 20 }),
+    50
+  );
+  // Explicit positive weightKg is trusted over plate metadata.
+  assert.equal(
+    resolveEffectiveStageWeightKg({ weightKg: 42.5, loadMode: 'plates', perSideKg: 15, barWeightKg: 20 }),
+    42.5
+  );
+  // NaN and negative weights sanitize to 0.
+  assert.equal(resolveEffectiveStageWeightKg({ weightKg: Number.NaN }), 0);
+  assert.equal(resolveEffectiveStageWeightKg({ weightKg: -20 }), 0);
+
+  const summary = calculateWorkoutSummary([
+    {
+      exerciseId: 'plank',
+      name: 'Plank',
+      category: 'Core',
+      type: 'Bodyweight',
+      sets: [
+        {
+          id: 'pl1',
+          weightType: 'bodyweight',
+          weightKg: 10,
+          reps: 60,
+          drops: [{ id: 'pl1d', weightType: 'bodyweight', weightKg: 5, reps: 30 }],
+        },
+      ],
+    },
+    {
+      exerciseId: 'incline_machine',
+      name: 'Incline Chest Press',
+      category: 'Chest',
+      type: 'Machine',
+      weightInputMode: 'plates',
+      sets: [
+        // Missing weightKg with plates set recovers 10 * 2 + 0 = 20 kg * 10 = 200 kg.
+        { id: 'im1', weightType: 'weight', weightKg: 0, loadMode: 'plates', perSideKg: 10, reps: 10 },
+      ],
+    },
+    {
+      exerciseId: 'micro_plate',
+      name: 'Lateral Raise',
+      category: 'Shoulders',
+      type: 'Free weight',
+      sets: [
+        // 1.25 kg * 3 = 3.75 kg (must keep 2-decimal precision, not round to 3.8).
+        { id: 'mp1', weightType: 'weight', weightKg: 1.25, reps: 3 },
+        // Corrupt negative/NaN set contributes 0 volume and 0 sets.
+        { id: 'mp2', weightType: 'weight', weightKg: Number.NaN, reps: 10 },
+        { id: 'mp3', weightType: 'weight', weightKg: 20, reps: -5 },
+      ],
+    },
+  ]);
+
+  assert.equal(summary.totalSets, 4);
+  assert.equal(summary.totalVolumeKg, 203.75);
+
+  // CSV export uses recovered plate weight and ignores stale empty-workout stored totals.
+  const csv = generateCsvExport({
+    workouts: [
+      {
+        date: '2026-12-01',
+        uid: 'u1',
+        status: 'rest',
+        templateLabel: 'Rest',
+        exercises: [],
+        totalSets: 9,
+        totalVolumeKg: 9999,
+        updatedAt: 'now',
+      },
+      {
+        date: '2026-12-02',
+        uid: 'u1',
+        status: 'done',
+        templateLabel: 'Push',
+        exercises: [
+          {
+            exerciseId: 'incline_machine',
+            name: 'Incline Chest Press',
+            category: 'Chest',
+            type: 'Machine',
+            sets: [
+              { id: 'im2', weightType: 'weight', weightKg: 0, loadMode: 'plates', perSideKg: 12.5, barWeightKg: 20, reps: 8 },
+            ],
+          },
+        ],
+        totalSets: 1,
+        totalVolumeKg: 0,
+        updatedAt: 'now',
+      },
+    ],
+    foodLogs: [],
+    waterLogs: [],
+    sleep: [],
+    weights: [],
+  });
+  assert.match(csv, /workout,2026-12-01,rest,Rest,,0,0,/);
+  assert.match(csv, /workout_set,2026-12-02,Incline Chest Press,Chest,weight,45,8,/);
+});
+
+test('formatCompactVolume handles rounding boundaries, millions, and invalid values', () => {
+  assert.equal(formatCompactVolume(0, 'kg'), '0 kg');
+  assert.equal(formatCompactVolume(-500, 'kg'), '0 kg');
+  assert.equal(formatCompactVolume(Number.NaN, 'kg'), '0 kg');
+  assert.equal(formatCompactVolume(865, 'kg'), '865 kg');
+  assert.equal(formatCompactVolume(999.9, 'kg'), '1.0k kg');
+  assert.equal(formatCompactVolume(8480, 'kg'), '8.5k kg');
+  assert.equal(formatCompactVolume(999_999, 'kg'), '1M kg');
+  assert.equal(formatCompactVolume(1_250_000, 'kg'), '1.25M kg');
+});
+
+test('getDaysInYear and getElapsedDaysInYear handle leap years, YTD, and future years', () => {
+  assert.equal(getDaysInYear(2024), 366);
+  assert.equal(getDaysInYear(2026), 365);
+  assert.equal(getDaysInYear(2000), 366);
+  assert.equal(getDaysInYear(1900), 365);
+
+  assert.equal(getElapsedDaysInYear(2026, '2026-01-10'), 10);
+  // Across US DST spring-forward date (Mar 8) elapsed days remain exact via Date.UTC.
+  assert.equal(getElapsedDaysInYear(2026, '2026-03-10'), 69);
+  assert.equal(getElapsedDaysInYear(2024, '2026-03-10'), 366);
+  assert.equal(getElapsedDaysInYear(2027, '2026-03-10'), 0);
 });
 
 

@@ -11,6 +11,7 @@ import React, { useMemo, useState } from 'react';
 import { Award, BarChart3, ChevronDown } from 'lucide-react';
 import type { ExerciseCategory, Sex, Unit, WorkoutLog } from '../types';
 import { formatWeight, type DetailedPRRecord } from '../utils/calculations';
+import { formatSummaryVolume } from '../utils/workoutSummary';
 import {
   computeMuscleGroupVolume,
   computeStrengthStandards,
@@ -91,8 +92,9 @@ export const MilestonesInsightsSection: React.FC<MilestonesInsightsSectionProps>
               <Award className="w-4 h-4 text-[var(--accent-ink)]" strokeWidth={1.8} />
               <div>
                 <h2 className="text-sm font-semibold">Strength standards</h2>
+                {/* Shortened bodyweight reference subtitle. */}
                 <p className="text-xs text-[var(--muted)] tabular-nums">
-                  Estimated 1RM relative to {formatWeight(bodyWeightKg, unit)} body weight
+                  vs. {formatWeight(bodyWeightKg, unit)} body weight
                 </p>
               </div>
             </div>
@@ -155,8 +157,9 @@ export const MilestonesInsightsSection: React.FC<MilestonesInsightsSectionProps>
             <BarChart3 className="w-4 h-4 text-[var(--accent-ink)]" strokeWidth={1.8} />
             <div>
               <h2 className="text-sm font-semibold">Muscle-group volume</h2>
+              {/* Shortened weekly volume range summary. */}
               <p className="text-xs text-[var(--muted)] tabular-nums">
-                {volumeReport.rangeLabel} · {volumeReport.totalLiftingSets} logged sets vs weekly target ranges
+                {volumeReport.rangeLabel} · {volumeReport.totalLiftingSets} sets
               </p>
             </div>
           </div>
@@ -213,7 +216,7 @@ export const MilestonesInsightsSection: React.FC<MilestonesInsightsSectionProps>
                       <span className="tabular-nums text-[var(--muted)]">
                         <strong className="text-[var(--text)] font-semibold">{grp.sets}</strong> /{' '}
                         {grp.targetMin}–{grp.targetMax}
-                        {grp.volumeKg > 0 ? ` · ${formatWeight(grp.volumeKg, unit)}` : ''}
+                        {grp.volumeKg > 0 ? ` · ${formatSummaryVolume(grp.volumeKg, unit)}` : ''}
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-[var(--border)]/45 overflow-hidden">
@@ -244,7 +247,7 @@ export const MilestonesInsightsSection: React.FC<MilestonesInsightsSectionProps>
                           <span className="text-[var(--text)] truncate pr-2">{ex.name}</span>
                           <span className="text-[var(--muted)] shrink-0">
                             {ex.sets} {ex.sets === 1 ? 'set' : 'sets'}
-                            {ex.volumeKg > 0 ? ` · ${formatWeight(ex.volumeKg, unit)}` : ''}
+                            {ex.volumeKg > 0 ? ` · ${formatSummaryVolume(ex.volumeKg, unit)}` : ''}
                           </span>
                         </div>
                       ))

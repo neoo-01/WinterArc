@@ -132,7 +132,7 @@ export const GRADIENT_PRESETS: GradientPresetOption[] = [
   {
     id: 'flat',
     label: 'Flat Minimal',
-    description: 'Clean solid canvas with quiet hairline borders.',
+    description: 'Solid background',
     lightBg: 'none',
     darkBg: 'none',
     lightSurface: 'none',
@@ -153,7 +153,7 @@ export const GRADIENT_PRESETS: GradientPresetOption[] = [
   {
     id: 'sky_white',
     label: 'Sky & White',
-    description: 'Crisp white blending softly into light sky blue.',
+    description: 'White to sky blue',
     lightBg: 'linear-gradient(155deg, #FFFFFF 0%, #F1F8FE 48%, #DFEFFC 100%)',
     darkBg: 'linear-gradient(155deg, #11161D 0%, #16202C 55%, #1A2838 100%)',
     lightSurface: 'linear-gradient(145deg, #FFFFFF 0%, #F5FAFE 100%)',
@@ -174,7 +174,7 @@ export const GRADIENT_PRESETS: GradientPresetOption[] = [
   {
     id: 'morning_mist',
     label: 'Morning Mist',
-    description: 'Pure white fading into cool pastel ice blue.',
+    description: 'White to ice blue',
     lightBg: 'linear-gradient(160deg, #FFFFFF 0%, #F5F9FC 52%, #E7F1F9 100%)',
     darkBg: 'linear-gradient(160deg, #121519 0%, #181F27 100%)',
     lightSurface: 'linear-gradient(145deg, #FFFFFF 0%, #F7FAFD 100%)',
@@ -195,7 +195,7 @@ export const GRADIENT_PRESETS: GradientPresetOption[] = [
   {
     id: 'cloud_linen',
     label: 'Cloud Linen',
-    description: 'Airy white softening into pale oat cream.',
+    description: 'White to oat cream',
     lightBg: 'linear-gradient(155deg, #FFFFFF 0%, #FAF8F4 52%, #F1ECE3 100%)',
     darkBg: 'linear-gradient(155deg, #141311 0%, #1C1A17 100%)',
     lightSurface: 'linear-gradient(145deg, #FFFFFF 0%, #FAF8F4 100%)',
@@ -216,7 +216,7 @@ export const GRADIENT_PRESETS: GradientPresetOption[] = [
   {
     id: 'mint_breeze',
     label: 'Mint Breeze',
-    description: 'Bright white washed with light botanical sage.',
+    description: 'White to sage',
     lightBg: 'linear-gradient(155deg, #FFFFFF 0%, #F3F8F2 50%, #E5F0E3 100%)',
     darkBg: 'linear-gradient(155deg, #121612 0%, #172017 100%)',
     lightSurface: 'linear-gradient(145deg, #FFFFFF 0%, #F6FAF5 100%)',
@@ -237,7 +237,7 @@ export const GRADIENT_PRESETS: GradientPresetOption[] = [
   {
     id: 'warm_sand',
     label: 'Soft Sand',
-    description: 'Gentle cream-to-linen blend across surfaces.',
+    description: 'Cream to linen',
     lightBg: 'linear-gradient(160deg, #FAF8F5 0%, #F2ECE2 100%)',
     darkBg: 'linear-gradient(160deg, #141210 0%, #1E1A16 100%)',
     lightSurface: 'linear-gradient(145deg, #FFFFFF 0%, #F8F4EE 100%)',

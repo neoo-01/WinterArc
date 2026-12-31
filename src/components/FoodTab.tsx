@@ -562,10 +562,7 @@ export const FoodTab: React.FC<FoodTabProps> = ({
             <div className="p-6 text-center space-y-3">
               <div className="space-y-1">
                 <p className="text-sm font-medium">No foods added yet</p>
-                <p className="text-xs text-[var(--muted)]">
-                  Add a food with calories and protein per 1 gram — then just enter how many grams
-                  you ate.
-                </p>
+                {/* Removed verbose per-gram explanation sentence. */}
               </div>
               <button
                 type="button"
@@ -673,8 +670,9 @@ export const FoodTab: React.FC<FoodTabProps> = ({
       <section className="space-y-4">
         <h2 className="text-sm font-semibold">Logged today</h2>
         {entries.length === 0 ? (
+          /* Shortened empty-day log text. */
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--muted)]">
-            Nothing logged for this date yet. Select a food above and enter how many grams you had.
+            Nothing logged yet.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -910,9 +908,8 @@ export const FoodTab: React.FC<FoodTabProps> = ({
                           </div>
                         </div>
                       ) : (
-                        <p className="text-xs text-[var(--muted)]">
-                          Enter grams above to see calories and protein.
-                        </p>
+                        /* Shortened gram prompt. */
+                        <p className="text-xs text-[var(--muted)]">Enter grams to preview totals.</p>
                       )}
                     </div>
 
@@ -1024,10 +1021,9 @@ export const FoodTab: React.FC<FoodTabProps> = ({
               ) : (
                 /* Case 3: Legacy custom food needs its 2 per-1g values set once */
                 <div className="space-y-4">
+                  {/* Shortened legacy per-1g prompt. */}
                   <p className="text-xs text-[var(--muted)] leading-relaxed">
-                    Set calories and protein per <strong>1 gram</strong> for{' '}
-                    <strong>{activeLogFood?.name}</strong> first — then you&apos;ll only need to enter
-                    how many grams you had.
+                    Set calories and protein per 1g for <strong>{activeLogFood?.name}</strong> first.
                   </p>
                   <button
                     type="button"
@@ -1154,7 +1150,7 @@ export const FoodTab: React.FC<FoodTabProps> = ({
                       min={0.1}
                       max={10000}
                       inputMode="decimal"
-                      placeholder="e.g. 40 — pre-filled when logging"
+                      placeholder="e.g. 40"
                       value={fDefaultGrams}
                       onChange={(e) => setFDefaultGrams(e.target.value)}
                       className="w-full h-10 pl-3 pr-9 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-sm tabular-nums"
@@ -1163,9 +1159,7 @@ export const FoodTab: React.FC<FoodTabProps> = ({
                       g
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-[var(--muted)]">
-                    Pre-fills grams every time you open this food. Leave blank if it varies.
-                  </p>
+                  {/* Removed redundant default-grams explanation. */}
                 </div>
               </div>
 

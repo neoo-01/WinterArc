@@ -93,6 +93,7 @@ import {
 import {
   addDaysToKey,
   calculateSuggestedTargets,
+  calculateWorkoutSummary,
   cascadeBottleRename,
   cascadeExerciseRename,
   cascadeFoodRename,
@@ -394,236 +395,203 @@ function createDemoPreviewState(previewMode: Exclude<LocalPreviewMode, 'none'>) 
     naamJapTargetMalas: 16,
   };
 
+  // Derive each demo workout's totalSets and totalVolumeKg from its actual exercises via
+  // calculateWorkoutSummary() instead of hardcoded placeholder totals (which previously totaled
+  // 11,950 kg instead of the true 8,480 kg).
+  const makeDemoWorkout = (
+    date: string,
+    templateLabel: string,
+    exercises: WorkoutExercise[]
+  ): WorkoutLog => {
+    const summary = calculateWorkoutSummary(exercises);
+    return {
+      date,
+      uid,
+      status: 'done',
+      templateLabel,
+      totalSets: summary.totalSets,
+      totalVolumeKg: summary.totalVolumeKg,
+      updatedAt: nowIso,
+      exercises,
+    };
+  };
+
   const workouts: Record<string, WorkoutLog> = {
-    [tenDaysAgo]: {
-      date: tenDaysAgo,
-      uid,
-      status: 'done',
-      templateLabel: 'Chest, Biceps, Triceps, Forearms',
-      totalSets: 7,
-      totalVolumeKg: 1480,
-      updatedAt: nowIso,
-      exercises: [
-        {
-          exerciseId: 'flat_db_press',
-          name: 'Flat Dumbbell Press',
-          category: 'Chest',
-          type: 'Free weight',
-          sets: [
-            { id: 't1', weightType: 'weight', weightKg: 12.5, reps: 10 },
-            { id: 't2', weightType: 'weight', weightKg: 15, reps: 10 },
-          ],
-        },
-        {
-          exerciseId: 'lat_pulldown',
-          name: 'Lat Pulldown',
-          category: 'Back',
-          type: 'Cable',
-          sets: [
-            { id: 't3', weightType: 'weight', weightKg: 30, reps: 12 },
-            { id: 't4', weightType: 'weight', weightKg: 32.5, reps: 10 },
-          ],
-        },
-        {
-          exerciseId: 'pushups',
-          name: 'Pushups',
-          category: 'Chest',
-          type: 'Bodyweight',
-          sets: [
-            { id: 't5', weightType: 'bodyweight', weightKg: 0, reps: 12 },
-            { id: 't6', weightType: 'bodyweight', weightKg: 0, reps: 10 },
-          ],
-        },
-      ],
-    },
-    [sevenDaysAgo]: {
-      date: sevenDaysAgo,
-      uid,
-      status: 'done',
-      templateLabel: 'Legs, Core',
-      totalSets: 6,
-      totalVolumeKg: 2040,
-      updatedAt: nowIso,
-      exercises: [
-        {
-          exerciseId: 'flat_db_press',
-          name: 'Flat Dumbbell Press',
-          category: 'Chest',
-          type: 'Free weight',
-          sets: [
-            { id: 's7_1', weightType: 'weight', weightKg: 17.5, reps: 10 },
-          ],
-        },
-        {
-          exerciseId: 'squats',
-          name: 'Squats',
-          category: 'Legs',
-          type: 'Free weight',
-          sets: [
-            { id: 's7_2', weightType: 'weight', weightKg: 35, reps: 10 },
-            { id: 's7_3', weightType: 'weight', weightKg: 42.5, reps: 8 },
-          ],
-        },
-        {
-          exerciseId: 'plank',
-          name: 'Plank',
-          category: 'Core',
-          type: 'Bodyweight',
-          sets: [
-            { id: 's7_4', weightType: 'bodyweight', weightKg: 0, reps: 50 },
-          ],
-        },
-      ],
-    },
-    [fourDaysAgo]: {
-      date: fourDaysAgo,
-      uid,
-      status: 'done',
-      templateLabel: 'Chest, Biceps, Triceps, Forearms',
-      totalSets: 9,
-      totalVolumeKg: 2150,
-      updatedAt: nowIso,
-      exercises: [
-        {
-          exerciseId: 'flat_db_press',
-          name: 'Flat Dumbbell Press',
-          category: 'Chest',
-          type: 'Free weight',
-          sets: [
-            { id: 'd1', weightType: 'weight', weightKg: 15, reps: 10 },
-            { id: 'd2', weightType: 'weight', weightKg: 17.5, reps: 10 },
-            { id: 'd3', weightType: 'weight', weightKg: 20, reps: 8 },
-          ],
-        },
-        {
-          exerciseId: 'dumbbell_curl',
-          name: 'Dumbbell Curl',
-          category: 'Biceps',
-          type: 'Free weight',
-          sets: [
-            { id: 'd4', weightType: 'weight', weightKg: 7.5, reps: 12 },
-            { id: 'd5', weightType: 'weight', weightKg: 10, reps: 10 },
-          ],
-        },
-        {
-          exerciseId: 'tricep_pushdown',
-          name: 'Tricep Pushdown',
-          category: 'Triceps',
-          type: 'Cable',
-          sets: [
-            { id: 'd6', weightType: 'weight', weightKg: 20, reps: 12 },
-            { id: 'd7', weightType: 'weight', weightKg: 22.5, reps: 10 },
-          ],
-        },
-      ],
-    },
-    [threeDaysAgo]: {
-      date: threeDaysAgo,
-      uid,
-      status: 'done',
-      templateLabel: 'Shoulders, Back',
-      totalSets: 6,
-      totalVolumeKg: 1980,
-      updatedAt: nowIso,
-      exercises: [
-        {
-          exerciseId: 'lat_pulldown',
-          name: 'Lat Pulldown',
-          category: 'Back',
-          type: 'Cable',
-          sets: [
-            { id: 'b1', weightType: 'weight', weightKg: 35, reps: 12 },
-            { id: 'b2', weightType: 'weight', weightKg: 40, reps: 10 },
-            { id: 'b3', weightType: 'weight', weightKg: 40, reps: 10 },
-          ],
-        },
-        {
-          exerciseId: 'db_shoulder_press',
-          name: 'Dumbbell Shoulder Press',
-          category: 'Shoulders',
-          type: 'Free weight',
-          sets: [
-            { id: 's1', weightType: 'weight', weightKg: 12.5, reps: 10 },
-            { id: 's2', weightType: 'weight', weightKg: 12.5, reps: 10 },
-            { id: 's3', weightType: 'weight', weightKg: 15, reps: 8 },
-          ],
-        },
-      ],
-    },
-    [twoDaysAgo]: {
-      date: twoDaysAgo,
-      uid,
-      status: 'done',
-      templateLabel: 'Legs, Core',
-      totalSets: 6,
-      totalVolumeKg: 2880,
-      updatedAt: nowIso,
-      exercises: [
-        {
-          exerciseId: 'squats',
-          name: 'Squats',
-          category: 'Legs',
-          type: 'Free weight',
-          sets: [
-            { id: 'l1', weightType: 'weight', weightKg: 40, reps: 10 },
-            { id: 'l2', weightType: 'weight', weightKg: 50, reps: 8 },
-            { id: 'l3', weightType: 'weight', weightKg: 50, reps: 8 },
-          ],
-        },
-        {
-          exerciseId: 'leg_press',
-          name: 'Leg Press',
-          category: 'Legs',
-          type: 'Machine',
-          sets: [
-            { id: 'l4', weightType: 'weight', weightKg: 80, reps: 12 },
-            { id: 'l5', weightType: 'weight', weightKg: 90, reps: 10 },
-          ],
-        },
-      ],
-    },
-    [yest]: {
-      date: yest,
-      uid,
-      status: 'done',
-      templateLabel: 'Chest, Biceps, Triceps, Forearms',
-      totalSets: 6,
-      totalVolumeKg: 1420,
-      updatedAt: nowIso,
-      exercises: [
-        {
-          exerciseId: 'incline_chest_press',
-          name: 'Incline Chest Press',
-          category: 'Chest',
-          type: 'Machine',
-          weightInputMode: 'plates',
-          sets: [
-            { id: 'y0a', weightType: 'weight', weightKg: 20, loadMode: 'plates', perSideKg: 10, reps: 12 },
-            { id: 'y0b', weightType: 'weight', weightKg: 30, loadMode: 'plates', perSideKg: 15, reps: 10 },
-          ],
-        },
-        {
-          exerciseId: 'incline_db_press',
-          name: 'Incline Dumbbell Press',
-          category: 'Chest',
-          type: 'Free weight',
-          sets: [
-            { id: 'y1', weightType: 'weight', weightKg: 15, reps: 10 },
-            { id: 'y2', weightType: 'weight', weightKg: 17.5, reps: 10 },
-          ],
-        },
-        {
-          exerciseId: 'pushups',
-          name: 'Pushups',
-          category: 'Chest',
-          type: 'Bodyweight',
-          sets: [
-            { id: 'y3', weightType: 'bodyweight', weightKg: 0, reps: 18 },
-            { id: 'y4', weightType: 'bodyweight', weightKg: 0, reps: 15 },
-          ],
-        },
-      ],
-    },
+    [tenDaysAgo]: makeDemoWorkout(tenDaysAgo, 'Chest, Biceps, Triceps, Forearms', [
+      {
+        exerciseId: 'flat_db_press',
+        name: 'Flat Dumbbell Press',
+        category: 'Chest',
+        type: 'Free weight',
+        sets: [
+          { id: 't1', weightType: 'weight', weightKg: 12.5, reps: 10 },
+          { id: 't2', weightType: 'weight', weightKg: 15, reps: 10 },
+        ],
+      },
+      {
+        exerciseId: 'lat_pulldown',
+        name: 'Lat Pulldown',
+        category: 'Back',
+        type: 'Cable',
+        sets: [
+          { id: 't3', weightType: 'weight', weightKg: 30, reps: 12 },
+          { id: 't4', weightType: 'weight', weightKg: 32.5, reps: 10 },
+        ],
+      },
+      {
+        exerciseId: 'pushups',
+        name: 'Pushups',
+        category: 'Chest',
+        type: 'Bodyweight',
+        sets: [
+          { id: 't5', weightType: 'bodyweight', weightKg: 0, reps: 12 },
+          { id: 't6', weightType: 'bodyweight', weightKg: 0, reps: 10 },
+        ],
+      },
+    ]),
+    [sevenDaysAgo]: makeDemoWorkout(sevenDaysAgo, 'Legs, Core', [
+      {
+        exerciseId: 'flat_db_press',
+        name: 'Flat Dumbbell Press',
+        category: 'Chest',
+        type: 'Free weight',
+        sets: [
+          { id: 's7_1', weightType: 'weight', weightKg: 17.5, reps: 10 },
+        ],
+      },
+      {
+        exerciseId: 'squats',
+        name: 'Squats',
+        category: 'Legs',
+        type: 'Free weight',
+        sets: [
+          { id: 's7_2', weightType: 'weight', weightKg: 35, reps: 10 },
+          { id: 's7_3', weightType: 'weight', weightKg: 42.5, reps: 8 },
+        ],
+      },
+      {
+        exerciseId: 'plank',
+        name: 'Plank',
+        category: 'Core',
+        type: 'Bodyweight',
+        sets: [
+          { id: 's7_4', weightType: 'bodyweight', weightKg: 0, reps: 50 },
+        ],
+      },
+    ]),
+    [fourDaysAgo]: makeDemoWorkout(fourDaysAgo, 'Chest, Biceps, Triceps, Forearms', [
+      {
+        exerciseId: 'flat_db_press',
+        name: 'Flat Dumbbell Press',
+        category: 'Chest',
+        type: 'Free weight',
+        sets: [
+          { id: 'd1', weightType: 'weight', weightKg: 15, reps: 10 },
+          { id: 'd2', weightType: 'weight', weightKg: 17.5, reps: 10 },
+          { id: 'd3', weightType: 'weight', weightKg: 20, reps: 8 },
+        ],
+      },
+      {
+        exerciseId: 'dumbbell_curl',
+        name: 'Dumbbell Curl',
+        category: 'Biceps',
+        type: 'Free weight',
+        sets: [
+          { id: 'd4', weightType: 'weight', weightKg: 7.5, reps: 12 },
+          { id: 'd5', weightType: 'weight', weightKg: 10, reps: 10 },
+        ],
+      },
+      {
+        exerciseId: 'tricep_pushdown',
+        name: 'Tricep Pushdown',
+        category: 'Triceps',
+        type: 'Cable',
+        sets: [
+          { id: 'd6', weightType: 'weight', weightKg: 20, reps: 12 },
+          { id: 'd7', weightType: 'weight', weightKg: 22.5, reps: 10 },
+        ],
+      },
+    ]),
+    [threeDaysAgo]: makeDemoWorkout(threeDaysAgo, 'Shoulders, Back', [
+      {
+        exerciseId: 'lat_pulldown',
+        name: 'Lat Pulldown',
+        category: 'Back',
+        type: 'Cable',
+        sets: [
+          { id: 'b1', weightType: 'weight', weightKg: 35, reps: 12 },
+          { id: 'b2', weightType: 'weight', weightKg: 40, reps: 10 },
+          { id: 'b3', weightType: 'weight', weightKg: 40, reps: 10 },
+        ],
+      },
+      {
+        exerciseId: 'db_shoulder_press',
+        name: 'Dumbbell Shoulder Press',
+        category: 'Shoulders',
+        type: 'Free weight',
+        sets: [
+          { id: 's1', weightType: 'weight', weightKg: 12.5, reps: 10 },
+          { id: 's2', weightType: 'weight', weightKg: 12.5, reps: 10 },
+          { id: 's3', weightType: 'weight', weightKg: 15, reps: 8 },
+        ],
+      },
+    ]),
+    [twoDaysAgo]: makeDemoWorkout(twoDaysAgo, 'Legs, Core', [
+      {
+        exerciseId: 'squats',
+        name: 'Squats',
+        category: 'Legs',
+        type: 'Free weight',
+        sets: [
+          { id: 'l1', weightType: 'weight', weightKg: 40, reps: 10 },
+          { id: 'l2', weightType: 'weight', weightKg: 50, reps: 8 },
+          { id: 'l3', weightType: 'weight', weightKg: 50, reps: 8 },
+        ],
+      },
+      {
+        exerciseId: 'leg_press',
+        name: 'Leg Press',
+        category: 'Legs',
+        type: 'Machine',
+        sets: [
+          { id: 'l4', weightType: 'weight', weightKg: 80, reps: 12 },
+          { id: 'l5', weightType: 'weight', weightKg: 90, reps: 10 },
+        ],
+      },
+    ]),
+    [yest]: makeDemoWorkout(yest, 'Chest, Biceps, Triceps, Forearms', [
+      {
+        exerciseId: 'incline_chest_press',
+        name: 'Incline Chest Press',
+        category: 'Chest',
+        type: 'Machine',
+        weightInputMode: 'plates',
+        sets: [
+          { id: 'y0a', weightType: 'weight', weightKg: 20, loadMode: 'plates', perSideKg: 10, reps: 12 },
+          { id: 'y0b', weightType: 'weight', weightKg: 30, loadMode: 'plates', perSideKg: 15, reps: 10 },
+        ],
+      },
+      {
+        exerciseId: 'incline_db_press',
+        name: 'Incline Dumbbell Press',
+        category: 'Chest',
+        type: 'Free weight',
+        sets: [
+          { id: 'y1', weightType: 'weight', weightKg: 15, reps: 10 },
+          { id: 'y2', weightType: 'weight', weightKg: 17.5, reps: 10 },
+        ],
+      },
+      {
+        exerciseId: 'pushups',
+        name: 'Pushups',
+        category: 'Chest',
+        type: 'Bodyweight',
+        sets: [
+          { id: 'y3', weightType: 'bodyweight', weightKg: 0, reps: 18 },
+          { id: 'y4', weightType: 'bodyweight', weightKg: 0, reps: 15 },
+        ],
+      },
+    ]),
   };
 
   const foodLogs: Record<string, FoodDayLog> = {
@@ -2109,27 +2077,42 @@ export const GymDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     async (workout: Omit<WorkoutLog, 'uid' | 'updatedAt'>) => {
       if (!user) return;
       const nowIso = new Date().toISOString();
+      // Always recompute totalSets and totalVolumeKg from sanitized exercises so stale,
+      // caller-supplied, or timed-hold-inflated totals can never be persisted to Firestore or demo state.
       const cleanSessions =
         Array.isArray(workout.sessions) && workout.sessions.length > 0
-          ? workout.sessions.slice(0, 4).map((sess, idx) => ({
-              id: (sess.id || `session_${idx + 1}`).slice(0, 64),
-              label: (sess.label || `Session ${idx + 1}`).slice(0, 120),
-              status: sess.status === 'done' ? ('done' as const) : ('in_progress' as const),
-              exercises: sanitizeWorkoutExercises(sess.exercises),
-              totalSets: Math.min(1000, Math.max(0, Number(sess.totalSets) || 0)),
-              totalVolumeKg: Math.min(500000, Math.max(0, Number(sess.totalVolumeKg) || 0)),
-              updatedAt: sess.updatedAt || nowIso,
-            }))
+          ? workout.sessions.slice(0, 4).map((sess, idx) => {
+              const sessExercises = sanitizeWorkoutExercises(sess.exercises);
+              const sessSummary = calculateWorkoutSummary(sessExercises);
+              return {
+                id: (sess.id || `session_${idx + 1}`).slice(0, 64),
+                label: (sess.label || `Session ${idx + 1}`).slice(0, 120),
+                status: sess.status === 'done' ? ('done' as const) : ('in_progress' as const),
+                exercises: sessExercises,
+                totalSets: Math.min(1000, Math.max(0, sessSummary.totalSets)),
+                totalVolumeKg: Math.min(500000, Math.max(0, sessSummary.totalVolumeKg)),
+                updatedAt: sess.updatedAt || nowIso,
+              };
+            })
           : undefined;
+
+      const cleanExercises = sanitizeWorkoutExercises(workout.exercises);
+      const topSummary = cleanSessions
+        ? {
+            totalSets: cleanSessions.reduce((sum, s) => sum + s.totalSets, 0),
+            totalVolumeKg:
+              Math.round(cleanSessions.reduce((sum, s) => sum + s.totalVolumeKg, 0) * 100) / 100,
+          }
+        : calculateWorkoutSummary(cleanExercises);
 
       const docData: WorkoutLog = {
         date: workout.date,
         uid: user.uid,
         status: workout.status,
         templateLabel: (workout.templateLabel || '').slice(0, 120),
-        exercises: sanitizeWorkoutExercises(workout.exercises),
-        totalSets: Math.min(1000, Math.max(0, Number(workout.totalSets) || 0)),
-        totalVolumeKg: Math.min(500000, Math.max(0, Number(workout.totalVolumeKg) || 0)),
+        exercises: cleanExercises,
+        totalSets: Math.min(1000, Math.max(0, topSummary.totalSets)),
+        totalVolumeKg: Math.min(500000, Math.max(0, topSummary.totalVolumeKg)),
         ...(cleanSessions ? { sessions: cleanSessions } : {}),
         updatedAt: nowIso,
       };

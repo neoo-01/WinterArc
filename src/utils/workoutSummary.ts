@@ -115,9 +115,11 @@ export function formatSummaryDate(dateKey: string): string {
 
 /**
  * Formats a total volume figure cleanly with thousands separators and unit (e.g., "4,820 kg").
+ * Guards non-finite and negative inputs cleanly to "0 <unit>".
  */
 export function formatSummaryVolume(volumeKg: number, unit: Unit): string {
-  const val = displayWeightNumber(Math.max(0, volumeKg), unit);
+  const safeKg = Number.isFinite(volumeKg) && volumeKg > 0 ? volumeKg : 0;
+  const val = displayWeightNumber(safeKg, unit);
   const rounded = Math.round(val * 10) / 10;
   const parts = String(rounded).split('.');
   parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -323,8 +325,9 @@ export function buildMultiSessionWorkoutSummary(
 
   const exerciseCount = sections.reduce((sum, s) => sum + s.exerciseCount, 0);
   const totalSets = sections.reduce((sum, s) => sum + s.totalSets, 0);
+  // Keep 2-decimal precision across summed sessions so 1.25 kg plate loads never drift.
   const totalVolumeKg =
-    Math.round(sections.reduce((sum, s) => sum + s.totalVolumeKg, 0) * 10) / 10;
+    Math.round(sections.reduce((sum, s) => sum + s.totalVolumeKg, 0) * 100) / 100;
   const anyDone = sections.some((s) => s.status === 'done');
   const allDone = sections.length > 0 && sections.every((s) => s.status === 'done');
   const title =

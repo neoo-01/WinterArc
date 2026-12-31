@@ -138,7 +138,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
               <div className="px-4 py-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold">Share card</h3>
-                  <p className="text-[11px] text-[var(--muted)]">Ready to save or share as PNG</p>
+                  {/* Removed redundant subtitle ("Ready to save or share as PNG"). */}
                 </div>
                 <button
                   type="button"

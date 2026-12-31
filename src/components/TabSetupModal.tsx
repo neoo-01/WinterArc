@@ -128,11 +128,9 @@ export const TabSetupModal: React.FC<TabSetupModalProps> = ({
                     id="tab-setup-title"
                     className="text-lg sm:text-xl font-semibold tracking-tight text-balance"
                   >
-                    Choose what you want to track
+                    Choose your tabs
                   </h2>
-                  <p className="text-xs sm:text-sm text-[var(--muted)] leading-relaxed">
-                    Toggle off anything you don&apos;t use to keep your Dashboard and mobile bar clean.
-                  </p>
+                  {/* Removed verbose subtitle explaining toggles already visible below. */}
                 </div>
 
                 {/* Scrollable checklist */}
@@ -216,8 +214,9 @@ export const TabSetupModal: React.FC<TabSetupModalProps> = ({
                   >
                     {submitting ? 'Saving preferences...' : 'Continue'}
                   </button>
+                  {/* Shortened footer note. */}
                   <p className="text-[11px] text-center text-[var(--muted)]">
-                    You can toggle any tab on or off anytime in Settings without losing data.
+                    Editable anytime in Settings.
                   </p>
                 </div>
               </InteractiveTiltCard>

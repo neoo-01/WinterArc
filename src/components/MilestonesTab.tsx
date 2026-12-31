@@ -743,9 +743,7 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
       <div className="space-y-6">
         <div className="space-y-1">
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Milestones</h1>
-          <p className="text-sm text-[var(--muted)]">
-            Track your personal records, progression curves, and weekly muscle-group volume.
-          </p>
+          {/* Removed redundant feature-list subtitle. */}
         </div>
 
         <motion.section
@@ -759,9 +757,9 @@ export const MilestonesTab: React.FC<MilestonesTabProps> = ({
           </div>
           <div className="space-y-1.5 max-w-md">
             <h2 className="text-base font-semibold">No personal records yet</h2>
+            {/* Shortened empty-state helper text. */}
             <p className="text-sm text-[var(--muted)]">
-              Finish your first workout to establish your starting benchmarks. Every heavier set,
-              extra rep, or longer hold updates your milestone history automatically.
+              Finish a workout to start tracking PRs.
             </p>
           </div>
           <button

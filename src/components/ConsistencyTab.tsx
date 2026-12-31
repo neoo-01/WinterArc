@@ -15,7 +15,6 @@ import {
   buildMonthConsistencyCalendar,
   calculateConsistencyStats,
   calculateDietConsistencyStats,
-  formatWeight,
   getDietDaySummary,
   getMonthDietSummary,
   getWeekDates,
@@ -32,6 +31,7 @@ import {
   getDaySessions,
   getSessionDisplayName,
 } from '../utils/workoutSessions';
+import { formatSummaryVolume } from '../utils/workoutSummary';
 import { calculateGymStreakStats } from '../utils/streakStats';
 
 interface ConsistencyTabProps {
@@ -683,13 +683,25 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
                 {inspectedWorkout && (inspectedWorkout.status === 'done' || inspectedWorkout.status === 'in_progress') ? (
                   (() => {
                     const daySessions = getDaySessions(inspectedWorkout);
+                    // Aggregate live recomputed totals from daySessions (via calculateWorkoutSummary)
+                    // rather than reading potentially stale stored workout.totalSets/totalVolumeKg.
+                    const dayTotalSets = daySessions.reduce((sum, s) => sum + s.totalSets, 0);
+                    const dayTotalVolumeKg =
+                      Math.round(daySessions.reduce((sum, s) => sum + s.totalVolumeKg, 0) * 100) /
+                      100;
+                    const dayExerciseCount = daySessions.reduce(
+                      (sum, s) => sum + s.exercises.length,
+                      0
+                    );
                     if (daySessions.length > 1) {
                       return (
                         <div className="space-y-1.5">
-                          <div className="text-sm font-semibold">
-                            {daySessions.length} sessions · {inspectedWorkout.totalSets}{' '}
-                            {inspectedWorkout.totalSets === 1 ? 'set' : 'sets'} ·{' '}
-                            {formatWeight(inspectedWorkout.totalVolumeKg, unit)}
+                          <div className="text-sm font-semibold tabular-nums">
+                            {daySessions.length} sessions · {dayTotalSets}{' '}
+                            {dayTotalSets === 1 ? 'set' : 'sets'}
+                            {dayTotalVolumeKg > 0
+                              ? ` · ${formatSummaryVolume(dayTotalVolumeKg, unit)}`
+                              : ''}
                           </div>
                           <div className="space-y-1">
                             {daySessions.map((sess, idx) => (
@@ -730,11 +742,12 @@ export const ConsistencyTab: React.FC<ConsistencyTabProps> = ({
                             {getWorkoutDisplayName(inspectedWorkout)}
                           </div>
                           <div className="text-xs text-[var(--muted)] tabular-nums">
-                            {inspectedWorkout.exercises.length}{' '}
-                            {inspectedWorkout.exercises.length === 1 ? 'exercise' : 'exercises'} ·{' '}
-                            {inspectedWorkout.totalSets}{' '}
-                            {inspectedWorkout.totalSets === 1 ? 'set' : 'sets'} ·{' '}
-                            {formatWeight(inspectedWorkout.totalVolumeKg, unit)}
+                            {dayExerciseCount}{' '}
+                            {dayExerciseCount === 1 ? 'exercise' : 'exercises'} · {dayTotalSets}{' '}
+                            {dayTotalSets === 1 ? 'set' : 'sets'}
+                            {dayTotalVolumeKg > 0
+                              ? ` · ${formatSummaryVolume(dayTotalVolumeKg, unit)}`
+                              : ''}
                           </div>
                           {!showDiet && inspectedWorkout.exercises.length > 0 && (
                             <p className="text-xs text-[var(--muted)] truncate pt-0.5">

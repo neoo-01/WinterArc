@@ -381,7 +381,7 @@ export const BodyTab: React.FC<BodyTabProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold">Sleep</h2>
-                <p className="text-xs text-[var(--muted)]">Hours slept (0 to 14, steps of 0.5)</p>
+                {/* Removed redundant range/step hint ("Hours slept (0 to 14, steps of 0.5)"). */}
               </div>
               {currentSleep !== undefined && (
                 <button
@@ -519,8 +519,9 @@ export const BodyTab: React.FC<BodyTabProps> = ({
         >
           <h2 className="text-sm font-semibold">Weight trend ({unit})</h2>
           {weightChartData.length < 2 ? (
+            /* Shortened empty-state message for weight trend chart. */
             <p className="text-xs text-[var(--muted)] py-6 text-center">
-              Log at least 2 body weight entries to see your trend line.
+              Log 2+ entries to show trend.
             </p>
           ) : (
             <WeightTrendChart

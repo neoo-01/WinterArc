@@ -7,8 +7,15 @@ import {
   computeStrengthStandards,
   computeWorkoutComparison,
   computeWrappedSummary,
+  formatWrappedPeriodSubtitle,
 } from './trainingInsights';
-import { formatCardioPace, formatCardioSetSummary, getDetailedPRRecords, getExerciseLogMode } from './calculations';
+import {
+  calculateWorkoutSummary,
+  formatCardioPace,
+  formatCardioSetSummary,
+  getDetailedPRRecords,
+  getExerciseLogMode,
+} from './calculations';
 
 function makeWorkout(
   date: string,
@@ -137,5 +144,132 @@ describe('trainingInsights', () => {
     assert.equal(standards.length, 1);
     assert.equal(standards[0].key, 'bench');
     assert.ok(standards[0].ratio > 1.2);
+  });
+
+  it('excludes weighted timed holds from muscle-group and Wrapped volume and matches calculateWorkoutSummary', () => {
+    const mixed: Record<string, WorkoutLog> = {
+      '2026-06-10': {
+        date: '2026-06-10',
+        uid: 'u1',
+        status: 'done',
+        templateLabel: 'Core & Press',
+        totalSets: 99,
+        totalVolumeKg: 99999,
+        updatedAt: '2026-06-10T10:00:00Z',
+        exercises: [
+          {
+            exerciseId: 'plank',
+            name: 'Plank',
+            category: 'Core',
+            type: 'Bodyweight',
+            sets: [
+              {
+                id: 'wp1',
+                weightType: 'bodyweight',
+                weightKg: 10,
+                reps: 60,
+                drops: [{ id: 'wp1d', weightType: 'bodyweight', weightKg: 5, reps: 30 }],
+              },
+            ],
+          },
+          {
+            exerciseId: 'ohp',
+            name: 'Overhead Press',
+            category: 'Shoulders',
+            type: 'Free weight',
+            sets: [{ id: 'oh1', weightType: 'weight', weightKg: 1.25, reps: 3 }],
+          },
+          {
+            exerciseId: 'bike',
+            name: 'Stationary Bike',
+            category: 'Cardio',
+            type: 'Machine',
+            sets: [{ id: 'bk1', weightType: 'bodyweight', weightKg: 0, reps: 0, durationMinutes: -15 }],
+          },
+        ],
+      },
+      '2026-06-11': {
+        date: '2026-06-11',
+        uid: 'u1',
+        status: 'done',
+        templateLabel: 'Mixed',
+        totalSets: 0,
+        totalVolumeKg: 0,
+        updatedAt: '2026-06-11T10:00:00Z',
+        exercises: [],
+        sessions: [
+          null as unknown as NonNullable<WorkoutLog['sessions']>[number],
+          {
+            id: 's1',
+            label: 'Morning',
+            status: 'done',
+            totalSets: 0,
+            totalVolumeKg: 0,
+            exercises: [
+              {
+                exerciseId: 'curl',
+                name: 'Dumbbell Curl',
+                category: 'Biceps',
+                type: 'Free weight',
+                sets: [{ id: 'cu1', weightType: 'weight', weightKg: 10, reps: 10 }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    const report = computeMuscleGroupVolume(mixed, '2026-06-10', 'this_week');
+    const core = report.groups.find((g) => g.category === 'Core')!;
+    const shoulders = report.groups.find((g) => g.category === 'Shoulders')!;
+    const biceps = report.groups.find((g) => g.category === 'Biceps')!;
+    assert.equal(core.sets, 1);
+    assert.equal(core.volumeKg, 0);
+    assert.equal(shoulders.volumeKg, 3.8);
+    assert.equal(biceps.volumeKg, 100);
+    assert.equal(report.cardio.durationMinutes, 0);
+
+    const wrapped = computeWrappedSummary(mixed, 'month', 2026, 5, 'kg');
+    const expectedDay1 = calculateWorkoutSummary(mixed['2026-06-10'].exercises);
+    const expectedDay2 = calculateWorkoutSummary(mixed['2026-06-11'].sessions![1].exercises);
+    assert.equal(wrapped.sessionsCount, 2);
+    assert.equal(wrapped.totalSets, expectedDay1.totalSets + expectedDay2.totalSets);
+    assert.equal(wrapped.totalVolumeKg, 103.75);
+    assert.equal(wrapped.cardioMinutes, 0);
+  });
+
+  it('formats Wrapped subtitles accurately for YTD, leap years, past years, and single-set months', () => {
+    assert.equal(
+      formatWrappedPeriodSubtitle(
+        { scope: 'year', periodKey: '2026', workoutsCount: 10, totalSets: 40 },
+        2026,
+        '2026-01-10'
+      ),
+      '100% of days so far'
+    );
+    assert.equal(
+      formatWrappedPeriodSubtitle(
+        { scope: 'year', periodKey: '2024', workoutsCount: 183, totalSets: 900 },
+        2024,
+        '2026-12-30'
+      ),
+      '50% of the year active'
+    );
+    assert.equal(
+      formatWrappedPeriodSubtitle(
+        { scope: 'year', periodKey: '2027', workoutsCount: 0, totalSets: 0 },
+        2027,
+        '2026-12-30'
+      ),
+      '0% of the year active'
+    );
+    assert.equal(
+      formatWrappedPeriodSubtitle(
+        { scope: 'month', periodKey: '2026-12', workoutsCount: 1, totalSets: 1 },
+        2026,
+        '2026-12-30'
+      ),
+      '1 working set'
+    );
   });
 });

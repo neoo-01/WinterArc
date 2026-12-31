@@ -328,9 +328,7 @@ export const SignInTouchHint: React.FC<SignInTouchHintProps> = ({ ready }) => {
         <h2 className="text-lg font-semibold tracking-[-0.02em] text-white text-balance">
           Slide your finger to hover
         </h2>
-        <p className="mt-2 text-sm text-white/75 leading-relaxed text-pretty">
-          Glide across the screen to feel the frost and snowfall react.
-        </p>
+        {/* Removed extra poetic sentence ("Glide across the screen to feel the frost and snowfall react."). */}
 
         {/* Quiet Unboxed Dismissal Cue */}
         <span className="mt-7 text-xs font-medium tracking-wide text-white/55">

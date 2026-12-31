@@ -543,12 +543,13 @@ export const SortableExerciseCard: React.FC<SortableExerciseCardProps> = React.m
                     : `+${unit === 'lbs' ? '45 lb' : '20 kg'} bar`}
                 </button>
               )}
+              {/* Shortened load-mode indicator text. */}
               <span className="tabular-nums hidden sm:inline">
                 {isPlatesMode
                   ? barEnabled
-                    ? `Per side × 2 + bar = total`
-                    : 'Enter 1 side — auto ×2 total'
-                  : `Direct total load (${unit})`}
+                    ? 'Per side × 2 + bar'
+                    : 'Per side × 2'
+                  : `Total load (${unit})`}
               </span>
             </div>
           </div>

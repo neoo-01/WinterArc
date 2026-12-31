@@ -8,9 +8,9 @@
  * - Note: Feeds ShareCardModal. Vertical rhythm tuned so 4:5 Post Wrapped cards always fit the LATEST PR HIGHLIGHT strip above the footer.
  */
 import type { Unit } from '../types';
-import { displayWeightNumber } from './calculations';
+import { formatCompactVolume } from './calculations';
 import type { WorkoutSummaryData } from './workoutSummary';
-import type { WrappedSummary } from './trainingInsights';
+import { formatWrappedPeriodSubtitle, type WrappedSummary } from './trainingInsights';
 
 export type ShareCardFormat = 'post' | 'story';
 export type ShareCardTheme = 'dark' | 'light';
@@ -82,13 +82,7 @@ function wrapText(
   return lines;
 }
 
-function formatTonnage(kg: number, unit: Unit): string {
-  const val = displayWeightNumber(Math.max(0, kg), unit);
-  if (val >= 1000) {
-    return `${(val / 1000).toFixed(1)}k ${unit}`;
-  }
-  return `${Math.round(val).toLocaleString()} ${unit}`;
-}
+// (Removed duplicate local formatTonnage — uses shared formatCompactVolume from calculations.ts.)
 
 export function renderShareCardToCanvas(
   canvas: HTMLCanvasElement,
@@ -238,7 +232,7 @@ export function renderShareCardToCanvas(
       boxW,
       boxH,
       hideWeights ? 'Exercises' : 'Volume',
-      hideWeights ? String(summary.exerciseCount) : formatTonnage(summary.totalVolumeKg, summary.unit)
+      hideWeights ? String(summary.exerciseCount) : formatCompactVolume(summary.totalVolumeKg, summary.unit)
     );
     drawStatBox(
       innerX + (boxW + gap) * 2,
@@ -275,7 +269,7 @@ export function renderShareCardToCanvas(
       const rightText = hideWeights
         ? `${ex.loggedSetCount} ${ex.loggedSetCount === 1 ? 'set' : 'sets'}`
         : ex.volumeKg > 0
-        ? formatTonnage(ex.volumeKg, summary.unit)
+        ? formatCompactVolume(ex.volumeKg, summary.unit)
         : `${ex.loggedSetCount} ${ex.loggedSetCount === 1 ? 'set' : 'sets'}`;
 
       ctx.fillStyle = text;
@@ -357,16 +351,8 @@ export function renderShareCardToCanvas(
     ctx.fillStyle = text;
     ctx.font = '800 62px system-ui, -apple-system, sans-serif';
     ctx.fillText(isYear ? wrapped.periodKey : wrapped.title, innerX, y);
-    y += 42;
-
-    ctx.fillStyle = muted;
-    ctx.font = '500 26px system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      isYear ? 'A year of showing up' : 'Monthly training recap',
-      innerX,
-      y + 6
-    );
-    y += isStory ? 84 : 46;
+    // Removed cliché tagline ("A year of showing up" / "Monthly training recap"); header already names the period.
+    y += isStory ? 84 : 52;
 
     // Hero training days readout
     const heroNum = String(wrapped.workoutsCount);
@@ -384,12 +370,11 @@ export function renderShareCardToCanvas(
     );
     ctx.fillStyle = muted;
     ctx.font = '500 24px system-ui, -apple-system, sans-serif';
+    // Leap-year and year-to-date aware subtitle matching WrappedModal.
     const sessionSub =
       wrapped.sessionsCount > wrapped.workoutsCount
         ? `${wrapped.sessionsCount} total sessions`
-        : isYear
-        ? `${Math.round((wrapped.workoutsCount / 365) * 100)}% of the year`
-        : `${wrapped.totalSets} working sets`;
+        : formatWrappedPeriodSubtitle(wrapped);
     ctx.fillText(sessionSub, innerX + numW + 24, y + (isStory ? 122 : 102));
 
     y += isStory ? 164 : 136;
@@ -440,7 +425,7 @@ export function renderShareCardToCanvas(
     const statItems = [
       { label: 'SESSIONS', value: String(wrapped.sessionsCount), color: text },
       { label: 'SETS', value: String(wrapped.totalSets), color: text },
-      { label: 'VOLUME', value: formatTonnage(wrapped.totalVolumeKg, unit), color: text },
+      { label: 'VOLUME', value: formatCompactVolume(wrapped.totalVolumeKg, unit), color: text },
       { label: 'PRS HIT', value: String(wrapped.prsBroken), color: wrapped.prsBroken > 0 ? green : text },
     ];
     const colW = innerW / statItems.length;
@@ -506,7 +491,7 @@ export function renderShareCardToCanvas(
         ctx.textAlign = 'right';
         ctx.fillStyle = muted;
         ctx.font = '600 21px system-ui, -apple-system, sans-serif';
-        ctx.fillText(`${m.sets}`, rx + halfW, my);
+        ctx.fillText(`${m.sets} ${m.sets === 1 ? 'set' : 'sets'}`, rx + halfW, my);
         ctx.textAlign = 'left';
 
         const barY = my + 9;

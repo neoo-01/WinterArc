@@ -124,9 +124,7 @@ export const ThemeOnboardingModal: React.FC<ThemeOnboardingModalProps> = ({
                     >
                       Make WinterArc yours
                     </h2>
-                    <p className="text-xs text-[var(--muted)] leading-relaxed">
-                      Choose your palette before we unveil your workspace.
-                    </p>
+                    {/* Removed filler subtitle ("Choose your palette before we unveil your workspace."). */}
                   </div>
                 </div>
 

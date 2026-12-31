@@ -26,8 +26,10 @@ import {
 import {
   formatDaySessionsHeadline,
   getCompletedSessionCount,
+  getDaySessions,
   getTotalSessionCount,
 } from '../utils/workoutSessions';
+import { formatSummaryVolume } from '../utils/workoutSummary';
 import { calculateGymStreakStats } from '../utils/streakStats';
 import {
   BEADS_PER_MALA,
@@ -174,6 +176,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
   const dayCompletedSessions = getCompletedSessionCount(workout);
   const hasMultipleSessions = dayTotalSessions > 1;
   const allDaySessionsDone = dayTotalSessions > 0 && dayCompletedSessions === dayTotalSessions;
+  // Recompute displayed sets & lifting volume live via getDaySessions() (which runs
+  // calculateWorkoutSummary()) so legacy/stale stored totals never appear on the Dashboard hero.
+  const heroSummary = useMemo(() => {
+    if (!workout || workout.status === 'rest' || workout.status === 'skipped') return null;
+    const sessions = getDaySessions(workout);
+    const exerciseCount = sessions.reduce((sum, s) => sum + (s.exercises?.length ?? 0), 0);
+    if (exerciseCount === 0) return null;
+    const totalSets = sessions.reduce((sum, s) => sum + s.totalSets, 0);
+    const totalVolumeKg =
+      Math.round(sessions.reduce((sum, s) => sum + s.totalVolumeKg, 0) * 100) / 100;
+    return { exerciseCount, totalSets, totalVolumeKg };
+  }, [workout]);
 
   let workoutStatusLabel = 'Not started';
   if (workout) {
@@ -391,13 +405,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <h2 className="text-xl font-semibold tracking-tight">
               {workout ? formatDaySessionsHeadline(workout) : template?.label || 'Rest'}
             </h2>
-            {workout && (workout.status === 'done' || hasMultipleSessions) && workout.exercises.length > 0 && (
+            {workout && (workout.status === 'done' || hasMultipleSessions) && heroSummary && (
               <p className="text-xs text-[var(--muted)] tabular-nums">
                 {hasMultipleSessions ? `${dayTotalSessions} sessions · ` : ''}
-                {workout.exercises.length}{' '}
-                {workout.exercises.length === 1 ? 'exercise' : 'exercises'} · {workout.totalSets}{' '}
-                {workout.totalSets === 1 ? 'set' : 'sets'} ·{' '}
-                {formatWeight(workout.totalVolumeKg, unit)} volume
+                {heroSummary.exerciseCount}{' '}
+                {heroSummary.exerciseCount === 1 ? 'exercise' : 'exercises'} · {heroSummary.totalSets}{' '}
+                {heroSummary.totalSets === 1 ? 'set' : 'sets'}
+                {heroSummary.totalVolumeKg > 0
+                  ? ` · ${formatSummaryVolume(heroSummary.totalVolumeKg, unit)} volume`
+                  : ''}
               </p>
             )}
             <div className="pt-1.5 flex flex-wrap items-center gap-2">

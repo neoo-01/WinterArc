@@ -18,13 +18,16 @@ import type {
 } from '../types';
 import {
   addDaysToKey,
+  calculateStageVolumeKg,
   calculateWorkoutSummary,
   displayWeightNumber,
   estimateOneRepMaxKg,
   formatDurationSeconds,
   formatWeight,
   getCompletedWorkoutExercises,
+  getDaysInYear,
   getDetailedPRRecords,
+  getElapsedDaysInYear,
   getExerciseLogMode,
   getTopSet,
   getWeekDates,
@@ -32,6 +35,7 @@ import {
   hasCompletedWorkout,
   isTimedExercise,
   parseLocalDateKey,
+  toLocalDateKey,
   type DetailedPRRecord,
   type TopSetRecord,
 } from './calculations';
@@ -206,16 +210,17 @@ export function computeMuscleGroupVolume(
 
     for (const ex of exercises) {
       const cat = ex.category as ExerciseCategory;
-      const isCardio = cat === 'Cardio';
+      const logMode = getExerciseLogMode(ex);
+      const isCardio = logMode === 'cardio';
       if (isCardio) {
         let exLogged = false;
         for (const s of ex.sets || []) {
           if (!isSetLogged(s, true)) continue;
           exLogged = true;
           cardioSets += 1;
-          cardioMinutes += Number(s.durationMinutes) || 0;
-          cardioDistanceKm += Number(s.distanceKm) || 0;
-          cardioCalories += Number(s.calories) || 0;
+          cardioMinutes += Math.max(0, Number(s.durationMinutes) || 0);
+          cardioDistanceKm += Math.max(0, Number(s.distanceKm) || 0);
+          cardioCalories += Math.max(0, Number(s.calories) || 0);
         }
         if (exLogged) sawCardioThisDay = true;
         continue;
@@ -228,10 +233,12 @@ export function computeMuscleGroupVolume(
       for (const s of ex.sets || []) {
         if (!isSetLogged(s, false)) continue;
         exSets += 1;
-        if (s.reps > 0) exVol += (s.weightKg || 0) * s.reps;
+        // Uses calculateStageVolumeKg so timed holds (where reps = seconds) add 0 lifting volume
+        // and plate-loaded stages with missing weightKg recover perSideKg * 2 + barWeightKg.
+        exVol += calculateStageVolumeKg(s, logMode);
         if (Array.isArray(s.drops)) {
           for (const drop of s.drops) {
-            if (drop.reps > 0) exVol += (drop.weightKg || 0) * drop.reps;
+            exVol += calculateStageVolumeKg(drop, logMode);
           }
         }
       }
@@ -414,7 +421,8 @@ export function computeWorkoutComparison(params: {
   const curSummary = calculateWorkoutSummary(currentExercises);
   const prevSummary = calculateWorkoutSummary(prevExercises);
   const setsDelta = curSummary.totalSets - prevSummary.totalSets;
-  const volumeDeltaKg = Math.round((curSummary.totalVolumeKg - prevSummary.totalVolumeKg) * 10) / 10;
+  // Keep 2-decimal precision for volume delta to stay aligned with calculateWorkoutSummary.
+  const volumeDeltaKg = Math.round((curSummary.totalVolumeKg - prevSummary.totalVolumeKg) * 100) / 100;
   const volumePctDelta =
     prevSummary.totalVolumeKg > 0
       ? Math.round(((curSummary.totalVolumeKg - prevSummary.totalVolumeKg) / prevSummary.totalVolumeKg) * 100)
@@ -565,7 +573,8 @@ export function computeWrappedSummary(
   for (const d of datesInPeriod) {
     const w = workoutsByDate[d];
     if (Array.isArray(w.sessions) && w.sessions.length > 0) {
-      sessionsCount += w.sessions.filter((s) => s.status === 'done').length;
+      // Guard against null/sparse session entries inside legacy or partial multi-session docs.
+      sessionsCount += w.sessions.filter((s) => Boolean(s) && s.status === 'done').length;
     } else {
       sessionsCount += 1;
     }
@@ -575,9 +584,9 @@ export function computeWrappedSummary(
     totalVolumeKg += summary.totalVolumeKg;
 
     for (const ex of exercises) {
-      if (ex.category === 'Cardio') {
+      if (getExerciseLogMode(ex) === 'cardio') {
         for (const s of ex.sets || []) {
-          cardioMinutes += Number(s.durationMinutes) || 0;
+          cardioMinutes += Math.max(0, Number(s.durationMinutes) || 0);
         }
         continue;
       }
@@ -628,7 +637,8 @@ export function computeWrappedSummary(
     workoutsCount: datesInPeriod.length,
     sessionsCount,
     totalSets,
-    totalVolumeKg: Math.round(totalVolumeKg * 10) / 10,
+    // Keep 2-decimal precision so Wrapped totals match calculateWorkoutSummary exactly.
+    totalVolumeKg: Math.round(totalVolumeKg * 100) / 100,
     cardioMinutes: Math.round(cardioMinutes),
     longestStreak,
     prsBroken: breakthroughs.length,
@@ -645,6 +655,34 @@ export function computeWrappedSummary(
         }
       : null,
   };
+}
+
+/**
+ * Formats the secondary hero subtitle shared by WrappedModal and ShareCard.
+ * - On Year scope: uses Gregorian leap-year length (365/366) for past years and elapsed days
+ *   so far for the current year, preventing misleading percentages like "3% of the year active"
+ *   in early January or dividing leap years by 365.
+ * - On Month scope: renders working-set count with proper singular/plural grammar.
+ * Linked to: src/components/WrappedModal.tsx and src/utils/shareCard.ts.
+ */
+export function formatWrappedPeriodSubtitle(
+  wrapped: Pick<WrappedSummary, 'scope' | 'periodKey' | 'workoutsCount' | 'totalSets'>,
+  yearOverride?: number,
+  todayKey: string = toLocalDateKey()
+): string {
+  if (wrapped.scope === 'month') {
+    const sets = Math.max(0, Math.round(wrapped.totalSets));
+    return `${sets} working ${sets === 1 ? 'set' : 'sets'}`;
+  }
+  const parsedYear = Number(wrapped.periodKey.slice(0, 4));
+  const year = Number.isFinite(yearOverride) ? Number(yearOverride) : parsedYear;
+  const daysInYear = getDaysInYear(year);
+  const elapsed = getElapsedDaysInYear(year, todayKey);
+  if (elapsed <= 0) {
+    return `0% of the year active`;
+  }
+  const pct = Math.min(100, Math.round((Math.max(0, wrapped.workoutsCount) / elapsed) * 100));
+  return elapsed < daysInYear ? `${pct}% of days so far` : `${pct}% of the year active`;
 }
 
 // (Removed buildPRTimelineByMonth — PR timeline section was removed from MilestonesInsightsSection.)

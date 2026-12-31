@@ -199,5 +199,28 @@ npx tsc --noEmit                           # strict TypeScript type-check
 - **`src/components/ScrollNavButtons.tsx`**: Removed the `hidden md:flex` restriction and the mobile-only `ArrowUp` button so the unified Top + Bottom floating capsule (`Scroll to top` + `Scroll to bottom`) now renders on both mobile phones and desktop whenever a page (such as a long Workout session) is scrollable. Kept the capsule background solid and dimmed only the inner icon when disabled so underlying card text never bleeds through. Links to `state.scrollable`, `state.atTop`, `state.atBottom`, and `scrollToPos()`.
 - **`src/components/ScrollNavButtons.tsx` + `src/index.css` (stuck-blue ripple fix)**: Previously `html[data-ambient-motion="off"] .wa-anim-dock-ripple { animation: none !important; }` (and the same rule in `prefers-reduced-motion: reduce`) stopped the click ripple from fading to `opacity: 0`, leaving a permanently stuck solid `bg-[var(--accent)]` circle on Next (`→`), Previous (`←`), and Add (`+`). Fixed by setting base `opacity: 0`, hiding `.wa-anim-dock-ripple` when motion is disabled, skipping ripple mounting when `isDockMotionDisabled()` is true, and auto-unmounting each ripple after 420ms via `triggerDockRipple()`.
 
+## 10. Unified Weight-Volume & Wrapped Card Fixes
+- **`src/utils/calculations.ts`**: Added single-source-of-truth helpers `resolveEffectiveStageWeightKg()`, `calculateStageVolumeKg()`, `formatCompactVolume()`, `getDaysInYear()`, and `getElapsedDaysInYear()`.
+  - Timed isometric holds (`logMode === 'timed'`, where `reps` stores seconds) and cardio now contribute `0` lifting volume while still counting as `1` working set when logged.
+  - Plate-loaded sets with missing/zero `weightKg` recover `min(1000, round2(perSideKg * 2 + barWeightKg))`; positive finite `weightKg` is always trusted.
+  - `calculateWorkoutSummary()` sanitizes non-finite/negative inputs and keeps 2-decimal precision (`* 100 / 100`) so `1.25 kg` plates never drift.
+  - `generateCsvExport()` uses `resolveEffectiveStageWeightKg()` and recomputes empty-workout rows with `calculateWorkoutSummary()` so stale stored totals are never exported.
+  - `formatCompactVolume()` handles rounding boundaries (`999.9 -> 1.0k`, `999,999 -> 1M`, `1,250,000 -> 1.25M`) and non-finite/negative inputs.
+- **`src/utils/workoutSummary.ts`**: Guarded non-finite/negative values in `formatSummaryVolume()` and aligned multi-session total rounding to 2 decimals.
+- **`src/utils/trainingInsights.ts`**: Updated `computeMuscleGroupVolume()` to reuse `getExerciseLogMode()` + `calculateStageVolumeKg()` (excluding timed holds from `volumeKg`) and clamp cardio metrics `>= 0`. Updated `computeWorkoutComparison()` volume delta and `computeWrappedSummary()` `totalVolumeKg` to 2-decimal precision, guarded sparse/null `sessions` entries, and clamped cardio duration `>= 0`. Added shared `formatWrappedPeriodSubtitle()` (leap-year `365/366` and current-year YTD aware, singular/plural working sets).
+- **`src/context/GymDataContext.tsx`**: Replaced hardcoded fabricated demo workout totals in `createDemoSeed()` (previously summing `11,950 kg` vs true `8,480 kg`) using `makeDemoWorkout()` -> `calculateWorkoutSummary()`. Updated `saveWorkout()` to always recompute `totalSets` and `totalVolumeKg` from sanitized exercises/sessions so stale or caller-supplied totals cannot persist to Firestore or demo state.
+- **UI & ShareCard consistency**:
+  - `src/components/WrappedModal.tsx` & `src/utils/shareCard.ts`: Removed duplicate local compact-tonnage formatters in favor of `formatCompactVolume()`, replaced hardcoded `/ 365` with `formatWrappedPeriodSubtitle()`, and ensured `MOST TRAINED` displays `set`/`sets` units on both modal and exported PNG posters.
+  - `src/components/DashboardTab.tsx`, `src/components/ConsistencyTab.tsx`, and `src/components/WorkoutTab.tsx`: Switched displayed day/multi-session/past-workout totals from stale stored `workout.totalSets`/`totalVolumeKg` to live `getDaySessions()` / `calculateWorkoutSummary()` aggregates formatted with `formatSummaryVolume()` (omitting `0 kg` clutter on bodyweight/cardio/timed days where inline).
+  - `src/components/MilestonesInsightsSection.tsx`: Switched weekly muscle-group and exercise volumes to `formatSummaryVolume()` for comma-separated formatting.
+
+## 11. Site-Wide Copy & Clutter Cleanup
+- Removed wordy, poetic, and redundant AI-style subtitles, helper blurbs, and empty-state paragraphs while keeping every interactive control, safety warning, and accessibility label intact across:
+  - Onboarding & sign-in: `AuthAndOnboarding.tsx`, `ThemeOnboardingModal.tsx`, `AmbientMotionOptInModal.tsx`, `TabSetupModal.tsx`, `NaamSelectionModal.tsx`, `SignInTouchHint.tsx`, `PWAInstallButton.tsx`.
+  - Appearance & settings: `CustomizeTab.tsx`, `src/utils/themePalette.ts`, `SettingsModal.tsx`.
+  - Feature tabs & modals: `FoodTab.tsx`, `BodyTab.tsx`, `MilestonesTab.tsx`, `MilestonesInsightsSection.tsx`, `PinnedFocusLiftsCard.tsx`, `WorkoutTab.tsx`, `WorkoutExerciseCard.tsx`, `PastePlanModal.tsx`, `ShareCardModal.tsx`, `WrappedModal.tsx`, and `src/utils/shareCard.ts`.
+
+
+
 
 

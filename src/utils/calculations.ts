@@ -8,6 +8,7 @@
  * - Tests: src/utils/calculations.test.ts, src/utils/exerciseSwap.test.ts, src/utils/trainingInsights.test.ts, src/utils/workoutSessions.test.ts
  * - Note: Highest fan-in utility (28 prod importers). Local YYYY-MM-DD date keys avoid UTC off-by-one bugs.
  * - Note: getLastTimeForExercise & isSetPR are kept intentionally as reference oracles for calculations.test.ts.
+ * - Note: resolveEffectiveStageWeightKg / calculateStageVolumeKg / formatCompactVolume / getDaysInYear / getElapsedDaysInYear are the single source of truth for lifting volume and Wrapped period math across workout totals, analytics, UI, CSV export, and ShareCard.
  */
 import type {
   DayKey,
@@ -94,6 +95,58 @@ export function displayWeightNumber(kg: number, unit: Unit): number {
 
 export function formatWeight(kg: number, unit: Unit): string {
   return `${displayWeightNumber(kg, unit)} ${unit}`;
+}
+
+/**
+ * Formats large lifting volume figures compactly for Wrapped cards, posters, and summary tiles.
+ * - Guards non-finite and negative inputs cleanly to "0 <unit>".
+ * - Checks rounded boundaries so 999.9 renders as "1.0k" (never "1,000") and 999,999 renders as "1M" (never "1000.0k").
+ * Linked to: src/components/WrappedModal.tsx and src/utils/shareCard.ts.
+ */
+export function formatCompactVolume(volumeKg: number, unit: Unit): string {
+  const safeKg = Number.isFinite(volumeKg) && volumeKg > 0 ? volumeKg : 0;
+  const val = displayWeightNumber(safeKg, unit);
+  if (Math.round(val) >= 1_000_000 || Number((val / 1000).toFixed(1)) >= 1000) {
+    return `${(val / 1_000_000).toFixed(2).replace(/\.?0+$/, '')}M ${unit}`;
+  }
+  if (Math.round(val) >= 1000) {
+    return `${(val / 1000).toFixed(1)}k ${unit}`;
+  }
+  return `${Math.round(val).toLocaleString()} ${unit}`;
+}
+
+/**
+ * Returns 366 for Gregorian leap years and 365 otherwise.
+ * Linked to: getElapsedDaysInYear() below and formatWrappedPeriodSubtitle() in src/utils/trainingInsights.ts.
+ */
+export function getDaysInYear(year: number): number {
+  if (!Number.isFinite(year)) return 365;
+  const y = Math.trunc(year);
+  const isLeap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  return isLeap ? 366 : 365;
+}
+
+/**
+ * Returns how many calendar days have elapsed in `year` as of `todayKey` (1-indexed, inclusive of today).
+ * Uses Date.UTC so DST transitions never shift the day count by 1.
+ * Past years return the full year length (365/366); future years return 0.
+ * Linked to: formatWrappedPeriodSubtitle() in src/utils/trainingInsights.ts.
+ */
+export function getElapsedDaysInYear(
+  year: number,
+  todayKey: string = toLocalDateKey()
+): number {
+  const daysInYear = getDaysInYear(year);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayKey)) return daysInYear;
+  const todayYear = Number(todayKey.slice(0, 4));
+  if (year < todayYear) return daysInYear;
+  if (year > todayYear) return 0;
+  const startUtc = Date.UTC(year, 0, 1);
+  const m = Number(todayKey.slice(5, 7)) - 1;
+  const d = Number(todayKey.slice(8, 10));
+  const todayUtc = Date.UTC(year, m, d);
+  const elapsed = Math.floor((todayUtc - startUtc) / 86_400_000) + 1;
+  return Math.min(daysInYear, Math.max(1, elapsed));
 }
 
 export type ExerciseLogMode = 'timed' | 'reps' | 'weighted' | 'cardio';
@@ -400,6 +453,65 @@ export function calculateDayPace(params: {
   };
 }
 
+/**
+ * Resolves the effective lifting load (in kg) for a single set or drop-set stage.
+ * - Sanitizes non-finite or negative `weightKg` to 0.
+ * - If a plate-loaded stage has missing/zero `weightKg` while `perSideKg` or `barWeightKg` is positive,
+ *   recovers the total load as `min(1000, round2(perSideKg * 2 + barWeightKg))` so plate logs never lose tonnage.
+ * - Positive finite `weightKg` is trusted directly so explicit manual edits are never overridden.
+ * Linked to: calculateStageVolumeKg(), calculateWorkoutSummary(), exportToCsv(), and computeMuscleGroupVolume().
+ */
+export function resolveEffectiveStageWeightKg(stage: {
+  weightKg?: number;
+  loadMode?: WeightInputMode;
+  perSideKg?: number;
+  barWeightKg?: number;
+}): number {
+  const rawWeight = Number(stage.weightKg);
+  if (Number.isFinite(rawWeight) && rawWeight > 0) {
+    return rawWeight;
+  }
+  if (stage.loadMode === 'plates') {
+    const perSideRaw = Number(stage.perSideKg);
+    const barRaw = Number(stage.barWeightKg);
+    const perSide = Number.isFinite(perSideRaw) && perSideRaw > 0 ? perSideRaw : 0;
+    const bar = Number.isFinite(barRaw) && barRaw > 0 ? barRaw : 0;
+    if (perSide > 0 || bar > 0) {
+      return Math.min(1000, Math.round((perSide * 2 + bar) * 100) / 100);
+    }
+  }
+  return 0;
+}
+
+/**
+ * Computes lifted volume (weight × reps, in kg) for a single set or drop-set stage.
+ * Timed isometric holds (where `reps` stores seconds) and cardio always contribute 0 lifting volume,
+ * preventing entries like a +10 kg × 60s plank from inflating volume by 600 kg.
+ * Linked to: calculateWorkoutSummary() below and computeMuscleGroupVolume() in src/utils/trainingInsights.ts.
+ */
+export function calculateStageVolumeKg(
+  stage: {
+    weightKg?: number;
+    reps?: number;
+    loadMode?: WeightInputMode;
+    perSideKg?: number;
+    barWeightKg?: number;
+  },
+  logMode: ExerciseLogMode
+): number {
+  if (logMode === 'cardio' || logMode === 'timed') return 0;
+  const rawReps = Number(stage.reps);
+  const reps = Number.isFinite(rawReps) && rawReps > 0 ? rawReps : 0;
+  if (reps <= 0) return 0;
+  return resolveEffectiveStageWeightKg(stage) * reps;
+}
+
+/**
+ * Computes total working sets and lifting volume (kg) for a list of workout exercises.
+ * - Cardio and timed holds still count as 1 working set when logged, while contributing 0 lifting volume.
+ * - Keeps 2-decimal precision (`Math.round(totalVolumeKg * 100) / 100`) so 1.25 kg plates never drift.
+ * Linked to: workoutSessions.ts, workoutSummary.ts, trainingInsights.ts, GymDataContext.tsx, and UI tabs.
+ */
 export function calculateWorkoutSummary(exercises: WorkoutExercise[]): {
   totalSets: number;
   totalVolumeKg: number;
@@ -407,25 +519,26 @@ export function calculateWorkoutSummary(exercises: WorkoutExercise[]): {
   let totalSets = 0;
   let totalVolumeKg = 0;
   for (const ex of exercises) {
-    const isCardio = ex.category === 'Cardio';
-    for (const s of ex.sets) {
+    const logMode = getExerciseLogMode(ex);
+    const isCardio = logMode === 'cardio';
+    for (const s of ex.sets || []) {
       const drops = Array.isArray(s.drops) ? s.drops : [];
       const cardioLogged =
         isCardio &&
         ((Number(s.durationMinutes) || 0) > 0 ||
           (Number(s.distanceKm) || 0) > 0 ||
           (Number(s.calories) || 0) > 0);
-      const mainLogged = s.reps > 0 || cardioLogged;
+      const mainReps = Number(s.reps);
+      const mainLogged = (Number.isFinite(mainReps) && mainReps > 0) || cardioLogged;
       let anyDropLogged = false;
-      if (!isCardio && s.reps > 0) {
-        totalVolumeKg += (s.weightKg || 0) * s.reps;
+      if (Number.isFinite(mainReps) && mainReps > 0) {
+        totalVolumeKg += calculateStageVolumeKg(s, logMode);
       }
       for (const d of drops) {
-        if (d.reps > 0) {
+        const dropReps = Number(d.reps);
+        if (Number.isFinite(dropReps) && dropReps > 0) {
           anyDropLogged = true;
-          if (!isCardio) {
-            totalVolumeKg += (d.weightKg || 0) * d.reps;
-          }
+          totalVolumeKg += calculateStageVolumeKg(d, logMode);
         }
       }
       if (mainLogged || anyDropLogged) {
@@ -435,7 +548,7 @@ export function calculateWorkoutSummary(exercises: WorkoutExercise[]): {
   }
   return {
     totalSets,
-    totalVolumeKg: Math.round(totalVolumeKg * 10) / 10,
+    totalVolumeKg: Math.round(totalVolumeKg * 100) / 100,
   };
 }
 
@@ -1075,13 +1188,30 @@ export function generateCsvExport(data: {
 
   for (const w of [...data.workouts].sort((a, b) => a.date.localeCompare(b.date))) {
     if (w.exercises.length === 0) {
-      rows.push(['workout', w.date, w.status, w.templateLabel, '', w.totalSets, w.totalVolumeKg, ''].map(esc).join(','));
+      // Recompute from exercises so empty/rest/skipped logs never export stale stored totals.
+      const emptySummary = calculateWorkoutSummary(w.exercises);
+      rows.push(
+        ['workout', w.date, w.status, w.templateLabel, '', emptySummary.totalSets, emptySummary.totalVolumeKg, '']
+          .map(esc)
+          .join(',')
+      );
     } else {
       for (const ex of w.exercises) {
         const noteText = [ex.targetNote, ex.notes].filter(Boolean).join(' | ');
         for (const s of ex.sets) {
           rows.push(
-            ['workout_set', w.date, ex.name, ex.category, s.weightType, s.weightKg, s.reps, noteText].map(esc).join(',')
+            [
+              'workout_set',
+              w.date,
+              ex.name,
+              ex.category,
+              s.weightType,
+              resolveEffectiveStageWeightKg(s),
+              s.reps,
+              noteText,
+            ]
+              .map(esc)
+              .join(',')
           );
           if (Array.isArray(s.drops) && s.drops.length > 0) {
             s.drops.forEach((d, dropIdx) => {
@@ -1092,7 +1222,7 @@ export function generateCsvExport(data: {
                   ex.name,
                   ex.category,
                   `${d.weightType} (drop ${dropIdx + 1})`,
-                  d.weightKg,
+                  resolveEffectiveStageWeightKg(d),
                   d.reps,
                   noteText,
                 ]
